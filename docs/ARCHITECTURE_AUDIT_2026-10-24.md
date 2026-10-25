@@ -9,6 +9,48 @@ nonblocking queued-drain coverage minor). This does not change the audit's
 other source-only classifications or execute the missing public-boundary proofs.
 The F1 section below records its subsequent implementation and focused proof.
 
+## 2026-10-25 revalidation: native model execution data
+
+The configured Qoder vertical exposes a concrete remaining data-flow gap.
+`provider.ModelDescriptor.Metadata` is copied by `ImportConnectionModels` to
+`UpsertCatalogModelInput.Raw` and stored in `model_catalog.raw_json`.
+`Store.Routes` selects capability/limit projections but not this native data;
+the public `kernel.Route` passed into codecs has no schema-bound native-model
+value. A provider whose request needs a live model-list configuration therefore
+cannot yet consume the discovered value through the ordinary route contract.
+Explicit codec options prove a configured model, not this dynamic flow.
+
+This is a generic architecture requirement, not merely copying one provider:
+preserve provider-owned typed/schema-validated data from discovery to execution
+with connection/principal and definition/schema ownership, bounded retention,
+snapshot immutability, restart and deliberate export/disclosure semantics.
+Node/model raw JSON alone cannot establish per-account ownership. Copying it
+unrestricted onto Route, auth context or capability constraints is not an
+accepted solution. A finite independent-module discovery→import→serve/restart
+proof with distinct connection values must precede declaring this gap closed.
+Existing credential epoch/catalog import fencing should be reused, not replaced.
+
+The existing import transaction checks the full `CredentialBinding` and provider
+definition/base/models-path/protocol before committing. Reuse that fence for
+new data. Persisted account availability currently has no principal-generation
+stamp, so merely adjoining native values to the connection-ID row would not
+prove ownership after account replacement. Complete and incomplete catalog
+absence semantics must remain distinct. Bundles deliberately exclude discovered
+account snapshots; native execution values must not silently turn private
+runtime observations into portable configuration.
+
+Consequently architecture closure remains unproven even if other named
+composition cases pass. Resource/performance evidence is an independent product
+gate and cannot substitute for this requirement.
+
+The same revalidation found stale acceptance wording: the existing
+`TestExternalResponsesSessionScopeFollowsPrincipalAndEndpoint` already executes
+provider-parent invalidation, restart without resurrecting that parent, expired
+continuation persistence/clear and next-dispatch reset behavior through public
+IPC and HTTP. Do not create another reset/expiry fixture solely because older
+SG1 prose still says that entire boundary is missing. Broader provider-envelope
+implementation remains separate from this named evidence.
+
 | Clause | Current evidence | Concrete remaining delta |
 |---|---|---|
 | C1 catalog/envelopes | Exact refs/build/host pins, independent operations/artifacts, typed usage and job results have finite named proofs; F1 now supplies a required registered client-failure boundary. | Additional provider/client codecs need their own implementation and bounded acceptance, not a new generic framework by default. |

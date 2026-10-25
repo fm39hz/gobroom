@@ -1,5 +1,15 @@
 # M15 architecture conformance evidence
 
+2026-10-25 revalidation: the finite
+[audit](ARCHITECTURE_AUDIT_2026-10-24.md#2026-10-25-revalidation-native-model-execution-data)
+identifies a remaining native-model execution-data contract gap: node/model raw
+metadata is persisted but not bound into per-account executable routes. It also
+corrects older SG1 wording: the external Responses session-scope fixture already
+executes provider parent invalidation, expired continuation clearing, restart
+and next-dispatch reset. Further work must address actual missing data flow,
+not duplicate those cases. The installed-process performance gate supplies a
+separate product measurement boundary, not architecture closure.
+
 2026-10-24 source-backed provider follow-up: the
 [encoded/signing vertical](QODER_VERTICAL_ACCEPTANCE.md) uses an independent
 module, configured native payload, shared byte signer and delegated OpenAI

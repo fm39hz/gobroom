@@ -1,0 +1,41 @@
+{
+  "description": "Reduced summary of the successful installed-process fixture report; durations are nanoseconds and RSS is bytes.",
+  "date": "2026-10-25",
+  "sourceCheckpoint": "7aae827",
+
+  "host": {"kernel": "Linux 6.18.58-1-lts", "arch": "x86_64", "logicalCPUs": 8, "cpu": "Intel Core i7-6820HQ @ 2.70GHz"},
+  "buildNote": "Installed after source checkpoint, with documentation-only working-tree changes.",
+  "binarySHA256": "10b51ef866dff08a6dd7c7340db16d82e26448f0eff67c211321fd381b83fd21",
+  "generatorGoVersion": "go1.27.3-X:nodwarf5",
+  "gomaxprocs": 4,
+  "requestedRate": 100,
+  "caseDurationNs": 30000000000,
+  "fixtureElapsedSeconds": 121.128,
+  "idle": { "rssBytes": 29044736, "cpuSeconds": 0.05 },
+  "loadedPeak": { "rssBytes": 32194560, "cpuSeconds": 12.05 },
+  "after": { "rssBytes": 31531008, "cpuSeconds": 12.06 },
+  "idleCPUSeconds": 0,
+  "heldStreamIPCStatusNs": 605857,
+  "loads": {
+    "json-direct": {
+      "requests": 3000, "invalidBodies": 0, "completedPerSecond": 99.99653619665017,
+      "p50Ns": 362063, "p95Ns": 489070, "p99Ns": 551656, "maxNs": 1052130
+    },
+    "json-proxy": {
+      "requests": 3000, "invalidBodies": 0, "completedPerSecond": 99.99281875907259,
+      "p50Ns": 1175986, "p95Ns": 1578246, "p99Ns": 1919052, "maxNs": 3017026
+    },
+    "sse-direct": {
+      "requests": 3000, "invalidBodies": 0, "completedPerSecond": 99.99721953731188,
+      "p50Ns": 381451, "p95Ns": 512525, "p99Ns": 570944, "maxNs": 1067773
+    },
+    "sse-proxy": {
+      "requests": 3000, "invalidBodies": 0, "completedPerSecond": 99.99262342751169,
+      "p50Ns": 1377476, "p95Ns": 1850270, "p99Ns": 2225102, "maxNs": 3277603
+    }
+  },
+  "sampling": "PID RSS sampled every 100ms; loadedPeak CPU is cumulative at last sample and need not coincide with peak RSS. Post-load sample is immediate.",
+  "load": "Vegeta v12.13.0, 4 initial/64 max workers, 5s request timeout, max 64KiB response body. Request latencies exclude worker scheduling delay.",
+  "isolation": "Separate daemon PID; generator and fake upstream share the host; temporary SQLite and default daemon logs retained; no TUI or configured live upstream.",
+  "result": "PASS; complete semantic JSON/SSE validation, held-stream control, healthy snapshots, zero persistence errors/drops, graceful process exit. Not saturation, soak, TTFT or production-provider acceptance."
+}

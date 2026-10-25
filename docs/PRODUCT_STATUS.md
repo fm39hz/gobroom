@@ -1,6 +1,6 @@
 # Product progress
 
-Snapshot: 2026-10-24. This is a use-case-level review, not a completion
+Snapshot: 2026-10-25. This is a use-case-level review, not a completion
 percentage or a parity claim. The [roadmap](IMPLEMENTATION_PLAN.md) owns
 milestone status, [use cases](USE_CASES.md) own product acceptance, and
 [M15 conformance](M15_CONFORMANCE.md) records architecture evidence.
@@ -10,6 +10,14 @@ Registered operation errors now have a required safe precommit client boundary
 schema and reused job primitives. Ordinary error text and staged upstream
 headers do not become public failure output. This is a bounded architecture
 follow-up, not broad provider parity; see [F1 acceptance](CLIENT_FAILURE_ACCEPTANCE.md).
+
+The source-backed Qoder fixture identified a concrete remaining architecture
+requirement: discovered provider-native model data does not yet flow through
+the ordinary executable route contract. Explicit codec options are not dynamic
+model-data support. The [audit](ARCHITECTURE_AUDIT_2026-10-24.md#2026-10-25-revalidation-native-model-execution-data)
+records required per-connection ownership, schema bounds, immutable snapshots,
+restart and disclosure/export decisions. This takes priority over adding more
+provider fixtures that repeat already-proven mechanics.
 
 ## Current product shape
 
@@ -26,7 +34,7 @@ acceptance; resource and provider breadth obligations remain open.
 | Build role Combos and expose selected names | Ordered typed members, registry-backed strategy/options, source-prefix filtering, exposure and `/v1/models` have onboarding and editor acceptance fixtures. | Complete interactive/headless acceptance for every management action, including Physical exposure through the UI. |
 | Consume the provider endpoint | Chat has fake verticals and a limited live acceptance history. Responses/Anthropic/Gemini, tools, JSON/SSE and committed-stream fallback have many deterministic IR fixtures. | The complete cross-protocol, reasoning/signature/history/continuity/modality matrix and live harness coverage. A supported vertical is not universal wire compatibility. |
 | Run headless and operate through CLI/TUI | Daemon owns state, listeners and workers; Unix IPC lifecycle/ownership, stream-independent control, reload, logs, usage and installed-client smoke tests exist. | CLI/TUI operation probes now stream declared file artifacts through Unix IPC with bounded storage, interpreter validation and cleanup fixtures. Lazygit-like keyboard contracts and automated workflows do not alone establish polished UX for every screen. |
-| Route from real health/quota/performance evidence | Passive feedback, reset-aware gates, usage, EWMA, bounded asynchronous persistence/spool and restart fixtures. Exact operation health/quota, workload ranking and affinity have deterministic integration evidence. | More provider-specific evidence shapes and whole-path latency/RSS/load measurements. Go/concurrency tests are not proof of the “nearly invisible” resource target. |
+| Route from real health/quota/performance evidence | Passive feedback, reset-aware gates, usage, EWMA, bounded asynchronous persistence/spool and restart fixtures. Exact operation health/quota, workload ranking and affinity have deterministic integration evidence. The installed-process gate now measures PID RSS/CPU and JSON/SSE latency at 100 req/s for 30s/case. | More provider-specific evidence shapes, saturation/soak, TTFT and larger model graphs. The bounded local baseline is not proof of the “nearly invisible” whole-product resource target. |
 | Configure, move and extend the product | Secret-free bundle export/validate/diff/apply, exact refs, single-writer portability, independently configurable control/data planes, and a separate static module executing JSON/multipart/signing/job fixtures. | Full C1–C6/SG1–SG7 closure; alternate databases, hosted multi-writer sync and direct remote log backends are not shipped features. |
 
 Useful acceptance anchors include
@@ -117,8 +125,10 @@ routing logic or provider-specific core branch.
   and accepted event drain completes before repository close.
 - The measured performance fixture is reproducible with `make perf`.
   [Operations](OPERATIONS.md#local-performance-baseline) records its measured
-  source checkpoint and limits; it does not establish current isolated RSS,
-  sustained tail latency or the whole-product resource target.
+  source checkpoint and limits. A separate
+  [installed-process baseline](PROCESS_PERFORMANCE_ACCEPTANCE.md) now records
+  isolated PID RSS/CPU and 30s/case request tails. Whole-product resource,
+  saturation, long-term memory and provider/harness targets remain open.
 
 Detailed named evidence lives in [M15 conformance](M15_CONFORMANCE.md).
 Historical installation/version records remain in Git and that evidence file;

@@ -23,19 +23,26 @@
 
 ## Task 1: Process fixture and library-backed measurements
 
-Files: external module `process_performance_test.go`, `process_memory_linux_test.go`,
-`process_load_test.go`, go.mod/go.sum; Makefile.
+Files: external module `process_performance_linux_test.go`, `process_fixture_linux_test.go`,
+`process_lifecycle_linux_test.go`, `process_memory_linux_test.go`, `process_load_test.go`,
+go.mod/go.sum; Makefile.
 
-- [ ] Main writes RED tests for load semantic rejection, PID sampling and opt-in process flow.
-- [ ] Add latest verified measurement libraries only in external module.
-- [ ] Workers implement `processMemory(pid int) (processMemorySample,error)` and
-  `measureProcessLoad(url string, body []byte, stream bool, duration time.Duration, rate int) (processLoadReport,error)` in disjoint files; main owns test process lifecycle and public setup.
-- [ ] Validate direct/proxy JSON/SSE, memory phases, held-stream IPC and graceful exit.
-- [ ] Run whole suite/vet and focused race; commit tested checkpoint.
+- [x] Main writes RED tests for load semantic rejection, PID sampling and opt-in process flow.
+- [x] Add latest verified measurement libraries only in external module.
+- [x] Workers implement `processMemory(pid int) (processMemorySample,error)` and
+  `measureProcessLoad(ctx context.Context, url string, body []byte, stream bool, duration time.Duration, rate int) (processLoadReport,error)` in disjoint files; main owns test process lifecycle and public setup.
+- [x] Validate direct/proxy JSON/SSE, memory phases, held-stream IPC and graceful exit.
+- [x] Run whole suite/vet and focused race; commit tested checkpoint.
 
 ## Task 2: Installed measurement and product status
 
-- [ ] Add `perf-process` requiring GOBROOM_TEST_DAEMON absolute path; durations/rate via env, no implicit live targets.
-- [ ] Fresh whole-feature review, one bounded material-fix pass with regressions.
-- [ ] make install-all; installed acceptance on temporary host; record reproducible measurements and limits.
-- [ ] Correct stale acceptance gaps only when exact tests prove them; record native-model-data gap and next architecture work; commit docs.
+- [x] Add `perf-process` requiring GOBROOM_TEST_DAEMON absolute path; durations/rate via env, no implicit live targets.
+- [x] Fresh whole-feature review, one bounded material-fix pass with regressions.
+- [x] make install-all; installed acceptance on temporary host; record reproducible measurements and limits.
+- [x] Correct stale acceptance gaps only when exact tests prove them; record native-model-data gap and next architecture work; commit docs.
+
+Source `7aae827`; full root/module tests and vet passed after review fixes;
+focused race3 12.965s, installed 30s/case baseline 121.128s/12,000 valid responses.
+See [acceptance](../../PROCESS_PERFORMANCE_ACCEPTANCE.md) for exact scope.
+Next architecture work is schema-bound, per-principal discovered model execution
+data, not more duplicate fixtures or a blanket C1–C6 completion claim.

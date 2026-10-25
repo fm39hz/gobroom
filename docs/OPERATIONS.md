@@ -514,6 +514,12 @@ concurrency, migration and recovery tests.
 
 ## Local performance baseline
 
+For separate installed-daemon PID RSS/CPU and per-request latency distributions,
+use [the Linux process gate](PROCESS_PERFORMANCE_ACCEPTANCE.md). It keeps default
+daemon logging, temporary SQLite state and real HTTP/IPC, with fake upstreams.
+`make perf` below remains a combined-process allocation/throughput benchmark;
+these measurements answer different questions.
+
 The 2026-10-23 hybrid-usage comparison used runtime `d8d63fa` versus
 `881f453`, Go `go1.27.3-X:nodwarf5`, i7-6820HQ, five 1s samples at CPU=1/4.
 Both used the same instrumented harness, whose SHA256 is recorded with the
