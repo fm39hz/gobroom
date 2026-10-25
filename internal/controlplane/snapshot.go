@@ -69,6 +69,12 @@ func (l Loader) LoadSnapshot(version uint64) (kernel.Snapshot, error) {
 		}
 	}
 	for _, row := range routeRows {
+		modelsBinding := l.Bindings[provider.RuntimeBindingKey(row.DefinitionRef(), provider.OperationModels)]
+		if len(row.ExecutionData) > 0 && (row.ExecutionFingerprint == "" || row.ExecutionFingerprint != modelsBinding.DefinitionFingerprint) {
+			// A schema-compatible value from another effective definition is
+			// still stale. Only explicit discovery may establish the new scope.
+			row.ExecutionData = nil
+		}
 		if err := strategies.Extensions().ValidateModelExecutionValues(row.ExecutionData); err != nil {
 			return kernel.Snapshot{}, fmt.Errorf("route model execution contract unavailable: %w", err)
 		}
@@ -108,7 +114,7 @@ func (l Loader) LoadSnapshot(version uint64) (kernel.Snapshot, error) {
 			}
 		}
 		quotaBinding := l.Bindings[provider.RuntimeBindingKey(definitionRef, provider.OperationQuota)]
-		providerGeneration := combineHealthGeneration(row.ProviderGeneration, binding.DefinitionRef.Key(), binding.ErrorClassifierRef.Key(), authMode.FlowID)
+		providerGeneration := combineHealthGeneration(row.ProviderGeneration, binding.DefinitionRef.Key(), binding.ErrorClassifierRef.Key(), authMode.FlowID, binding.DefinitionFingerprint)
 		input.Routes = append(input.Routes, kernel.Route{ID: row.ID, NodeID: row.NodeID, DefinitionID: row.DefinitionID, DefinitionRef: binding.DefinitionRef, AuthFlowID: authMode.FlowID, CredentialPresentation: authMode.Presentation, CredentialRecovery: authMode.Recovery, DisplayPrefix: row.Prefix, ExternalModel: row.ExternalModel, Protocol: protocol, OperationBindings: operationBindings, ErrorClassifierRef: binding.ErrorClassifierRef, QuotaSourceRef: quotaBinding.QuotaSourceRef, QuotaEndpointRef: quotaBinding.EndpointRef, QuotaTransportRef: quotaBinding.TransportRef, QuotaEndpointOptions: quotaBinding.EndpointOptions, QuotaWindowName: quotaBinding.QuotaWindowName, UsageSourceRef: binding.UsageSourceRef, UsageOptions: binding.UsageOptions, SessionStoreRef: binding.SessionStoreRef, Profile: row.Profile, Limits: row.Limits, Enabled: row.Enabled, BaseURL: row.BaseURL, CredentialID: row.CredentialID, CredentialType: row.CredentialType, HealthGeneration: kernel.RouteHealthGeneration{Provider: providerGeneration, Connection: row.ConnectionGeneration, Credential: row.CredentialGeneration, Model: row.ModelGeneration}})
 		input.Routes[len(input.Routes)-1].ExecutionData = row.ExecutionData
 		baseID := row.ID

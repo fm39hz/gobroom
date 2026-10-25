@@ -116,6 +116,39 @@ func TestValidateModelExecutionValuesUsesExactFrozenSchemaAndDescriptorBound(t *
 	}
 }
 
+func TestOwnModelExecutionValuesCountsArrayFraming(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		adjust    int
+		wantBytes int
+		reject    bool
+	}{{"exact", 5, 256 << 10, false}, {"framing-overflow", 0, (256 << 10) + 5, true}} {
+		t.Run(test.name, func(t *testing.T) {
+			values := make([]ModelExecutionValue, 4)
+			for i := range values {
+				values[i] = ModelExecutionValue{TypeRef: ref(ModelExecutionKind, "boundary-"+string(rune('a'+i)), 1), Value: json.RawMessage(`""`)}
+				base, err := json.Marshal(values[i])
+				if err != nil {
+					t.Fatal(err)
+				}
+				size := 64 << 10
+				if i == 0 {
+					size -= test.adjust
+				}
+				values[i].Value = json.RawMessage(`"` + strings.Repeat("x", size-len(base)) + `"`)
+			}
+			encoded, err := json.Marshal(values)
+			if err != nil || len(encoded) != test.wantBytes {
+				t.Fatalf("boundary fixture: %d %v", len(encoded), err)
+			}
+			_, err = OwnModelExecutionValues(values)
+			if (err != nil) != test.reject {
+				t.Fatalf("encoded array size %d accepted=%v", len(encoded), err == nil)
+			}
+		})
+	}
+}
+
 func TestValidateModelExecutionValuesNilSnapshotIsSafe(t *testing.T) {
 	values := []ModelExecutionValue{{TypeRef: ref(ModelExecutionKind, "vendor.example.value", 1), Value: json.RawMessage(`null`)}}
 	if err := (*Snapshot)(nil).ValidateModelExecutionValues(values); err == nil {

@@ -2,6 +2,8 @@ package provider
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"sort"
@@ -16,44 +18,45 @@ func extensionRef(ref PrimitiveRef) extensions.Ref {
 }
 
 type RuntimeBinding struct {
-	DefinitionID        string
-	DefinitionRef       extensions.Ref
-	Operation           Operation
-	TaskRef             extensions.Ref
-	Idempotency         kernel.IdempotencyPolicy
-	Protocol            kernel.Protocol
-	ProviderFormat      normalize.Format
-	EndpointID          string
-	EndpointRef         extensions.Ref
-	Endpoint            kernel.Endpoint
-	EndpointOptions     kernel.EndpointOptions
-	TransportID         string
-	TransportRef        extensions.Ref
-	Transport           kernel.Transport
-	RequestCodecID      string
-	RequestCodecOptions json.RawMessage
-	ResponseDecoderID   string
-	AdapterID           string
-	Adapter             kernel.ProviderAdapter
-	AuthModes           map[string]BoundAuthMode
-	ModelSourceID       string
-	ModelSourceRef      extensions.Ref
-	ModelSource         ModelSource
-	UsageSourceID       string
-	UsageSourceRef      extensions.Ref
-	UsageOptions        kernel.UsageSourceOptions
-	SessionStoreID      string
-	SessionStoreRef     extensions.Ref
-	SessionStore        kernel.SessionStore
-	ErrorClassifierID   string
-	ErrorClassifierRef  extensions.Ref
-	ErrorClassifier     ErrorClassifier
-	QuotaSourceID       string
-	QuotaSourceRef      extensions.Ref
-	QuotaSource         QuotaSource
-	QuotaWindowName     string
-	QuotaEndpointRef    extensions.Ref
-	QuotaTransportRef   extensions.Ref
+	DefinitionFingerprint string
+	DefinitionID          string
+	DefinitionRef         extensions.Ref
+	Operation             Operation
+	TaskRef               extensions.Ref
+	Idempotency           kernel.IdempotencyPolicy
+	Protocol              kernel.Protocol
+	ProviderFormat        normalize.Format
+	EndpointID            string
+	EndpointRef           extensions.Ref
+	Endpoint              kernel.Endpoint
+	EndpointOptions       kernel.EndpointOptions
+	TransportID           string
+	TransportRef          extensions.Ref
+	Transport             kernel.Transport
+	RequestCodecID        string
+	RequestCodecOptions   json.RawMessage
+	ResponseDecoderID     string
+	AdapterID             string
+	Adapter               kernel.ProviderAdapter
+	AuthModes             map[string]BoundAuthMode
+	ModelSourceID         string
+	ModelSourceRef        extensions.Ref
+	ModelSource           ModelSource
+	UsageSourceID         string
+	UsageSourceRef        extensions.Ref
+	UsageOptions          kernel.UsageSourceOptions
+	SessionStoreID        string
+	SessionStoreRef       extensions.Ref
+	SessionStore          kernel.SessionStore
+	ErrorClassifierID     string
+	ErrorClassifierRef    extensions.Ref
+	ErrorClassifier       ErrorClassifier
+	QuotaSourceID         string
+	QuotaSourceRef        extensions.Ref
+	QuotaSource           QuotaSource
+	QuotaWindowName       string
+	QuotaEndpointRef      extensions.Ref
+	QuotaTransportRef     extensions.Ref
 }
 
 // DefinitionMetadata is the safe, frontend-facing projection of a provider
@@ -229,6 +232,11 @@ func (b *RuntimeBindingBuilder) Build(definitionRef extensions.Ref, operation Op
 		return RuntimeBinding{}, fmt.Errorf("provider definition %q is not registered", definitionRef.Key())
 	}
 	definitionID := definition.ID
+	definitionJSON, fingerprintErr := json.Marshal(definition)
+	if fingerprintErr != nil {
+		return RuntimeBinding{}, fmt.Errorf("encode effective provider definition: %w", fingerprintErr)
+	}
+	definitionHash := sha256.Sum256(definitionJSON)
 	binding, ok := definition.Operations[operation]
 	if !ok {
 		return RuntimeBinding{}, fmt.Errorf("provider %q has no %q operation", definitionID, operation)
@@ -354,6 +362,7 @@ func (b *RuntimeBindingBuilder) Build(definitionRef extensions.Ref, operation Op
 	}
 	result := RuntimeBinding{DefinitionID: definitionID, DefinitionRef: ProviderDefinitionRef(definition.ID, definition.ContractVersion), Operation: operation, TaskRef: taskRef, Idempotency: binding.Idempotency, Protocol: binding.Protocol, ProviderFormat: binding.ProviderFormat, EndpointID: binding.Endpoint.ID, EndpointRef: extensionRef(binding.Endpoint), Endpoint: endpoint, EndpointOptions: endpointOptions, TransportID: binding.Transport.ID, TransportRef: extensionRef(binding.Transport), Transport: transport, RequestCodecID: binding.RequestCodec.ID, RequestCodecOptions: append(json.RawMessage(nil), binding.RequestCodecOptions...), ResponseDecoderID: binding.ResponseDecoder.ID, AuthModes: authModes, ModelSourceID: binding.ModelSource.ID, ModelSource: modelSource, UsageSourceID: binding.UsageSource.ID, UsageSourceRef: usageSourceRef, UsageOptions: binding.UsageOptions, SessionStoreID: sessionStoreID, SessionStoreRef: sessionStoreRef, SessionStore: sessionStore, ErrorClassifierID: errorClassifierID, ErrorClassifierRef: errorClassifierRef, ErrorClassifier: classifier, QuotaSourceID: binding.QuotaSource.ID, QuotaSourceRef: quotaSourceRef, QuotaEndpointRef: extensionRef(binding.Endpoint), QuotaTransportRef: extensionRef(binding.Transport), QuotaSource: quotaSource, QuotaWindowName: binding.QuotaWindowName}
 	result.ModelSourceRef = extensionRef(binding.ModelSource)
+	result.DefinitionFingerprint = hex.EncodeToString(definitionHash[:])
 	if binding.RequestCodec.ID == "" && binding.ResponseDecoder.ID == "" {
 		return result, nil
 	}

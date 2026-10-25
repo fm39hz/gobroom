@@ -10,14 +10,15 @@ import (
 )
 
 type CatalogImportInput struct {
-	Expected           CredentialBinding
-	Node               ProviderNode
-	Models             []UpsertCatalogModelInput
-	ExternalIDs        []string
-	Complete           bool
-	Source             string
-	Static             bool
-	ModelExecutionData map[string][]extensions.ModelExecutionValue
+	Expected             CredentialBinding
+	Node                 ProviderNode
+	Models               []UpsertCatalogModelInput
+	ExternalIDs          []string
+	Complete             bool
+	Source               string
+	Static               bool
+	ModelExecutionData   map[string][]extensions.ModelExecutionValue
+	ExecutionFingerprint string
 }
 
 func (s *Store) ImportConnectionCatalog(ctx context.Context, input CatalogImportInput) error {
@@ -72,7 +73,7 @@ func (s *Store) ImportConnectionCatalog(ctx context.Context, input CatalogImport
 			return err
 		}
 	}
-	if err := replaceModelExecutionTx(ctx, tx, live, node, observed, executionData, input.Complete); err != nil {
+	if err := replaceModelExecutionTx(ctx, tx, live, node, observed, executionData, input.Complete, input.ExecutionFingerprint); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {

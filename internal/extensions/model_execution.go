@@ -28,7 +28,7 @@ func OwnModelExecutionValues(values []ModelExecutionValue) ([]ModelExecutionValu
 	}
 	owned := make([]ModelExecutionValue, 0, len(values))
 	seen := make(map[Ref]struct{}, len(values))
-	var total int64
+	var total int64 = 2 // JSON array brackets count toward the retained byte bound.
 	for _, value := range values {
 		if err := value.TypeRef.Validate(); err != nil || value.TypeRef.Kind != ModelExecutionKind {
 			return nil, fmt.Errorf("model execution data requires an exact registered contract reference")
@@ -47,6 +47,9 @@ func OwnModelExecutionValues(values []ModelExecutionValue) ([]ModelExecutionValu
 		var copy ModelExecutionValue
 		if err := json.Unmarshal(envelope, &copy); err != nil {
 			return nil, fmt.Errorf("model execution value cannot be owned")
+		}
+		if len(owned) > 0 {
+			total++
 		}
 		total += int64(len(envelope))
 		if total > modelExecutionMaxTotalBytes {

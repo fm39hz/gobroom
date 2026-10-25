@@ -20,6 +20,7 @@ func catalogImportFixture(t *testing.T) (*Store, ConnectionRecord, CatalogImport
 	input := CatalogImportInput{Expected: binding, Node: node, Source: "models_endpoint", Models: []UpsertCatalogModelInput{
 		{ID: "route-a", ProviderNodeID: node.ID, Kind: "discovered", ExternalID: "model-a", DisplayName: "Model A"},
 	}}
+	input.ExecutionFingerprint = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	return s, connection, input
 }
 

@@ -81,6 +81,13 @@ func (modelExecutionModule) ModuleDescriptor() provider.ModuleRef {
 }
 
 func (modelExecutionModule) Register(runtime *provider.RuntimeRegistry) error {
+	if err := registerModelExecutionPrimitives(runtime); err != nil {
+		return err
+	}
+	return runtime.Primitives.RegisterDefinition(modelExecutionDefinition())
+}
+
+func registerModelExecutionPrimitives(runtime *provider.RuntimeRegistry) error {
 	if err := runtime.RegisterSchemaDocument(modelExecutionSchema, json.RawMessage(modelExecutionSchemaJSON)); err != nil {
 		return err
 	}
@@ -91,6 +98,10 @@ func (modelExecutionModule) Register(runtime *provider.RuntimeRegistry) error {
 	}, nil); err != nil {
 		return err
 	}
+	return registerModelExecutionWire(runtime)
+}
+
+func registerModelExecutionWire(runtime *provider.RuntimeRegistry) error {
 	codec, err := newModelExecutionCodec()
 	if err != nil {
 		return err
@@ -101,8 +112,12 @@ func (modelExecutionModule) Register(runtime *provider.RuntimeRegistry) error {
 	if err := runtime.RegisterModelSource(modelExecutionSource{}); err != nil {
 		return err
 	}
+	return nil
+}
+
+func modelExecutionDefinition() provider.ProviderDefinition {
 	chatTask := provider.Ref{Kind: "operation", ID: "chat.generate", ContractVersion: 1}
-	return runtime.Primitives.RegisterDefinition(provider.ProviderDefinition{
+	return provider.ProviderDefinition{
 		ContractVersion: 1, ID: modelExecutionID, Version: "1", DisplayName: "Discovered native config proof", DefaultCredentialType: "api_key",
 		AuthModes: []provider.AuthModeDefinition{{CredentialType: "api_key", Auth: provider.PrimitiveRef{Kind: provider.PrimitiveAuth, ID: "static-secret", ContractVersion: 1}, Presentation: provider.CredentialPresentation{Header: "Authorization", Prefix: "Bearer "}}},
 		Operations: map[provider.Operation]provider.OperationBinding{
@@ -117,7 +132,7 @@ func (modelExecutionModule) Register(runtime *provider.RuntimeRegistry) error {
 				ModelSource: provider.PrimitiveRef{Kind: provider.PrimitiveModelSource, ID: modelExecutionID, ContractVersion: 1}},
 		},
 		Capabilities: provider.CapabilitySet{Chat: true, Streaming: true},
-	})
+	}
 }
 
 type modelExecutionSource struct{}

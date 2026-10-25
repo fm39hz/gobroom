@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -26,6 +27,12 @@ func modelExecutionScope(binding CredentialBinding, node ProviderNode) string {
 // Only structural validation belongs here. Discovery and snapshot loading
 // validate the exact contracts against their frozen extension catalogs.
 func prepareModelExecutionImport(input CatalogImportInput) (map[string]struct{}, map[string]string, error) {
+	if len(input.ModelExecutionData) > 0 {
+		decoded, err := hex.DecodeString(input.ExecutionFingerprint)
+		if err != nil || len(decoded) != 32 {
+			return nil, nil, fmt.Errorf("model execution import requires its captured definition fingerprint")
+		}
+	}
 	if len(input.ModelExecutionData) > modelExecutionCatalogMaxEntries {
 		return nil, nil, fmt.Errorf("model execution catalog exceeds its entry limit")
 	}
@@ -73,7 +80,7 @@ func prepareModelExecutionImport(input CatalogImportInput) (map[string]struct{},
 	return observed, encoded, nil
 }
 
-func replaceModelExecutionTx(ctx context.Context, tx *sql.Tx, binding CredentialBinding, node ProviderNode, observed map[string]struct{}, encoded map[string]string, complete bool) error {
+func replaceModelExecutionTx(ctx context.Context, tx *sql.Tx, binding CredentialBinding, node ProviderNode, observed map[string]struct{}, encoded map[string]string, complete bool, definitionFingerprint string) error {
 	if complete {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM connection_model_execution WHERE connection_id=?`, binding.ID); err != nil {
 			return err
@@ -90,7 +97,7 @@ func replaceModelExecutionTx(ctx context.Context, tx *sql.Tx, binding Credential
 		if data == "" || data == "[]" {
 			continue
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO connection_model_execution(connection_id,external_model_id,provider_node_id,scope_fingerprint,values_json) VALUES(?,?,?,?,?)`, binding.ID, id, node.ID, scope, data); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO connection_model_execution(connection_id,external_model_id,provider_node_id,scope_fingerprint,definition_fingerprint,values_json) VALUES(?,?,?,?,?,?)`, binding.ID, id, node.ID, scope, definitionFingerprint, data); err != nil {
 			return err
 		}
 	}
@@ -111,15 +118,15 @@ func (s *Store) loadRouteModelExecution(routes []RouteRecord) error {
 	if len(indices) == 0 {
 		return nil
 	}
-	rows, err := s.DB.Query(`SELECT d.connection_id,d.external_model_id,d.provider_node_id,d.scope_fingerprint,d.values_json FROM connection_model_execution d WHERE EXISTS (SELECT 1 FROM model_catalog m WHERE m.provider_node_id=d.provider_node_id AND m.external_id=d.external_model_id AND m.enabled=1)`)
+	rows, err := s.DB.Query(`SELECT d.connection_id,d.external_model_id,d.provider_node_id,d.scope_fingerprint,d.definition_fingerprint,d.values_json FROM connection_model_execution d WHERE EXISTS (SELECT 1 FROM model_catalog m WHERE m.provider_node_id=d.provider_node_id AND m.external_id=d.external_model_id AND m.enabled=1)`)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var key routeKey
-		var encoded string
-		if err := rows.Scan(&key.connectionID, &key.externalID, &key.nodeID, &key.scope, &encoded); err != nil {
+		var encoded, definitionFingerprint string
+		if err := rows.Scan(&key.connectionID, &key.externalID, &key.nodeID, &key.scope, &definitionFingerprint, &encoded); err != nil {
 			return err
 		}
 		for _, i := range indices[key] {
@@ -132,8 +139,9 @@ func (s *Store) loadRouteModelExecution(routes []RouteRecord) error {
 				return fmt.Errorf("stored model execution data is invalid")
 			}
 			routes[i].ExecutionData = owned
+			routes[i].ExecutionFingerprint = definitionFingerprint
 			if len(owned) > 0 {
-				routes[i].ModelGeneration = configGeneration(routes[i].ModelGeneration, encoded)
+				routes[i].ModelGeneration = configGeneration(routes[i].ModelGeneration, encoded, definitionFingerprint)
 			}
 		}
 	}

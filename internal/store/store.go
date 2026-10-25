@@ -235,6 +235,7 @@ CREATE TABLE IF NOT EXISTS connection_model_execution (
   external_model_id TEXT NOT NULL,
   provider_node_id TEXT NOT NULL REFERENCES provider_nodes(id) ON DELETE CASCADE,
   scope_fingerprint TEXT NOT NULL,
+  definition_fingerprint TEXT NOT NULL,
   values_json TEXT NOT NULL,
   PRIMARY KEY(connection_id,external_model_id)
 );
@@ -1509,6 +1510,7 @@ type RouteRecord struct {
 	CredentialGeneration                                      string                           `json:"-"`
 	ModelGeneration                                           string                           `json:"-"`
 	ExecutionData                                             []extensions.ModelExecutionValue `json:"-"`
+	ExecutionFingerprint                                      string                           `json:"-"`
 	executionScope                                            string
 	Profile                                                   kernel.CapabilityProfile
 	Limits                                                    kernel.TokenLimits

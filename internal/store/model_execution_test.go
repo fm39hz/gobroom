@@ -293,7 +293,7 @@ func TestModelExecutionReopenPreservesValuesAndScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	input := CatalogImportInput{Expected: binding, Node: node, ExternalIDs: []string{"model-a"}, Models: []UpsertCatalogModelInput{{ID: "route-a", ProviderNodeID: node.ID, Kind: "discovered", ExternalID: "model-a", DisplayName: "A"}}, ModelExecutionData: map[string][]extensions.ModelExecutionValue{"model-a": executionTestValues(`{"persisted":9007199254740993}`)}}
+	input := CatalogImportInput{ExecutionFingerprint: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Expected: binding, Node: node, ExternalIDs: []string{"model-a"}, Models: []UpsertCatalogModelInput{{ID: "route-a", ProviderNodeID: node.ID, Kind: "discovered", ExternalID: "model-a", DisplayName: "A"}}, ModelExecutionData: map[string][]extensions.ModelExecutionValue{"model-a": executionTestValues(`{"persisted":9007199254740993}`)}}
 	executionTestImport(t, s, input)
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
