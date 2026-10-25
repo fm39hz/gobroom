@@ -19,8 +19,10 @@ scope changes. Explicit codec options are no longer the only available path.
 Inference/operation probes now share that resolver too; the
 [probe acceptance](MODEL_CONTEXT_PROBE_ACCEPTANCE.md) covers observations without
 inventory, selected-account wire data, late scope edits and preparation privacy.
-The next architecture review must reassess the remaining declared gates across
-use cases rather than continue treating this resolved consumer gap as open.
+The subsequent [configured model-source primitive](CONFIGURED_MODEL_SOURCE_ACCEPTANCE.md)
+adds manifest-selected layouts and native extraction without bespoke Go parsers.
+The finite audit corrected stale missing-gate wording; it did not equate
+provider-specific implementation breadth with a missing generic kernel hook.
 
 ## Current product shape
 
@@ -49,6 +51,13 @@ Useful acceptance anchors include
 `TestPublicDaemonHostsExternalProviderModuleAndManifest`.
 
 ## Current integration milestone
+
+Configured discovery at `5473f86` extends the existing model-source factory:
+pointer-bound catalog layouts, declared native output refs/dependency closure,
+exact numbers and explicit completeness. The native proof module now uses it
+instead of its own parser. Signed fetches, arbitrary new data schemas and live
+provider/harness breadth are separate module implementation/acceptance work;
+this change does not claim a finished Qoder integration or polished whole UX.
 
 Native model execution data is implemented and installed at `cd6a61d`, following
 the initial contract/store/serving checkpoint `6fd5294`. Probe integration at

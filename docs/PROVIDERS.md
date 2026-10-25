@@ -19,6 +19,46 @@ manifests rather than duplicating another provider.
 
 ## Provider definition
 
+### Configured HTTP model catalogs
+
+`model_source/http-json-models@1` supports declarative JSON Pointer extraction
+instead of one Go parser per catalog layout. The models binding declares exact
+`modelDataRefs` as output contracts; those refs join dependency/schema/module
+pins, and undeclared native values reject before catalog mutation. Their data
+schemas must already be registered by the installed module.
+
+For example, this models-binding fragment selects a conventional list plus an
+explicit private native-config field (the example type is module-provided):
+
+```json
+{
+  "modelSource": {"kind":"model_source","id":"http-json-models","contractVersion":1},
+  "modelDataRefs": [{"kind":"model-execution-data","id":"example.model-execution.native","contractVersion":1}],
+  "modelSourceOptions": {
+    "itemsPath":"/data",
+    "idPath":"/id",
+    "executionData":[{
+      "typeRef":{"kind":"model-execution-data","id":"example.model-execution.native","contractVersion":1},
+      "valuePath":"/native_config"
+    }],
+    "completeness":{"mode":"single-page"}
+  }
+}
+```
+
+Completeness defaults to partial; use `single-page` only for a known unpaged
+endpoint, or `has-more` with `hasMorePath` for a provider completeness flag.
+No pagination request runner is implied. Empty pointer selects the whole
+document/row; `metadataPaths` is explicit rather than copying raw private rows.
+Only canonical array indexes resolve; identically spelled object keys remain
+legal. JSON numbers retain their original tokens. Static model entries can
+also declare execution values, but data-bearing static definitions stay in the
+local manifest rather than the secret-free bundle. See the
+[acceptance map](CONFIGURED_MODEL_SOURCE_ACCEPTANCE.md) for bounds, tests and
+the separate signing/live-provider boundary.
+
+### Definition shape
+
 A JSON provider definition pins `contractVersion: 1` and binds operations to
 primitive refs that each pin their own exact `contractVersion`. Missing or
 unknown versions fail closed; runtime lookup never selects a default version.

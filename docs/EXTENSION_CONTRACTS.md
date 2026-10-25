@@ -36,6 +36,15 @@ text is safe by default while Go causes retain identity; ordinary serving's
 pinned snapshots and post-acceptance checks are unchanged. These contracts do
 not close all M15 or sandbox arbitrary module code.
 
+Configured model sources declare `ModelDataRefs` only on the models operation.
+These exact data-only refs participate in provider dependency/schema/module
+closure. Configured/static sources expose their selected refs at binding;
+dynamic returned values are also checked before import. Missing declarations
+reject, without an older undeclared-output compatibility path. The
+[configured-source implementation](CONFIGURED_MODEL_SOURCE_ACCEPTANCE.md) is one
+reusable implementation of that existing source boundary, not a selector DSL
+or arbitrary executable/schema registration from provider JSON.
+
 ## Current usage contract — host 13
 
 `UsageEvent` uses nullable token counters, estimated cost and throughput:

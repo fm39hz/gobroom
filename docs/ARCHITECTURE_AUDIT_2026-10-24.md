@@ -9,6 +9,23 @@ nonblocking queued-drain coverage minor). This does not change the audit's
 other source-only classifications or execute the missing public-boundary proofs.
 The F1 section below records its subsequent implementation and focused proof.
 
+## 2026-10-25 finite gate and configurable discovery follow-up
+
+The literal `make test-conformance` passed at `6eca306` and after configured
+discovery at `5473f86`. A bounded source/test audit found old SG1 reset/expiry/
+cross-codec and M15 transform/replay "remaining to implement" wording stale;
+those sentences now point to their actual finite proof instead of creating
+another duplicate fixture backlog. No additional generic gap was established
+by that bounded review; this is not proof about all future providers.
+
+The separate onboarding audit found a real implementation delta: native values
+could reach execution, but HTTP source layouts/extraction were not declarative.
+`5473f86` adds that reusable model-source implementation plus explicit output
+refs in existing dependency closure, without changing the kernel. Existing
+native serving/probe fixtures now consume it. The
+[acceptance map](CONFIGURED_MODEL_SOURCE_ACCEPTANCE.md) separates this from
+signed fetching, module-registered data schemas and live/provider breadth.
+
 ## 2026-10-25 implementation follow-up: scoped native data
 
 `6fd5294` / `cd6a61d` implement the stable normal-serving data flow identified
