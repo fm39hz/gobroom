@@ -11,13 +11,13 @@ schema and reused job primitives. Ordinary error text and staged upstream
 headers do not become public failure output. This is a bounded architecture
 follow-up, not broad provider parity; see [F1 acceptance](CLIENT_FAILURE_ACCEPTANCE.md).
 
-The source-backed Qoder fixture identified a concrete remaining architecture
-requirement: discovered provider-native model data does not yet flow through
-the ordinary executable route contract. Explicit codec options are not dynamic
-model-data support. The [audit](ARCHITECTURE_AUDIT_2026-10-24.md#2026-10-25-revalidation-native-model-execution-data)
-records required per-connection ownership, schema bounds, immutable snapshots,
-restart and disclosure/export decisions. This takes priority over adding more
-provider fixtures that repeat already-proven mechanics.
+The source-backed Qoder fixture exposed a native-model data-flow gap. The
+[account-scoped contract](MODEL_EXECUTION_DATA_ACCEPTANCE.md) now carries exact
+schema-bound private discovery values through atomic import, immutable routes
+and normal API serving, including shared-node accounts and same-ref manifest
+scope changes. Explicit codec options are no longer the only available path.
+Inference/operation probe consumers still need to attach this validated context;
+that is the next integration step, not another provider-specific kernel branch.
 
 ## Current product shape
 
@@ -46,6 +46,12 @@ Useful acceptance anchors include
 `TestPublicDaemonHostsExternalProviderModuleAndManifest`.
 
 ## Current integration milestone
+
+Native model execution data is implemented and installed at `cd6a61d`, following
+the initial contract/store/serving checkpoint `6fd5294`. The acceptance map
+separates the verified normal API/CLI discovery path from remaining probe,
+expiring-state, live-provider and whole-product obligations. No runtime library
+or background polling loop was added for this contract.
 
 The approved [hybrid usage plan](superpowers/plans/2026-10-22-hybrid-usage-implementation.md)
 is implemented and verified against its [specification](superpowers/specs/2026-10-22-usage-contract-design.md).

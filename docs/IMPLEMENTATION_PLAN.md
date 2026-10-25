@@ -22,6 +22,14 @@ combined review, scoped resource measurements and installed acceptance;
 M8/M15 and C1–C6 are not closed by this checkpoint. See the
 [product snapshot](PRODUCT_STATUS.md#latest-acceptance) for exact evidence.
 
+2026-10-25 follow-up: [private native model data](MODEL_EXECUTION_DATA_ACCEPTANCE.md)
+is implemented and installed for normal serving at `6fd5294` / `cd6a61d`.
+Discovery/import, per-principal/effective-definition scope, registered schemas,
+immutable candidates and independent public/CLI restart evidence are in place.
+The next named integration delta is inference/operation probes attaching the
+same context. M15 remains partial; provider breadth, expiring-state contracts,
+UX and whole-product performance acceptance are not inferred from this proof.
+
 ## Status vocabulary
 
 - **Done** — implemented in the repository and covered by tests for the stated

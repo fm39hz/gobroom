@@ -1,9 +1,17 @@
 # M15 architecture conformance evidence
 
+2026-10-25 native-model data follow-up: `6fd5294` / `cd6a61d` close the stable
+discovery→per-account storage→normal routed serving/restart gap identified by
+the audit. Exact data-only schemas, encoded bounds, effective-definition scope,
+owned buffers and ordinary-output privacy have core and independent-module
+evidence. The [acceptance map](MODEL_EXECUTION_DATA_ACCEPTANCE.md) records the
+installed CLI gate and remaining synthesized-probe consumers. This does not
+declare all C1–C6/M15 or live provider/harness parity complete.
+
 2026-10-25 revalidation: the finite
 [audit](ARCHITECTURE_AUDIT_2026-10-24.md#2026-10-25-revalidation-native-model-execution-data)
-identifies a remaining native-model execution-data contract gap: node/model raw
-metadata is persisted but not bound into per-account executable routes. It also
+initially identified a native-model execution-data contract gap: node/model raw
+metadata was persisted but not bound into per-account executable routes. It also
 corrects older SG1 wording: the external Responses session-scope fixture already
 executes provider parent invalidation, expired continuation clearing, restart
 and next-dispatch reset. Further work must address actual missing data flow,

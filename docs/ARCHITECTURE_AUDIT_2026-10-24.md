@@ -9,7 +9,27 @@ nonblocking queued-drain coverage minor). This does not change the audit's
 other source-only classifications or execute the missing public-boundary proofs.
 The F1 section below records its subsequent implementation and focused proof.
 
+## 2026-10-25 implementation follow-up: scoped native data
+
+`6fd5294` / `cd6a61d` implement the stable normal-serving data flow identified
+below. Registered schema-bound values persist per account/principal and node
+scope, are checked against the effective definition fingerprint, and reach
+independently owned private route buffers. A same-ref manifest endpoint-options
+edit was reproduced as stale dispatch and is now rejected before inference
+until refresh. The [acceptance map](MODEL_EXECUTION_DATA_ACCEPTANCE.md) records
+same-node accounts, restart, ownership/privacy, contract removal and installed
+CLI discovery controls. Initial inspection below is historical, not a claim that
+normal API serving still lacks the field.
+
+The next concrete consumer delta is `discovery.Service.TestInference` and
+`TestOperation`: both synthesize a route without execution data. Their existing
+credential leases are not a substitute for attaching the validated model context.
+Reuse the new contract; do not introduce a second cache or a provider branch.
+The complete architecture/product objective remains open.
+
 ## 2026-10-25 revalidation: native model execution data
+
+Initial inspection, followed by the implementation above:
 
 The configured Qoder vertical exposes a concrete remaining data-flow gap.
 `provider.ModelDescriptor.Metadata` is copied by `ImportConnectionModels` to

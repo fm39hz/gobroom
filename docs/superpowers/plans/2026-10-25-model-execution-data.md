@@ -24,16 +24,23 @@
 
 ## Task 1: Registered values and scoped storage
 
-- [ ] Registry worker tests first: `ModelExecutionValue`, `OwnModelExecutionValues`, `Snapshot.ValidateModelExecutionValues`, descriptor-only registration validation and exact schema/size checks; main observes RED.
-- [ ] Store worker tests first: `CatalogImportInput.ModelExecutionData map[string][]extensions.ModelExecutionValue`, private `RouteRecord.ExecutionData`, scoped replacement/absence/reopen; main observes RED.
-- [ ] Implement workers in disjoint extensions/pkg provider vs store files; main owns discovery/loader/kernel.
-- [ ] Main adds ModelDescriptor field, validates before transactional import, loads/revalidates private values, hashes model generation and deep-clones at snapshot/request boundaries.
-- [ ] Root/module regression, vet, focused race; commit verified contract/flow checkpoint.
+- [x] Registry worker tests first: `ModelExecutionValue`, `OwnModelExecutionValues`, `Snapshot.ValidateModelExecutionValues`, descriptor-only registration validation and exact schema/size checks; main observes RED.
+- [x] Store worker tests first: `CatalogImportInput.ModelExecutionData map[string][]extensions.ModelExecutionValue`, private `RouteRecord.ExecutionData`, scoped replacement/absence/reopen; main observes RED.
+- [x] Implement workers in disjoint extensions/pkg provider vs store files; main owns discovery/loader/kernel.
+- [x] Main adds ModelDescriptor field, validates before transactional import, loads/revalidates private values, hashes model generation and deep-clones at snapshot/request boundaries.
+- [x] Root/module regression, vet, focused race; commit verified contract/flow checkpoint.
 
 ## Task 2: Independent public vertical and installed acceptance
 
-- [ ] Public module discovery for two accounts/native values; public import/model graph/JSON serving/restart.
-- [ ] Mutation, ownership/scope replacement and privacy regressions; dedicated installed CLI gate.
-- [ ] Fresh whole-feature review and one bounded reproduced fix pass, full tests/race.
-- [ ] make install-all + CLI acceptance on temporary hosts, read-only real status/config hash.
-- [ ] Update product/audit/roadmap with exact coverage and remaining obligations; commit.
+- [x] Public module discovery for two accounts/native values; public import/model graph/JSON serving/restart.
+- [x] Mutation, ownership/scope replacement and privacy regressions; dedicated installed CLI gate.
+- [x] Fresh whole-feature review and one bounded reproduced fix pass, full tests/race.
+- [x] make install-all + CLI acceptance on temporary hosts, read-only real status/config hash.
+- [x] Update product/audit/roadmap with exact coverage and remaining obligations; commit.
+
+Evidence: `6fd5294` then `cd6a61d`; full regression/vet after fixes; focused
+race3 (store49.816s/public18.488s), installedCLI27.837s. Review reproduced and
+fixed same-ref manifest scope and encoded array framing. See
+[acceptance](../../MODEL_EXECUTION_DATA_ACCEPTANCE.md) for boundaries.
+Next integration: inference/operation probes currently synthesize routes without
+the validated context. No expiring-state, live-provider or full M15 claim.

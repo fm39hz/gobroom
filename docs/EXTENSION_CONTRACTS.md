@@ -5,6 +5,32 @@ extension contracts required by [solution architecture](SOLUTION_ARCHITECTURE.md
 It specifies implementation obligations; it does not claim that the current
 runtime implements them. Evidence is tracked in [M15 conformance](M15_CONFORMANCE.md).
 
+## Discovered model execution data
+
+Provider model sources may return explicit `ModelDescriptor.ExecutionData`
+values under exact registered `model-execution-data` refs. These are private
+execution inputs, not display metadata, capabilities, credentials or prompt
+content. Descriptors are data-only, require an input schema and positive input
+bound, and cannot carry implementation factories. Existing catalog/schema and
+module resolution apply; no provider-specific kernel branch is authorized.
+
+Host ownership covers account/principal, provider node and effective definition
+configuration. Discovery captures that immutable binding fingerprint with the
+observation; transactional import retains the full credential/node fence, and
+snapshot loading rechecks fingerprint and schemas before attachment. A changed
+same-ref manifest cannot reuse schema-valid data from its old endpoint options.
+Publication/candidate buffers are independently owned; route JSON and ordinary
+control/export projections omit values. A codec must honestly reject missing
+required data using the normal compatibility/preparation contract.
+
+Host limits include complete encoded framing: 8 refs/model, 64 KiB/envelope,
+256 KiB/model array, 2,048 entries/8 MiB per imported catalog map. Same-principal
+renewal and unchanged restart retain stable observations; empty/partial/complete
+replacement rules match the catalog semantics. There is no implicit discovery
+poll, Prepare-time fetch or generic lifetime/TTL promise for expiring state.
+The [acceptance map](MODEL_EXECUTION_DATA_ACCEPTANCE.md) records implementation,
+tests and remaining probe consumers; this contract does not close all M15.
+
 ## Current usage contract — host 13
 
 `UsageEvent` uses nullable token counters, estimated cost and throughput:

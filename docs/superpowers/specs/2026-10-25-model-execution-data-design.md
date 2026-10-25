@@ -11,12 +11,12 @@ not a substitute for this discovered-data flow.
 Keep Metadata as display/evidence. Add exact registered `model-execution-data`
 contracts to the existing extension catalog (descriptor-only, no factory), with
 InputSchemaRef and positive MaxInputBytes <=64KiB. Reuse frozen schema validation,
-MaxInputBytes bounds the owned JSON input; host limits additionally bound the
-encoded type-ref/value envelope and aggregate records.
 module ownership/dependency locks and descriptor bounds; no parallel registry.
+MaxInputBytes bounds owned JSON input; host limits additionally bound the
+encoded type-ref/value envelope and aggregate records.
 `ModelExecutionValue {TypeRef Ref; Value json.RawMessage}` carries a provider-owned
-value. Maximum8 distinct exact refs/model, 64KiB per encoded value, 256KiB/model;
-one imported catalog has at most2048 data entries and 8MiB total encoded data.
+value. Maximum 8 distinct exact refs/model, 64 KiB per encoded value, 256 KiB/model;
+one imported catalog has at most 2,048 data entries and 8 MiB total encoded data.
 RawMessage encoding preserves numeric tokens. Errors never include payloads.
 
 `ModelDescriptor.ExecutionData` is explicit; raw Metadata is not auto-promoted.
@@ -30,8 +30,12 @@ storage but do not invent account entitlement evidence.
 The host owns the storage key and scope: connection ID, provider node, external
 model ID, credential type/principal generation, exact provider definition and
 endpoint/models-path/protocol configuration. Import reuses the existing full
-CredentialBinding+provider transaction fence. Token refresh for the same
-principal may retain model data; replacing account, provider ownership/type or
+CredentialBinding+provider transaction fence. The effective definition JSON
+fingerprint is captured from the same immutable runtime binding as discovery
+and retained with its values; snapshot loading
+matches it against current bindings, including same-ref manifest option edits.
+Token refresh for the same principal may retain model data; replacing account,
+provider ownership/type or
 endpoint/definition scope makes old values unavailable. No connection-ID-only
 native-value lookup. A return to the exact same endpoint configuration is the
 same scope, not a separately revocable endpoint epoch.
