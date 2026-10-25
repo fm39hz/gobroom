@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/fm39hz/gobroom/internal/extensions"
@@ -276,30 +277,34 @@ func (transform *cancellingKernelResponseTransform) ApplyResponse(_ context.Cont
 }
 
 func TestTransformsEnforcePayloadAndDeadlineBounds(t *testing.T) {
-	scope := daemonTransformScope()
-	requestTransform := boundedRequestTransform{}
-	requestRegistry := NewRequestTransformRegistry()
-	if err := requestRegistry.Register(requestTransform); err != nil {
-		t.Fatal(err)
-	}
-	request := NormalizedRequest{Model: "m", Operation: normalize.OperationChatGenerate, OperationContractVersion: 1, Messages: []Message{{Role: "user", Content: "x"}}}
-	requestBindings := []TransformBinding{{ID: "bounded-request", TransformRef: requestTransform.Definition().Ref, Enabled: true, Scope: scope, FailureMode: TransformSafeFailOpen}}
-	report, err := requestRegistry.ApplyScopesWithReport(context.Background(), &request, requestBindings, scope)
-	if err != nil || request.Messages[0].Content != "x" || len(report.Failures) != 1 || report.Failures[0].Reason != TransformFailureBudget {
-		t.Fatalf("request input bound not applied transactionally: request=%#v report=%#v err=%v", request, report, err)
-	}
+	// Real 1ms/5ms timers can both become ready under scheduler load. Virtual
+	// time tests the deadline ordering rather than select's random ready case.
+	synctest.Test(t, func(t *testing.T) {
+		scope := daemonTransformScope()
+		requestTransform := boundedRequestTransform{}
+		requestRegistry := NewRequestTransformRegistry()
+		if err := requestRegistry.Register(requestTransform); err != nil {
+			t.Fatal(err)
+		}
+		request := NormalizedRequest{Model: "m", Operation: normalize.OperationChatGenerate, OperationContractVersion: 1, Messages: []Message{{Role: "user", Content: "x"}}}
+		requestBindings := []TransformBinding{{ID: "bounded-request", TransformRef: requestTransform.Definition().Ref, Enabled: true, Scope: scope, FailureMode: TransformSafeFailOpen}}
+		report, err := requestRegistry.ApplyScopesWithReport(context.Background(), &request, requestBindings, scope)
+		if err != nil || request.Messages[0].Content != "x" || len(report.Failures) != 1 || report.Failures[0].Reason != TransformFailureBudget {
+			t.Fatalf("request input bound not applied transactionally: request=%#v report=%#v err=%v", request, report, err)
+		}
 
-	responseTransform := boundedSlowResponseTransform{}
-	responseRegistry := NewResponseTransformRegistry()
-	if err := responseRegistry.Register(responseTransform); err != nil {
-		t.Fatal(err)
-	}
-	event := ResponseEvent{Kind: EventTextDelta, Text: "original"}
-	responseBindings := []TransformBinding{{ID: "bounded-response", TransformRef: responseTransform.Definition().Ref, Enabled: true, Scope: scope, FailureMode: TransformSafeFailOpen}}
-	updated, report, err := responseRegistry.ApplyScopesWithReport(context.Background(), event, responseBindings, scope)
-	if err != nil || updated.Text != event.Text || len(report.Failures) != 1 || report.Failures[0].Reason != TransformFailureDeadline {
-		t.Fatalf("response deadline not handled as safe fail-open: updated=%#v report=%#v err=%v", updated, report, err)
-	}
+		responseTransform := boundedSlowResponseTransform{}
+		responseRegistry := NewResponseTransformRegistry()
+		if err := responseRegistry.Register(responseTransform); err != nil {
+			t.Fatal(err)
+		}
+		event := ResponseEvent{Kind: EventTextDelta, Text: "original"}
+		responseBindings := []TransformBinding{{ID: "bounded-response", TransformRef: responseTransform.Definition().Ref, Enabled: true, Scope: scope, FailureMode: TransformSafeFailOpen}}
+		updated, report, err := responseRegistry.ApplyScopesWithReport(context.Background(), event, responseBindings, scope)
+		if err != nil || updated.Text != event.Text || len(report.Failures) != 1 || report.Failures[0].Reason != TransformFailureDeadline {
+			t.Fatalf("response deadline not handled as safe fail-open: updated=%#v report=%#v err=%v", updated, report, err)
+		}
+	})
 }
 
 func TestTransformsRejectOversizedOutputsTransactionally(t *testing.T) {
