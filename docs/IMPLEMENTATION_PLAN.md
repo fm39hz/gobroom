@@ -26,9 +26,11 @@ M8/M15 and C1–C6 are not closed by this checkpoint. See the
 is implemented and installed for normal serving at `6fd5294` / `cd6a61d`.
 Discovery/import, per-principal/effective-definition scope, registered schemas,
 immutable candidates and independent public/CLI restart evidence are in place.
-The next named integration delta is inference/operation probes attaching the
-same context. M15 remains partial; provider breadth, expiring-state contracts,
-UX and whole-product performance acceptance are not inferred from this proof.
+The subsequent [probe integration](MODEL_CONTEXT_PROBE_ACCEPTANCE.md) at
+`dd8e9f3` attaches the same context to inference/operation probes, with explicit
+scope admission and preparation privacy. M15 remains partial; provider breadth,
+expiring-state contracts, UX and whole-product performance acceptance are not
+inferred from this proof.
 
 ## Status vocabulary
 

@@ -21,11 +21,15 @@ same-node accounts, restart, ownership/privacy, contract removal and installed
 CLI discovery controls. Initial inspection below is historical, not a claim that
 normal API serving still lacks the field.
 
-The next concrete consumer delta is `discovery.Service.TestInference` and
-`TestOperation`: both synthesize a route without execution data. Their existing
-credential leases are not a substitute for attaching the validated model context.
-Reuse the new contract; do not introduce a second cache or a provider branch.
-The complete architecture/product objective remains open.
+That inspection also identified `discovery.Service.TestInference` and
+`TestOperation` synthesizing routes without execution data. `dd8e9f3` now resolves
+the same private observations for those consumers, independent of inventory.
+It additionally revalidates captured scope before probe dispatch and suppresses
+uncontrolled codec preparation error text. The
+[probe acceptance map](MODEL_CONTEXT_PROBE_ACCEPTANCE.md) records actual
+same-account/no-inventory, held-Prepare scope edit, body cleanup and installed
+CLI evidence. No second cache/provider branch was introduced. The complete
+architecture/product objective still needs its broader finite gate audit.
 
 ## 2026-10-25 revalidation: native model execution data
 

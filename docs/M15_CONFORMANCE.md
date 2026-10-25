@@ -1,11 +1,20 @@
 # M15 architecture conformance evidence
 
+2026-10-25 probe consumer follow-up: `dd8e9f3` reuses the native observation
+resolver for inference and non-chat operation probes without requiring model
+inventory, a public graph or implicit discovery. Live scope admission and safe
+preparation errors were reproduced/fixed in both families. The
+[acceptance map](MODEL_CONTEXT_PROBE_ACCEPTANCE.md) records focused/full/installed
+evidence and existing artifact/accounting/post-acceptance boundaries. This
+closes the named consumer delta, not the entire M15/product gate.
+
 2026-10-25 native-model data follow-up: `6fd5294` / `cd6a61d` close the stable
 discovery→per-account storage→normal routed serving/restart gap identified by
 the audit. Exact data-only schemas, encoded bounds, effective-definition scope,
 owned buffers and ordinary-output privacy have core and independent-module
 evidence. The [acceptance map](MODEL_EXECUTION_DATA_ACCEPTANCE.md) records the
-installed CLI gate and remaining synthesized-probe consumers. This does not
+installed CLI gate; synthesized-probe consumers are covered by the subsequent
+follow-up above. This does not
 declare all C1–C6/M15 or live provider/harness parity complete.
 
 2026-10-25 revalidation: the finite

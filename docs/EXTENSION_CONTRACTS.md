@@ -29,7 +29,12 @@ renewal and unchanged restart retain stable observations; empty/partial/complete
 replacement rules match the catalog semantics. There is no implicit discovery
 poll, Prepare-time fetch or generic lifetime/TTL promise for expiring state.
 The [acceptance map](MODEL_EXECUTION_DATA_ACCEPTANCE.md) records implementation,
-tests and remaining probe consumers; this contract does not close all M15.
+tests. The subsequent [probe integration](MODEL_CONTEXT_PROBE_ACCEPTANCE.md)
+shares the same binder and requires explicit-probe scope admission before
+dispatch, independently of inventory/routing eligibility. Preparation error
+text is safe by default while Go causes retain identity; ordinary serving's
+pinned snapshots and post-acceptance checks are unchanged. These contracts do
+not close all M15 or sandbox arbitrary module code.
 
 ## Current usage contract — host 13
 

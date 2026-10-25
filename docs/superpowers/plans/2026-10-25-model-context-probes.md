@@ -24,15 +24,21 @@
 
 ## Task 1: Shared resolver and lookup
 
-- [ ] Main adds failing binding/lookup ownership and inventory-independent tests; observes RED.
-- [ ] Add private observation DTO and shared catalog resolver; reuse in Loader.
-- [ ] Indexed scoped lookup in Store; attach owned context in both probe functions before Prepare.
-- [ ] Focused root tests/full regression; commit verified checkpoint.
+- [x] Main adds failing binding/lookup ownership and inventory-independent tests; observes RED.
+- [x] Add private observation DTO and shared catalog resolver; reuse in Loader.
+- [x] Indexed scoped lookup in Store; attach owned context in both probe functions before Prepare.
+- [x] Focused root tests/full regression; commit verified checkpoint.
 
 ## Task 2: Public proof and installed acceptance
 
-- [ ] Chat/non-chat workers tests first; main RED then fixture implementation, no worker Go.
-- [ ] Public same-model accounts, entitlements-only, no implicit discovery/accounting writes, privacy and stale-owner cases.
-- [ ] Final review, reproduced bounded fixes, full root/module tests/vet/race3.
-- [ ] Dedicated installed CLI gate after make install-all; read-only actual status/config fingerprint.
-- [ ] Update acceptance/whole-product docs, commit; retain remaining architecture/product obligations.
+- [x] Chat/non-chat workers tests first; main RED then fixture implementation, no worker Go.
+- [x] Public same-model accounts, entitlements-only, no implicit discovery/accounting writes, privacy and stale-owner cases.
+- [x] Final review, reproduced bounded fixes, full root/module tests/vet/race3.
+- [x] Dedicated installed CLI gate after make install-all; read-only actual status/config fingerprint.
+- [x] Update acceptance/whole-product docs, commit; retain remaining architecture/product obligations.
+
+Source `dd8e9f3`; after reproduced review fixes, full regression/vet passed;
+focused race3 store53.171s/public23.711s; installed CLI49.725s. Actual daemon
+healthy control=serving523, bundle v9 valid, existing config fingerprint unchanged.
+See [acceptance](../../MODEL_CONTEXT_PROBE_ACCEPTANCE.md). The named consumer
+gap is closed; a broader M15/use-case audit remains before whole-goal completion.

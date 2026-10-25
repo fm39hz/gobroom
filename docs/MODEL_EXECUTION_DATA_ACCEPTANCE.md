@@ -82,10 +82,10 @@ daemon binary. All accounts/upstreams/databases/sockets are fake/temporary.
 ## Remaining scope
 
 This provides stable native-model configuration to normal routed API serving.
-Connection inference and non-chat operation probes still synthesize their route
-and need to reuse this validated context; source inspection identified that
-consumer integration as the next step. It is not silently covered by the
-normal API fixture or CLI discovery controls above.
+The subsequent [probe integration](MODEL_CONTEXT_PROBE_ACCEPTANCE.md) at
+`dd8e9f3` also attaches it to synthesized inference/operation probe routes through
+a shared scope/schema/ownership resolver. Its independent public and installed
+CLI evidence is separate from the original normal API/discovery proof above.
 
 There is no TTL promise for arbitrary expiring state, automatic discovery during
 inference, live Qoder integration/login/media, broad harness parity or complete

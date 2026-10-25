@@ -20,6 +20,11 @@ Combo, exposure, current scheduler eligibility or a positive entitlement. Probes
 remain explicit potentially billable user actions against that one account.
 The existing credential lease validates the actual dispatched account; there is
 no connection fallback, automatic model discovery, background polling or replay.
+Explicit probes also revalidate the captured principal/node/endpoint scope
+immediately before dispatch; a changed scope is rejected rather than substituted.
+This does not change normal serving's immutable pinned-snapshot behavior or add
+post-acceptance scope retries. Provider preparation errors expose safe constant
+text while retaining causes/cancellation identity to Go callers.
 
 Alternatives rejected: scanning executable routes (misses unselected/entitlements-
 only observations and conflates probe/routing policy), re-fetching /models per

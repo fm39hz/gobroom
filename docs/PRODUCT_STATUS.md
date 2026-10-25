@@ -16,8 +16,11 @@ The source-backed Qoder fixture exposed a native-model data-flow gap. The
 schema-bound private discovery values through atomic import, immutable routes
 and normal API serving, including shared-node accounts and same-ref manifest
 scope changes. Explicit codec options are no longer the only available path.
-Inference/operation probe consumers still need to attach this validated context;
-that is the next integration step, not another provider-specific kernel branch.
+Inference/operation probes now share that resolver too; the
+[probe acceptance](MODEL_CONTEXT_PROBE_ACCEPTANCE.md) covers observations without
+inventory, selected-account wire data, late scope edits and preparation privacy.
+The next architecture review must reassess the remaining declared gates across
+use cases rather than continue treating this resolved consumer gap as open.
 
 ## Current product shape
 
@@ -48,10 +51,11 @@ Useful acceptance anchors include
 ## Current integration milestone
 
 Native model execution data is implemented and installed at `cd6a61d`, following
-the initial contract/store/serving checkpoint `6fd5294`. The acceptance map
-separates the verified normal API/CLI discovery path from remaining probe,
-expiring-state, live-provider and whole-product obligations. No runtime library
-or background polling loop was added for this contract.
+the initial contract/store/serving checkpoint `6fd5294`. Probe integration at
+`dd8e9f3` extends that flow to explicit chat/non-chat test commands without
+requiring inventory or making implicit model-list calls. Expiring-state, live
+provider and whole-product obligations remain distinct. No runtime library or
+background polling loop was added for this contract.
 
 The approved [hybrid usage plan](superpowers/plans/2026-10-22-hybrid-usage-implementation.md)
 is implemented and verified against its [specification](superpowers/specs/2026-10-22-usage-contract-design.md).
