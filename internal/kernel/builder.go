@@ -1,8 +1,12 @@
 package kernel
 
-import "fmt"
+import (
+	"bytes"
+	"fmt"
 
-import "github.com/fm39hz/gobroom/internal/normalize"
+	"github.com/fm39hz/gobroom/internal/extensions"
+	"github.com/fm39hz/gobroom/internal/normalize"
+)
 
 type SnapshotInput struct {
 	LossCeiling       LossPolicyCeiling
@@ -75,6 +79,14 @@ func BuildSnapshot(input SnapshotInput, version uint64) (Snapshot, error) {
 }
 
 func cloneRoute(route Route) Route {
+	if route.ExecutionData != nil {
+		values := make([]extensions.ModelExecutionValue, len(route.ExecutionData))
+		for i, value := range route.ExecutionData {
+			value.Value = bytes.Clone(value.Value)
+			values[i] = value
+		}
+		route.ExecutionData = values
+	}
 	if route.OperationBindings != nil {
 		bindings := make(map[normalize.Operation]RouteOperationBinding, len(route.OperationBindings))
 		for operation, binding := range route.OperationBindings {

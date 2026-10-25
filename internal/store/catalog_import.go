@@ -5,19 +5,26 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+
+	"github.com/fm39hz/gobroom/internal/extensions"
 )
 
 type CatalogImportInput struct {
-	Expected    CredentialBinding
-	Node        ProviderNode
-	Models      []UpsertCatalogModelInput
-	ExternalIDs []string
-	Complete    bool
-	Source      string
-	Static      bool
+	Expected           CredentialBinding
+	Node               ProviderNode
+	Models             []UpsertCatalogModelInput
+	ExternalIDs        []string
+	Complete           bool
+	Source             string
+	Static             bool
+	ModelExecutionData map[string][]extensions.ModelExecutionValue
 }
 
 func (s *Store) ImportConnectionCatalog(ctx context.Context, input CatalogImportInput) error {
+	observed, executionData, err := prepareModelExecutionImport(input)
+	if err != nil {
+		return err
+	}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -64,6 +71,9 @@ func (s *Store) ImportConnectionCatalog(ctx context.Context, input CatalogImport
 		if err := clearInvalidModelHealthTx(tx, live.ID, input.ExternalIDs); err != nil {
 			return err
 		}
+	}
+	if err := replaceModelExecutionTx(ctx, tx, live, node, observed, executionData, input.Complete); err != nil {
+		return err
 	}
 	if err := ctx.Err(); err != nil {
 		return err

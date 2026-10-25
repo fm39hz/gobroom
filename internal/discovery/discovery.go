@@ -22,6 +22,7 @@ import (
 )
 
 type Service struct {
+	Catalog           *extensions.Snapshot
 	Store             *store.Store
 	Client            *http.Client
 	Bindings          map[string]provider.RuntimeBinding
@@ -67,10 +68,11 @@ type ConnectionModelsPreview struct {
 }
 
 type fetchedModelCatalog struct {
-	Node     store.ProviderNode
-	Binding  store.CredentialBinding
-	Endpoint string
-	Snapshot provider.ModelCatalogSnapshot
+	ExecutionData map[string][]extensions.ModelExecutionValue
+	Node          store.ProviderNode
+	Binding       store.CredentialBinding
+	Endpoint      string
+	Snapshot      provider.ModelCatalogSnapshot
 }
 
 func (f fetchedModelCatalog) EndpointLabel() string {
@@ -579,7 +581,11 @@ func (s Service) fetchModels(ctx context.Context, nodeID, connectionID string, t
 		if err != nil {
 			return fetchedModelCatalog{}, err
 		}
-		return fetchedModelCatalog{Node: node, Binding: credential, Snapshot: catalog}, nil
+		values, err := s.modelExecutionValues(catalog.Models)
+		if err != nil {
+			return fetchedModelCatalog{}, err
+		}
+		return fetchedModelCatalog{Node: node, Binding: credential, Snapshot: catalog, ExecutionData: values}, nil
 	}
 	if binding.Endpoint == nil || binding.Transport == nil {
 		return fetchedModelCatalog{}, fmt.Errorf("model source %q requires endpoint and transport primitives", binding.ModelSource.ID())
@@ -641,7 +647,11 @@ func (s Service) fetchModels(ctx context.Context, nodeID, connectionID string, t
 	if catalog.Evidence == "" {
 		catalog.Evidence = provider.ModelCatalogConnectionObserved
 	}
-	return fetchedModelCatalog{Node: node, Binding: credential, Endpoint: endpoint, Snapshot: catalog}, nil
+	values, err := s.modelExecutionValues(catalog.Models)
+	if err != nil {
+		return fetchedModelCatalog{}, err
+	}
+	return fetchedModelCatalog{Node: node, Binding: credential, Endpoint: endpoint, Snapshot: catalog, ExecutionData: values}, nil
 }
 
 func endpointSummary(raw string) string {
@@ -741,7 +751,7 @@ func (s Service) ImportConnectionModels(ctx context.Context, nodeID, connectionI
 		available = 0
 		modelIDs = selectedModelIDs
 	}
-	if err := s.Store.ImportConnectionCatalog(ctx, store.CatalogImportInput{Expected: fetched.Binding, Node: fetched.Node, Models: modelInputs, ExternalIDs: externalIDs, Complete: catalog.Complete, Source: evidenceSource, Static: catalog.Evidence == provider.ModelCatalogProviderRegistry}); err != nil {
+	if err := s.Store.ImportConnectionCatalog(ctx, store.CatalogImportInput{Expected: fetched.Binding, Node: fetched.Node, Models: modelInputs, ExternalIDs: externalIDs, Complete: catalog.Complete, Source: evidenceSource, Static: catalog.Evidence == provider.ModelCatalogProviderRegistry, ModelExecutionData: fetched.ExecutionData}); err != nil {
 		return Result{}, err
 	}
 	return Result{NodeID: nodeID, ConnectionID: connectionID, Models: len(modelsToImport), ModelIDs: modelIDs, Available: available, CatalogModels: len(catalog.Models), Evidence: catalog.Evidence, Complete: catalog.Complete, URL: fetched.EndpointLabel(), ConnectionGeneration: fetched.Binding.OperationalGeneration()}, nil

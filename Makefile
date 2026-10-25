@@ -70,6 +70,10 @@ test-installed-callback-race: check-installed-cli ## callback completion versus 
 test-installed-qoder-vertical: check-installed-cli ## source-backed encoded/signing provider deployment
 	cd examples/external-provider-module && GOWORK=off GOBROOM_TEST_CLI="$(GOBROOM_TEST_CLI)" go test ./... -run '^Test(QoderNative|QoderEnvelope|QoderFixtureBody|InstalledCLIQoderNative)' -race -count=3
 
+.PHONY: test-installed-model-data
+test-installed-model-data: check-installed-cli ## private per-account discovered model data serving/restart
+	cd examples/external-provider-module && GOWORK=off GOBROOM_TEST_CLI="$(GOBROOM_TEST_CLI)" go test ./... -run '^Test(IndependentModuleModelExecution|InstalledCLIModelExecution)' -race -count=3
+
 test-conformance: test-conformance-transform-boundaries test-external-provider-module ## architectural extension change simulations (M15)
 	go test ./cmd/gobroom -run '^TestTransform' -count=1
 	go test ./cmd/gobroom -run '^Test(ConfigCommands|DecodeJSONInput|RouteExplainPreservesRequestNumberTokens)' -count=1

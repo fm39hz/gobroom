@@ -321,10 +321,10 @@ func (c *Catalog) RegisterSchema(ref Ref, document json.RawMessage) error {
 }
 
 func (c *Catalog) Register(descriptor Descriptor, factory Factory) error {
-	if descriptor.Ref.Kind == UsageKind && factory != nil {
-		return fmt.Errorf("usage descriptors cannot have implementation factories")
+	if (descriptor.Ref.Kind == UsageKind || descriptor.Ref.Kind == ModelExecutionKind) && factory != nil {
+		return fmt.Errorf("data-only descriptors cannot have implementation factories")
 	}
-	if descriptor.Ref.Kind != UsageKind && factory == nil {
+	if descriptor.Ref.Kind != UsageKind && descriptor.Ref.Kind != ModelExecutionKind && factory == nil {
 		return fmt.Errorf("extension factory is required")
 	}
 	if c == nil {
@@ -393,6 +393,9 @@ func prepareDescriptor(descriptor Descriptor) (Descriptor, error) {
 		return Descriptor{}, fmt.Errorf("extension %q requires implementation version and display metadata", descriptor.Ref.Key())
 	}
 	if err := prepareUsagePolicy(&descriptor); err != nil {
+		return Descriptor{}, fmt.Errorf("extension %q: %w", descriptor.Ref.Key(), err)
+	}
+	if err := prepareModelExecutionDescriptor(&descriptor); err != nil {
 		return Descriptor{}, fmt.Errorf("extension %q: %w", descriptor.Ref.Key(), err)
 	}
 	if err := validateUsageDescriptorSize(descriptor); err != nil {
@@ -544,8 +547,8 @@ func (c *Catalog) putFactory(ref Ref, factory Factory, replace bool) error {
 	if !ok {
 		return fmt.Errorf("extension descriptor %q is not registered", ref.Key())
 	}
-	if ref.Kind == UsageKind {
-		return fmt.Errorf("usage descriptors cannot have implementation factories")
+	if ref.Kind == UsageKind || ref.Kind == ModelExecutionKind {
+		return fmt.Errorf("data-only descriptors cannot have implementation factories")
 	}
 	if item.factory != nil && !replace {
 		return fmt.Errorf("extension factory %q is already registered", ref.Key())
@@ -574,7 +577,7 @@ func (c *Catalog) Freeze() (*Snapshot, error) {
 		return nil, err
 	}
 	for ref, item := range c.registrations {
-		if item.factory == nil && ref.Kind != UsageKind {
+		if item.factory == nil && ref.Kind != UsageKind && ref.Kind != ModelExecutionKind {
 			return nil, fmt.Errorf("extension %q has no registered implementation factory", ref.Key())
 		}
 	}

@@ -5,11 +5,14 @@ import (
 	"fmt"
 	"sort"
 	"sync/atomic"
+
+	"github.com/fm39hz/gobroom/internal/extensions"
 )
 
 type SnapshotStore struct{ current atomic.Pointer[Snapshot] }
 
 func NewSnapshotStore(initial Snapshot) (*SnapshotStore, error) {
+	initial.Routes = cloneSnapshotRoutes(initial.Routes)
 	initial.TransformBindings = cloneTransformBindings(initial.TransformBindings)
 	initial.LossCeiling = cloneLossCeiling(initial.LossCeiling)
 	if err := ensureModelNodes(&initial); err != nil {
@@ -34,6 +37,7 @@ func (s *SnapshotStore) Load() Snapshot {
 }
 
 func (s *SnapshotStore) Publish(next Snapshot) error {
+	next.Routes = cloneSnapshotRoutes(next.Routes)
 	next.TransformBindings = cloneTransformBindings(next.TransformBindings)
 	next.LossCeiling = cloneLossCeiling(next.LossCeiling)
 	if err := ensureModelNodes(&next); err != nil {
@@ -62,6 +66,9 @@ func ValidateSnapshot(s Snapshot) error {
 		}
 	}
 	for id, route := range s.Routes {
+		if _, err := extensions.OwnModelExecutionValues(route.ExecutionData); err != nil {
+			return fmt.Errorf("route model execution data invalid: %w", err)
+		}
 		if !route.CredentialRecovery.Valid() {
 			return fmt.Errorf("route %q has unsupported credential recovery", id)
 		}
@@ -105,6 +112,19 @@ func ValidateSnapshot(s Snapshot) error {
 		transformBindingIDs[binding.ID] = true
 	}
 	return validateModelGraph(s)
+}
+
+// Snapshot maps are internal read-only views after publication. Modules only
+// receive independently cloned candidate routes, not a whole graph per call.
+func cloneSnapshotRoutes(routes map[string]Route) map[string]Route {
+	if routes == nil {
+		return nil
+	}
+	owned := make(map[string]Route, len(routes))
+	for id, route := range routes {
+		owned[id] = cloneRoute(route)
+	}
+	return owned
 }
 
 func ResolvePublicNode(s Snapshot, name string) (ModelNode, error) {

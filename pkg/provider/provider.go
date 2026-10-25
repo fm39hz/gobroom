@@ -224,12 +224,19 @@ type ArtifactReplayScope = extensions.ArtifactReplayScope
 type ArtifactSensitivity = extensions.ArtifactSensitivity
 type ArtifactPolicy = extensions.ArtifactPolicy
 type UsageValue = extensions.UsageValue
+type ModelExecutionValue = extensions.ModelExecutionValue
+
+func OwnModelExecutionValues(values []ModelExecutionValue) ([]ModelExecutionValue, error) {
+	return extensions.OwnModelExecutionValues(values)
+}
+
 type UsagePolicy = extensions.UsagePolicy
 type UsageDisclosure = extensions.UsageDisclosure
 type UsageDescriptorSnapshot = extensions.UsageDescriptorSnapshot
 
 const (
 	UsageKind              = extensions.UsageKind
+	ModelExecutionKind     = extensions.ModelExecutionKind
 	UsagePrivate           = extensions.UsagePrivate
 	UsageManagementVisible = extensions.UsageManagementVisible
 )

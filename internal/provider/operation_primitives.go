@@ -22,10 +22,11 @@ import (
 )
 
 type ModelDescriptor struct {
-	ID          string                   `json:"id"`
-	DisplayName string                   `json:"displayName,omitempty"`
-	Profile     kernel.CapabilityProfile `json:"profile,omitempty"`
-	Metadata    map[string]any           `json:"metadata,omitempty"`
+	ID            string                           `json:"id"`
+	DisplayName   string                           `json:"displayName,omitempty"`
+	Profile       kernel.CapabilityProfile         `json:"profile,omitempty"`
+	Metadata      map[string]any                   `json:"metadata,omitempty"`
+	ExecutionData []extensions.ModelExecutionValue `json:"executionData,omitempty"`
 }
 
 type StaticModelSourceOptions struct {

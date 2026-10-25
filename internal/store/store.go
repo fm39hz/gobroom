@@ -230,6 +230,14 @@ CREATE TABLE IF NOT EXISTS connection_model_catalog (
   PRIMARY KEY(connection_id,external_model_id)
 );
 CREATE INDEX IF NOT EXISTS idx_connection_model_catalog_provider ON connection_model_catalog(provider_node_id,external_model_id,status);
+CREATE TABLE IF NOT EXISTS connection_model_execution (
+  connection_id TEXT NOT NULL REFERENCES connections(id) ON DELETE CASCADE,
+  external_model_id TEXT NOT NULL,
+  provider_node_id TEXT NOT NULL REFERENCES provider_nodes(id) ON DELETE CASCADE,
+  scope_fingerprint TEXT NOT NULL,
+  values_json TEXT NOT NULL,
+  PRIMARY KEY(connection_id,external_model_id)
+);
 CREATE TABLE IF NOT EXISTS proxy_pools (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'http',
   endpoint TEXT NOT NULL DEFAULT '', no_proxy TEXT NOT NULL DEFAULT '',
@@ -1496,10 +1504,12 @@ type RouteRecord struct {
 	ID, NodeID, Prefix, ExternalModel, Protocol, DefinitionID string
 	DefinitionContractVersion                                 uint64
 	BaseURL, AuthMode, CredentialID, CredentialType           string
-	ProviderGeneration                                        string `json:"-"`
-	ConnectionGeneration                                      string `json:"-"`
-	CredentialGeneration                                      string `json:"-"`
-	ModelGeneration                                           string `json:"-"`
+	ProviderGeneration                                        string                           `json:"-"`
+	ConnectionGeneration                                      string                           `json:"-"`
+	CredentialGeneration                                      string                           `json:"-"`
+	ModelGeneration                                           string                           `json:"-"`
+	ExecutionData                                             []extensions.ModelExecutionValue `json:"-"`
+	executionScope                                            string
 	Profile                                                   kernel.CapabilityProfile
 	Limits                                                    kernel.TokenLimits
 	Enabled                                                   bool
@@ -1540,12 +1550,27 @@ WHERE m.enabled=1 AND ((m.kind='custom' AND assignment.connection_id IS NOT NULL
 		r.ConnectionGeneration = configGeneration(r.CredentialID, r.CredentialType, principalRevision)
 		r.CredentialGeneration = credentialRevision
 		r.ModelGeneration = configGeneration(modelID, r.ExternalModel, capabilities, limits)
+		r.executionScope = modelExecutionScope(CredentialBinding{
+			ID: r.CredentialID, Type: r.CredentialType, PrincipalGeneration: principalRevision,
+			Owner: CredentialOwner{ProviderNodeID: r.NodeID, Definition: r.DefinitionRef()},
+		}, ProviderNode{ID: r.NodeID, DefinitionID: r.DefinitionID, DefinitionContractVersion: r.DefinitionContractVersion, BaseURL: r.BaseURL, ModelsPath: modelsPath, Protocol: r.Protocol})
 		if r.CredentialID != "" {
 			r.ID = r.ID + "@" + r.CredentialID
 		}
 		result = append(result, r)
 	}
-	return result, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// Release the route query before the batch data query, including when the
+	// database pool has only one connection.
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := s.loadRouteModelExecution(result); err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 
 func configGeneration(parts ...string) string {

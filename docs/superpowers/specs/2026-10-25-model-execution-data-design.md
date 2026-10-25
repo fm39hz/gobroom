@@ -11,6 +11,8 @@ not a substitute for this discovered-data flow.
 Keep Metadata as display/evidence. Add exact registered `model-execution-data`
 contracts to the existing extension catalog (descriptor-only, no factory), with
 InputSchemaRef and positive MaxInputBytes <=64KiB. Reuse frozen schema validation,
+MaxInputBytes bounds the owned JSON input; host limits additionally bound the
+encoded type-ref/value envelope and aggregate records.
 module ownership/dependency locks and descriptor bounds; no parallel registry.
 `ModelExecutionValue {TypeRef Ref; Value json.RawMessage}` carries a provider-owned
 value. Maximum8 distinct exact refs/model, 64KiB per encoded value, 256KiB/model;

@@ -107,7 +107,7 @@ func cloneNodes(nodes map[string]ModelNode) map[string]ModelNode {
 func resolveRouteMember(s Snapshot, member MemberRef) []Route {
 	if member.Kind == MemberRoute {
 		if route, ok := s.Routes[member.ID]; ok {
-			return []Route{route}
+			return []Route{cloneRoute(route)}
 		}
 		return nil
 	}
@@ -129,7 +129,7 @@ func resolveRouteMember(s Snapshot, member MemberRef) []Route {
 		}
 		seen[id] = true
 		if route, ok := s.Routes[id]; ok {
-			result = append(result, route)
+			result = append(result, cloneRoute(route))
 		}
 	}
 	return result

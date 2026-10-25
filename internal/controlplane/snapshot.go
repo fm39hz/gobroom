@@ -69,6 +69,9 @@ func (l Loader) LoadSnapshot(version uint64) (kernel.Snapshot, error) {
 		}
 	}
 	for _, row := range routeRows {
+		if err := strategies.Extensions().ValidateModelExecutionValues(row.ExecutionData); err != nil {
+			return kernel.Snapshot{}, fmt.Errorf("route model execution contract unavailable: %w", err)
+		}
 		protocol := kernel.Protocol(row.Protocol)
 		definitionRef := row.DefinitionRef()
 		routeBindings, authMode, err := resolveRouteRuntime(l.Bindings, definitionRef, protocol, row.CredentialType)
@@ -107,6 +110,7 @@ func (l Loader) LoadSnapshot(version uint64) (kernel.Snapshot, error) {
 		quotaBinding := l.Bindings[provider.RuntimeBindingKey(definitionRef, provider.OperationQuota)]
 		providerGeneration := combineHealthGeneration(row.ProviderGeneration, binding.DefinitionRef.Key(), binding.ErrorClassifierRef.Key(), authMode.FlowID)
 		input.Routes = append(input.Routes, kernel.Route{ID: row.ID, NodeID: row.NodeID, DefinitionID: row.DefinitionID, DefinitionRef: binding.DefinitionRef, AuthFlowID: authMode.FlowID, CredentialPresentation: authMode.Presentation, CredentialRecovery: authMode.Recovery, DisplayPrefix: row.Prefix, ExternalModel: row.ExternalModel, Protocol: protocol, OperationBindings: operationBindings, ErrorClassifierRef: binding.ErrorClassifierRef, QuotaSourceRef: quotaBinding.QuotaSourceRef, QuotaEndpointRef: quotaBinding.EndpointRef, QuotaTransportRef: quotaBinding.TransportRef, QuotaEndpointOptions: quotaBinding.EndpointOptions, QuotaWindowName: quotaBinding.QuotaWindowName, UsageSourceRef: binding.UsageSourceRef, UsageOptions: binding.UsageOptions, SessionStoreRef: binding.SessionStoreRef, Profile: row.Profile, Limits: row.Limits, Enabled: row.Enabled, BaseURL: row.BaseURL, CredentialID: row.CredentialID, CredentialType: row.CredentialType, HealthGeneration: kernel.RouteHealthGeneration{Provider: providerGeneration, Connection: row.ConnectionGeneration, Credential: row.CredentialGeneration, Model: row.ModelGeneration}})
+		input.Routes[len(input.Routes)-1].ExecutionData = row.ExecutionData
 		baseID := row.ID
 		if at := strings.IndexByte(baseID, '@'); at >= 0 {
 			baseID = baseID[:at]

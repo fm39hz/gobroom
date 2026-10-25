@@ -41,6 +41,7 @@ type PublicModel struct {
 }
 
 type Route struct {
+	ExecutionData          []extensions.ModelExecutionValue `json:"-"`
 	ID                     string
 	NodeID                 string
 	DisplayPrefix          string
