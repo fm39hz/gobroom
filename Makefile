@@ -221,6 +221,12 @@ bench: ## benchmarks
 perf: ## local direct/proxy JSON/SSE baseline (BENCHTIME=1s BENCHCPU=1,4 BENCHCOUNT=1)
 	cd examples/external-provider-module && GOWORK=off go test -run '^$$' -bench '^BenchmarkOpenAIChatProxy$$' -benchmem -benchtime=$(BENCHTIME) -count=$(BENCHCOUNT) -cpu=$(BENCHCPU) ./...
 
+.PHONY: perf-process
+perf-process: ## isolated installed daemon RSS and latency (explicit GOBROOM_TEST_DAEMON)
+	@case "$(GOBROOM_TEST_DAEMON)" in /*) ;; *) echo 'Set GOBROOM_TEST_DAEMON to the absolute installed daemon path' >&2; exit 1;; esac
+	@test -f "$(GOBROOM_TEST_DAEMON)" && test -x "$(GOBROOM_TEST_DAEMON)" || { echo 'GOBROOM_TEST_DAEMON must be executable' >&2; exit 1; }
+	cd examples/external-provider-module && GOWORK=off GOBROOM_TEST_DAEMON="$(GOBROOM_TEST_DAEMON)" go test ./... -run '^TestInstalledDaemonProcessPerformance$$' -count=1 -v -timeout=50m
+
 perf-usage: ## selected accounting helpers, not full inference or storage
 	cd examples/external-provider-module && GOWORK=off go test -run '^$$' -bench '^(BenchmarkUsageCommon|BenchmarkUsageExtensions|BenchmarkUsageRawCapture)$$' -benchmem -benchtime=$(BENCHTIME) -count=$(BENCHCOUNT) -cpu=$(BENCHCPU) ./...
 
