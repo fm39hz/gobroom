@@ -75,7 +75,7 @@ func portabilityCall(t *testing.T, ipc, method string, params map[string]any) da
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	r, err := daemon.CallIPC(ctx, ipc, daemon.IPCRequest{Method: method, Params: params})
-	if err != nil {
+	if err != nil && r.Error == "" {
 		t.Fatalf("%s transport: %v", method, err)
 	}
 	return r

@@ -82,6 +82,10 @@ test-installed-model-probes: check-installed-cli ## shared native context in sel
 test-installed-configured-models: check-installed-cli ## manifest model extraction, native serving and probe adoption
 	cd examples/external-provider-module && GOWORK=off GOBROOM_TEST_CLI="$(GOBROOM_TEST_CLI)" go test ./... -run '^Test(IndependentModuleConfiguredModelSource|InstalledCLIConfiguredModelSource|IndependentModuleModelExecution|InstalledCLIModelExecution|IndependentModuleModelContext|InstalledCLIModelContext)' -race -count=3
 
+.PHONY: test-installed-public-policies
+test-installed-public-policies: check-installed-cli ## public strategy and capability workflows via installed CLI
+	cd examples/external-provider-module && GOWORK=off GOBROOM_TEST_CLI="$(GOBROOM_TEST_CLI)" go test ./... -run '^Test(IndependentModule|InstalledCLI)(PolicyExtension|CapabilityExtension)$$' -race -count=3
+
 test-conformance: test-conformance-transform-boundaries test-external-provider-module ## architectural extension change simulations (M15)
 	go test ./cmd/gobroom -run '^TestTransform' -count=1
 	go test ./cmd/gobroom -run '^Test(ConfigCommands|DecodeJSONInput|RouteExplainPreservesRequestNumberTokens)' -count=1
