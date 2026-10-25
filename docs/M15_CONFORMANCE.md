@@ -1,5 +1,13 @@
 # M15 architecture conformance evidence
 
+2026-10-25 public policy follow-up: the
+[policy/evaluator acceptance map](PUBLIC_POLICY_EXTENSION_ACCEPTANCE.md)
+records the missing public SDK type exports and independent runtime proofs.
+The [requirement-level audit](M15_CLOSURE_AUDIT_2026-10-25.md) supersedes older
+open-ended C4/SG2 checkpoint wording: the finite clauses have named evidence.
+It does not close M15; guarded module-owned follow-up HTTP remains a concrete,
+unproved composition, separate from live provider breadth.
+
 2026-10-25 configured discovery follow-up: `5473f86` implements a reusable
 model-source primitive on the existing extension interfaces, not a new kernel
 hook. Native output refs are explicit dependencies rather than hidden options.

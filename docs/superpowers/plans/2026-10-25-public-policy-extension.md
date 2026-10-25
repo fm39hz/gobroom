@@ -23,14 +23,17 @@
 
 ## Task 1: SDK and independent proofs
 
-- [ ] Workers add tests first; main observes missing-public-contract/helper RED.
-- [ ] Main exports existing strategy types/constants/ref and feature append helper.
-- [ ] Workers implement disjoint strategy/feature fixtures; main executes all Go.
-- [ ] Actual routing, strict config/atomic rejection, state isolation and restart proofs.
-- [ ] Full root/module tests/vet/conformance/race; commit verified checkpoint.
+- [x] Workers add tests first; main observes missing-public-contract/helper RED.
+- [x] Main exports existing strategy types/constants/ref and feature append helper.
+- [x] Workers implement disjoint strategy/feature fixtures; main executes all Go.
+- [x] Actual routing, strict config/atomic rejection, state isolation and restart proofs.
+- [x] Full root/module tests/vet/conformance/race; verified checkpoint `6aa705b`.
 
 ## Task 2: Installed acceptance and closure audit
 
-- [ ] Fresh review and bounded reproduced fixes; complete tests/race.
-- [ ] Install-all and dedicated CLI policy/evaluator gate on temporary hosts; real status/hash read-only.
-- [ ] Requirement-level architecture audit distinguishes met C4/SG2 and other finite clauses from provider/product breadth; update docs/commit without unsupported universal claim.
+- [x] Fresh review and bounded proof-coverage fixes; complete tests/race.
+- [x] Install-all and dedicated CLI policy/evaluator gate on temporary hosts; real status/hash read-only. Installed-boundary failure reproduced/fixed at `c9df461`; final race/count3 gate passed 54.517s, real control=serving=526 and config unchanged.
+- [x] Requirement-level architecture audit distinguishes met C4/SG2 and other finite clauses from provider/product breadth; acceptance/audit/roadmap updated without universal claim.
+
+Results: [acceptance](../../PUBLIC_POLICY_EXTENSION_ACCEPTANCE.md),
+[remaining named composition](../../M15_CLOSURE_AUDIT_2026-10-25.md#concrete-remaining-composition-guarded-provider-follow-up-io).

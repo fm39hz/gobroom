@@ -52,6 +52,17 @@ Useful acceptance anchors include
 
 ## Current integration milestone
 
+The [public policy/evaluator follow-up](PUBLIC_POLICY_EXTENSION_ACCEPTANCE.md)
+addresses a real SDK gap: external modules could register strategies but could
+not name all their public method contracts. Existing type aliases now expose
+those identities, with independent strategy/options, capability exclusion,
+fallback-authority and ordinary configuration/restart proofs. No new scheduling
+engine or provider branch is introduced. The
+[requirement audit](M15_CLOSURE_AUDIT_2026-10-25.md) maps finite C4/SG2 clauses
+to evidence rather than requiring unlimited fault permutations. The next named
+M15 obligation is guarded provider-owned follow-up HTTP; complete architecture
+or live-provider parity is not claimed.
+
 Configured discovery at `5473f86` extends the existing model-source factory:
 pointer-bound catalog layouts, declared native output refs/dependency closure,
 exact numbers and explicit completeness. The native proof module now uses it

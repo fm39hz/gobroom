@@ -34,6 +34,14 @@ inferred from this proof.
 
 ## Status vocabulary
 
+2026-10-25 requirement-level correction: the finite C4/SG2 clauses now have
+named source and execution evidence; see the [closure audit](M15_CLOSURE_AUDIT_2026-10-25.md).
+Older checkpoint paragraphs below retain their historical scope, not an
+unbounded requirement to add more fault combinations. Live OAuth/provider and
+polished UX acceptance remain separate. The next named M15 composition is
+module-owned follow-up HTTP with configured networking, credential authority,
+origin disclosure policy and cancellation; it is not yet proved.
+
 - **Done** — implemented in the repository and covered by tests for the stated
   scope. Does not imply parity beyond that scope.
 - **Partial** — a usable slice exists, but listed gaps remain.
@@ -388,7 +396,7 @@ module-only typed-result proof remains separate.
    Remaining: complete opaque artifact/effect coverage, broader transform
    resource/commit/cancellation permutations and provider-specific wire cases;
    schema-driven TUI binding forms already have catalog-backed fixtures.
-4. **C4 — daemon auth coordinator (in progress):** authorization-code IPC owns
+4. **C4 — daemon auth coordinator (finite contract gate met; live breadth separate):** authorization-code IPC owns
    state/S256 PKCE, bounded expiry/exchange, callback validation, cancellation
    and replay rejection. RFC 8628 uses `x/oauth2` DeviceAuth/DeviceAccessToken;
    a daemon-owned, cancellable worker handles pending/slow-down/expiry without
@@ -434,8 +442,9 @@ module-only typed-result proof remains separate.
    same grant/revision/CAS engine, is reserved before IPC startup and does not
    trust forwarded headers or expose data/admin routes. HTTPS code setup uses
    resource readiness before consent, or manual mode only when optional.
-   Remaining: broader lifecycle/fault composition and live deployment/provider
-   acceptance. Prepared request signing now
+   The finite lifecycle/fault clauses are mapped in the
+   [closure audit](M15_CLOSURE_AUDIT_2026-10-25.md); remaining product work is live
+   deployment/provider acceptance. Prepared request signing now
    has a public frozen-body/renewable-authorization
    seam with an external COSY fixture; provider-specific signer implementations
    remain auth-driver work. Validate full lifecycle fixtures, not token-only
