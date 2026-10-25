@@ -306,7 +306,11 @@ func runPublicCapabilityExtension(t *testing.T, cli string) {
 		t.Fatal("invalid typed transform options were accepted")
 	}
 	listed := listBindings()
-	if len(listed) != 1 || string(listed[0].Options) != `{"minimum":64}` {
+	var retained publicCapabilityValues
+	if len(listed) != 1 {
+		t.Fatalf("invalid replacement changed binding count: %d", len(listed))
+	}
+	if err := json.Unmarshal(listed[0].Options, &retained); err != nil || retained.Minimum != 64 {
 		t.Fatalf("invalid replacement changed persisted binding: %#v", listed)
 	}
 	resetReached()

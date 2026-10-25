@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/fm39hz/gobroom/internal/daemon"
+	"github.com/fm39hz/gobroom/internal/kernel"
+	"github.com/fm39hz/gobroom/internal/store"
 	"github.com/fm39hz/gobroom/internal/tui"
 	"github.com/spf13/cobra"
 )
@@ -262,6 +264,7 @@ func resourceCommands() []*cobra.Command {
 
 	physical := &cobra.Command{Use: "physical-models", Short: "manage physical model identities"}
 	var physicalName, physicalPolicy, physicalPolicyOptions string
+	var physicalPolicyVersion uint64
 	var physicalSources []string
 	var physicalAllowedLosses, physicalDeniedLosses []string
 	var physicalDiscoverable bool
@@ -281,11 +284,12 @@ func resourceCommands() []*cobra.Command {
 				return fmt.Errorf("policy options: %w", err)
 			}
 		}
-		return invoke("physical_models.upsert", map[string]any{"name": physicalName, "sources": sources, "policy": map[string]any{"id": physicalPolicy, "config": policyOptions}, "lossPolicy": map[string]any{"allow": physicalAllowedLosses, "deny": physicalDeniedLosses}, "allowCompatibleSources": allowCompatibleSources, "allowDynamicSources": allowDynamicSources, "discoverable": physicalDiscoverable, "enabled": true})
+		return invoke("physical_models.upsert", map[string]any{"name": physicalName, "sources": sources, "policy": store.StrategySpec{Ref: kernel.StrategyRef(physicalPolicy, physicalPolicyVersion), Config: policyOptions}, "lossPolicy": map[string]any{"allow": physicalAllowedLosses, "deny": physicalDeniedLosses}, "allowCompatibleSources": allowCompatibleSources, "allowDynamicSources": allowDynamicSources, "discoverable": physicalDiscoverable, "enabled": true})
 	}}
 	physicalUpsert.Flags().StringVar(&physicalName, "name", "", "physical model name")
 	physicalUpsert.Flags().StringArrayVar(&physicalSources, "source", nil, "discovered route ID (repeat for multiple sources)")
 	physicalUpsert.Flags().StringVar(&physicalPolicy, "policy", "ordered-fallback", "source policy primitive ID")
+	physicalUpsert.Flags().Uint64Var(&physicalPolicyVersion, "policy-version", 1, "exact source policy contract version")
 	physicalUpsert.Flags().StringVar(&physicalPolicyOptions, "policy-options", "{}", "JSON object validated against the selected strategy schema")
 	physicalUpsert.Flags().BoolVar(&physicalDiscoverable, "discoverable", false, "include this model in /v1/models")
 	physicalUpsert.Flags().BoolVar(&allowCompatibleSources, "allow-compatible-sources", false, "allow compatible revisions as Physical candidates")
@@ -296,6 +300,7 @@ func resourceCommands() []*cobra.Command {
 
 	typedCombos := &cobra.Command{Use: "combo-models", Short: "manage typed combo models"}
 	var typedComboName, typedComboStrategy string
+	var typedComboStrategyVersion uint64
 	var typedComboOptions string
 	var typedMembers []string
 	var comboAllowedLosses, comboDeniedLosses []string
@@ -331,11 +336,12 @@ func resourceCommands() []*cobra.Command {
 				return fmt.Errorf("strategy options: %w", err)
 			}
 		}
-		return invoke("combo_models.upsert", map[string]any{"name": typedComboName, "members": members, "strategy": map[string]any{"id": typedComboStrategy, "config": options}, "lossPolicy": map[string]any{"allow": comboAllowedLosses, "deny": comboDeniedLosses}, "discoverable": comboDiscoverable, "enabled": true})
+		return invoke("combo_models.upsert", map[string]any{"name": typedComboName, "members": members, "strategy": store.StrategySpec{Ref: kernel.StrategyRef(typedComboStrategy, typedComboStrategyVersion), Config: options}, "lossPolicy": map[string]any{"allow": comboAllowedLosses, "deny": comboDeniedLosses}, "discoverable": comboDiscoverable, "enabled": true})
 	}}
 	typedComboUpsert.Flags().StringVar(&typedComboName, "name", "", "combo model name")
 	typedComboUpsert.Flags().StringArrayVar(&typedMembers, "member", nil, `ordered typed member JSON, e.g. {"kind":"physical","id":"qwen-3.7-max","weight":3}`)
 	typedComboUpsert.Flags().StringVar(&typedComboStrategy, "strategy", "ordered-fallback", "execution strategy primitive ID")
+	typedComboUpsert.Flags().Uint64Var(&typedComboStrategyVersion, "strategy-version", 1, "exact execution strategy contract version")
 	typedComboUpsert.Flags().StringVar(&typedComboOptions, "strategy-options", "{}", "JSON object validated against the selected strategy schema")
 	typedComboUpsert.Flags().BoolVar(&comboDiscoverable, "discoverable", false, "include this combo in /v1/models")
 	typedComboUpsert.Flags().StringArrayVar(&comboAllowedLosses, "allow-loss", nil, "allow a named semantic loss on this model path (repeatable)")
