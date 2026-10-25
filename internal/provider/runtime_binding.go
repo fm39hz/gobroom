@@ -42,6 +42,7 @@ type RuntimeBinding struct {
 	ModelSourceID         string
 	ModelSourceRef        extensions.Ref
 	ModelSource           ModelSource
+	ModelDataRefs         []extensions.Ref
 	UsageSourceID         string
 	UsageSourceRef        extensions.Ref
 	UsageOptions          kernel.UsageSourceOptions
@@ -91,6 +92,7 @@ type BoundAuthMode struct {
 }
 
 type OperationMetadata struct {
+	ModelDataRefs  []extensions.Ref        `json:"modelDataRefs,omitempty"`
 	ID             Operation               `json:"id"`
 	Protocol       kernel.Protocol         `json:"protocol,omitempty"`
 	TaskRef        *extensions.Ref         `json:"task,omitempty"`
@@ -164,7 +166,8 @@ func (r *RuntimeRegistry) DefinitionCatalog() ([]DefinitionMetadata, error) {
 				}
 			}
 			item.Operations = append(item.Operations, OperationMetadata{
-				ID: operation, Protocol: binding.Protocol, TaskRef: binding.TaskRef,
+				ModelDataRefs: append([]extensions.Ref(nil), binding.ModelDataRefs...),
+				ID:            operation, Protocol: binding.Protocol, TaskRef: binding.TaskRef,
 				ProviderFormat: binding.ProviderFormat, Primitives: primitives,
 			})
 		}
@@ -260,6 +263,11 @@ func (b *RuntimeBindingBuilder) Build(definitionRef extensions.Ref, operation Op
 		modelSource, err = bindPrimitiveAsOptions[ModelSource](b, binding.ModelSource, binding.ModelSourceOptions)
 		if err != nil {
 			return RuntimeBinding{}, fmt.Errorf("resolve model source %q: %w", binding.ModelSource.ID, err)
+		}
+		if source, ok := modelSource.(ModelDataRefSource); ok {
+			if err := validateUsedModelDataRefs(binding.ModelDataRefs, source.ModelDataRefs()); err != nil {
+				return RuntimeBinding{}, err
+			}
 		}
 		if operation == OperationModels && binding.Endpoint.ID == "" {
 			if _, static := modelSource.(StaticModelCatalogSource); !static {
@@ -362,6 +370,7 @@ func (b *RuntimeBindingBuilder) Build(definitionRef extensions.Ref, operation Op
 	}
 	result := RuntimeBinding{DefinitionID: definitionID, DefinitionRef: ProviderDefinitionRef(definition.ID, definition.ContractVersion), Operation: operation, TaskRef: taskRef, Idempotency: binding.Idempotency, Protocol: binding.Protocol, ProviderFormat: binding.ProviderFormat, EndpointID: binding.Endpoint.ID, EndpointRef: extensionRef(binding.Endpoint), Endpoint: endpoint, EndpointOptions: endpointOptions, TransportID: binding.Transport.ID, TransportRef: extensionRef(binding.Transport), Transport: transport, RequestCodecID: binding.RequestCodec.ID, RequestCodecOptions: append(json.RawMessage(nil), binding.RequestCodecOptions...), ResponseDecoderID: binding.ResponseDecoder.ID, AuthModes: authModes, ModelSourceID: binding.ModelSource.ID, ModelSource: modelSource, UsageSourceID: binding.UsageSource.ID, UsageSourceRef: usageSourceRef, UsageOptions: binding.UsageOptions, SessionStoreID: sessionStoreID, SessionStoreRef: sessionStoreRef, SessionStore: sessionStore, ErrorClassifierID: errorClassifierID, ErrorClassifierRef: errorClassifierRef, ErrorClassifier: classifier, QuotaSourceID: binding.QuotaSource.ID, QuotaSourceRef: quotaSourceRef, QuotaEndpointRef: extensionRef(binding.Endpoint), QuotaTransportRef: extensionRef(binding.Transport), QuotaSource: quotaSource, QuotaWindowName: binding.QuotaWindowName}
 	result.ModelSourceRef = extensionRef(binding.ModelSource)
+	result.ModelDataRefs = append([]extensions.Ref(nil), binding.ModelDataRefs...)
 	result.DefinitionFingerprint = hex.EncodeToString(definitionHash[:])
 	if binding.RequestCodec.ID == "" && binding.ResponseDecoder.ID == "" {
 		return result, nil

@@ -16,6 +16,7 @@ import (
 	openai "github.com/fm39hz/gobroom/internal/adapter/openai"
 	egress "github.com/fm39hz/gobroom/internal/adapter/renderers"
 	"github.com/fm39hz/gobroom/internal/extensions"
+	"github.com/fm39hz/gobroom/internal/jsonvalue"
 	"github.com/fm39hz/gobroom/internal/kernel"
 	"github.com/fm39hz/gobroom/internal/normalize"
 	"github.com/fm39hz/gobroom/internal/operations"
@@ -327,6 +328,7 @@ type OperationBinding struct {
 	ResponseDecoder        PrimitiveRef              `json:"responseDecoder,omitempty"`
 	ModelSource            PrimitiveRef              `json:"modelSource,omitempty"`
 	ModelSourceOptions     json.RawMessage           `json:"modelSourceOptions,omitempty"`
+	ModelDataRefs          []extensions.Ref          `json:"modelDataRefs,omitempty"`
 	UsageSource            PrimitiveRef              `json:"usageSource,omitempty"`
 	UsageOptions           kernel.UsageSourceOptions `json:"usageOptions,omitempty"`
 	QuotaSource            PrimitiveRef              `json:"quotaSource,omitempty"`
@@ -906,6 +908,10 @@ func NewRuntimeRegistryWithModules(modules ...RuntimeModule) (*RuntimeRegistry, 
 	if err != nil {
 		return nil, err
 	}
+	httpModelsSchema, err := httpJSONModelSourceOptionsSchema()
+	if err != nil {
+		return nil, err
+	}
 	for _, authID := range []string{"static-secret", "none"} {
 		if err := runtime.registerAuthImplementation(authID, 1); err != nil {
 			return nil, err
@@ -925,6 +931,13 @@ func NewRuntimeRegistryWithModules(modules ...RuntimeModule) (*RuntimeRegistry, 
 	registrations = append(registrations,
 		runtime.RegisterSessionStore(kernel.NewMemorySessionStore()),
 		runtime.RegisterModelSource(OpenAIModelSource{}), runtime.RegisterModelSource(AnthropicModelSource{}),
+		runtime.RegisterModelSourceFactory("http-json-models", 1, httpJSONModelSourceSchemaRef, httpModelsSchema, func(raw json.RawMessage) (ModelSource, error) {
+			var options HTTPJSONModelSourceOptions
+			if err := jsonvalue.UnmarshalStrict(raw, &options); err != nil {
+				return nil, fmt.Errorf("decode HTTP model source options: %w", err)
+			}
+			return NewHTTPJSONModelSource(options)
+		}),
 		runtime.RegisterModelSourceFactory("static-models", 1, staticModelSourceSchemaRef, staticModelsSchema, func(raw json.RawMessage) (ModelSource, error) {
 			var options StaticModelSourceOptions
 			if err := json.Unmarshal(raw, &options); err != nil {
@@ -1885,6 +1898,7 @@ func (r *PrimitiveRegistry) RegisterDefinition(def ProviderDefinition) error {
 	}
 	operationBindings := make(map[Operation]OperationBinding, len(def.Operations))
 	for operation, binding := range def.Operations {
+		binding.ModelDataRefs = append([]extensions.Ref(nil), binding.ModelDataRefs...)
 		binding.RequestCodecOptions = append(json.RawMessage(nil), binding.RequestCodecOptions...)
 		binding.ModelSourceOptions = append(json.RawMessage(nil), binding.ModelSourceOptions...)
 		binding.QuotaSourceOptions = append(json.RawMessage(nil), binding.QuotaSourceOptions...)
@@ -1929,6 +1943,12 @@ func (r *PrimitiveRegistry) RegisterDefinition(def ProviderDefinition) error {
 	for operation, binding := range def.Operations {
 		if operation == "" {
 			return fmt.Errorf("provider %q has incomplete %q operation binding", def.ID, operation)
+		}
+		if err := validateModelDataRefs(binding.ModelDataRefs); err != nil {
+			return err
+		}
+		if operation != OperationModels && len(binding.ModelDataRefs) > 0 {
+			return fmt.Errorf("model data output declarations belong only to models operations")
 		}
 		if operation == OperationModels {
 			if binding.ModelSource.ID == "" || (binding.Endpoint.ID == "") != (binding.Transport.ID == "") {
@@ -2014,6 +2034,9 @@ func (r *PrimitiveRegistry) RegisterDefinition(def ProviderDefinition) error {
 		dependencies[extensionRef(def.Session)] = struct{}{}
 	}
 	for _, binding := range def.Operations {
+		for _, ref := range binding.ModelDataRefs {
+			dependencies[ref] = struct{}{}
+		}
 		if binding.TaskRef != nil {
 			dependencies[*binding.TaskRef] = struct{}{}
 		}
@@ -2035,7 +2058,7 @@ func (r *PrimitiveRegistry) RegisterDefinition(def ProviderDefinition) error {
 		Ref: providerRef, ImplementationVersion: def.Version, DisplayName: def.DisplayName,
 		Description:  "Provider behavior definition with exact primitive and operation dependencies.",
 		Dependencies: dependencyRefs, LifecycleCapabilities: []string{"provider.definition"},
-	}, func(json.RawMessage) (any, error) { return def, nil }); err != nil {
+	}, func(json.RawMessage) (any, error) { return cloneDefinitionOperations(def), nil }); err != nil {
 		return fmt.Errorf("register provider definition extension %q: %w", providerRef.Key(), err)
 	}
 	r.definitions[providerRef] = def
@@ -2065,13 +2088,13 @@ func (r *PrimitiveRegistry) RegisterPlugin(plugin PrimitivePlugin) error {
 
 func (r *PrimitiveRegistry) Definition(ref extensions.Ref) (ProviderDefinition, bool) {
 	definition, ok := r.definitions[ref]
-	return definition, ok
+	return cloneDefinitionOperations(definition), ok
 }
 
 func (r *PrimitiveRegistry) Definitions() []ProviderDefinition {
 	result := make([]ProviderDefinition, 0, len(r.definitions))
 	for _, definition := range r.definitions {
-		result = append(result, definition)
+		result = append(result, cloneDefinitionOperations(definition))
 	}
 	sort.Slice(result, func(i, j int) bool {
 		left, right := ProviderDefinitionRef(result[i].ID, result[i].ContractVersion), ProviderDefinitionRef(result[j].ID, result[j].ContractVersion)

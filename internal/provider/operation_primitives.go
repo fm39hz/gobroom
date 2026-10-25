@@ -49,6 +49,9 @@ func (o StaticModelSourceOptions) Validate() error {
 			return fmt.Errorf("static model ID %q is duplicated", model.ID)
 		}
 		seen[model.ID] = struct{}{}
+		if _, err := extensions.OwnModelExecutionValues(model.ExecutionData); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -1193,39 +1196,7 @@ func (OpenAIModelSource) List(ctx context.Context, input ModelSourceInput) ([]Mo
 	return snapshot.Models, err
 }
 func (OpenAIModelSource) ListSnapshot(ctx context.Context, input ModelSourceInput) (ModelCatalogSnapshot, error) {
-	if input.URL == "" {
-		return ModelCatalogSnapshot{}, fmt.Errorf("resolved model endpoint URL is required")
-	}
-	if err := input.Credential.ValidateRuntimeContext(); err != nil {
-		return ModelCatalogSnapshot{}, err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, input.URL, nil)
-	if err != nil {
-		return ModelCatalogSnapshot{}, err
-	}
-	for key, values := range input.Headers {
-		for _, value := range values {
-			req.Header.Add(key, value)
-		}
-	}
-	req.Header.Set("Accept", "application/json")
-	if err := kernel.ApplyCredentialPresentation(req.Header, input.Credential, input.Presentation); err != nil {
-		return ModelCatalogSnapshot{}, err
-	}
-	client := input.Client
-	if client == nil {
-		client = &http.Client{Timeout: 2 * time.Minute}
-	}
-	response, err := client.Do(req)
-	if err != nil {
-		return ModelCatalogSnapshot{}, err
-	}
-	defer response.Body.Close()
-	if response.StatusCode >= 400 {
-		body, _ := io.ReadAll(io.LimitReader(response.Body, 64*1024))
-		return ModelCatalogSnapshot{}, fmt.Errorf("models endpoint returned %s: %s", response.Status, strings.TrimSpace(string(body)))
-	}
-	body, err := io.ReadAll(response.Body)
+	body, err := fetchModelSourceJSON(ctx, input, 8<<20)
 	if err != nil {
 		return ModelCatalogSnapshot{}, err
 	}

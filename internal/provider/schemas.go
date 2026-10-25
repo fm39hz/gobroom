@@ -9,12 +9,13 @@ import (
 )
 
 var (
-	endpointOptionsSchemaRef    = extensions.Ref{Kind: extensions.SchemaKind, ID: "gobroom.provider.endpoint-options", ContractVersion: 1}
-	staticModelSourceSchemaRef  = extensions.Ref{Kind: extensions.SchemaKind, ID: "gobroom.provider.static-model-source-options", ContractVersion: 1}
-	usageOptionsSchemaRef       = extensions.Ref{Kind: extensions.SchemaKind, ID: "gobroom.provider.usage-options", ContractVersion: 1}
-	quotaSourceOptionsSchemaRef = extensions.Ref{Kind: extensions.SchemaKind, ID: "gobroom.provider.http-json-quota-options", ContractVersion: 1}
-	errorOptionsSchemaRef       = extensions.Ref{Kind: extensions.SchemaKind, ID: "gobroom.provider.http-json-error-options", ContractVersion: 1}
-	oauthOptionsSchemaRef       = extensions.Ref{Kind: extensions.SchemaKind, ID: "gobroom.auth.oauth2-options", ContractVersion: 1}
+	endpointOptionsSchemaRef     = extensions.Ref{Kind: extensions.SchemaKind, ID: "gobroom.provider.endpoint-options", ContractVersion: 1}
+	staticModelSourceSchemaRef   = extensions.Ref{Kind: extensions.SchemaKind, ID: "gobroom.provider.static-model-source-options", ContractVersion: 1}
+	httpJSONModelSourceSchemaRef = extensions.Ref{Kind: extensions.SchemaKind, ID: "gobroom.provider.http-json-model-source-options", ContractVersion: 1}
+	usageOptionsSchemaRef        = extensions.Ref{Kind: extensions.SchemaKind, ID: "gobroom.provider.usage-options", ContractVersion: 1}
+	quotaSourceOptionsSchemaRef  = extensions.Ref{Kind: extensions.SchemaKind, ID: "gobroom.provider.http-json-quota-options", ContractVersion: 1}
+	errorOptionsSchemaRef        = extensions.Ref{Kind: extensions.SchemaKind, ID: "gobroom.provider.http-json-error-options", ContractVersion: 1}
+	oauthOptionsSchemaRef        = extensions.Ref{Kind: extensions.SchemaKind, ID: "gobroom.auth.oauth2-options", ContractVersion: 1}
 )
 
 func staticModelSourceOptionsSchema() (json.RawMessage, error) {
@@ -31,9 +32,48 @@ func staticModelSourceOptionsSchema() (json.RawMessage, error) {
       "maxItems":{"type":"integer","minimum":0},
       "constraints":{"type":"object"}
     },"required":["state"],"additionalProperties":false}},
-    "metadata":{"type":"object","maxProperties":128,"additionalProperties":true}
+    "metadata":{"type":"object","maxProperties":128,"additionalProperties":true},
+    "executionData":{"type":"array","maxItems":8,"items":{"type":"object","required":["typeRef","value"],"properties":{
+      "typeRef":{"type":"object","required":["kind","id","contractVersion"],"properties":{
+        "kind":{"const":"model-execution-data"},
+        "id":{"type":"string","minLength":1},
+        "contractVersion":{"type":"integer","minimum":1}
+      },"additionalProperties":false},
+      "value":{}
+    },"additionalProperties":false}}
   },"additionalProperties":false
 }}},
+"additionalProperties":false
+}`))
+}
+
+func httpJSONModelSourceOptionsSchema() (json.RawMessage, error) {
+	return bindSchemaDocument(httpJSONModelSourceSchemaRef, json.RawMessage(`{
+"type":"object",
+"required":["itemsPath","idPath"],
+"properties":{
+  "itemsPath":{"type":"string","maxLength":4096,"pattern":"^(?:/(?:[^~/]|~[01])*)*$"},
+  "idPath":{"type":"string","maxLength":4096,"pattern":"^(?:/(?:[^~/]|~[01])*)*$"},
+  "displayNamePath":{"type":"string","maxLength":4096,"pattern":"^(?:/(?:[^~/]|~[01])*)*$"},
+  "metadataPaths":{"type":"object","maxProperties":128,"additionalProperties":{"type":"string","maxLength":4096,"pattern":"^(?:/(?:[^~/]|~[01])*)*$"}},
+  "executionData":{"type":"array","maxItems":8,"items":{"type":"object","required":["typeRef","valuePath"],"properties":{
+    "typeRef":{"type":"object","required":["kind","id","contractVersion"],"properties":{
+      "kind":{"const":"model-execution-data"},
+      "id":{"type":"string","minLength":1},
+      "contractVersion":{"type":"integer","minimum":1}
+    },"additionalProperties":false},
+    "valuePath":{"type":"string","maxLength":4096,"pattern":"^(?:/(?:[^~/]|~[01])*)*$"},
+    "optional":{"type":"boolean"}
+  },"additionalProperties":false}},
+  "completeness":{"type":"object","required":["mode"],"properties":{
+    "mode":{"enum":["partial","single-page","has-more"],"default":"partial"},
+    "hasMorePath":{"type":"string","maxLength":4096,"pattern":"^(?:/(?:[^~/]|~[01])*)*$"}
+  },"oneOf":[
+    {"properties":{"mode":{"enum":["partial","single-page"]}},"not":{"required":["hasMorePath"]}},
+    {"required":["hasMorePath"],"properties":{"mode":{"const":"has-more"}}}
+  ],"additionalProperties":false},
+  "maxModels":{"type":"integer","minimum":1,"maximum":65536,"default":2048}
+},
 "additionalProperties":false
 }`))
 }

@@ -51,6 +51,7 @@ func NewBuiltinPrimitiveRegistry() (*PrimitiveRegistry, error) {
 	}{
 		{PrimitiveEndpoint, "http-json", endpointOptionsSchemaRef, endpointOptionsSchema},
 		{PrimitiveModelSource, "static-models", staticModelSourceSchemaRef, staticModelSourceOptionsSchema},
+		{PrimitiveModelSource, "http-json-models", httpJSONModelSourceSchemaRef, httpJSONModelSourceOptionsSchema},
 		{PrimitiveUsageSource, "http-header-usage", usageOptionsSchemaRef, usageOptionsSchema},
 		{PrimitiveQuotaSource, "http-json-quota", quotaSourceOptionsSchemaRef, quotaSourceOptionsSchema},
 		{PrimitiveErrorClassifier, "http-json", errorOptionsSchemaRef, httpJSONErrorOptionsSchema},

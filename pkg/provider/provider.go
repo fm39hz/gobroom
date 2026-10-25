@@ -158,6 +158,16 @@ type ModelDescriptor = core.ModelDescriptor
 type ModelCatalogSnapshot = core.ModelCatalogSnapshot
 type ModelCatalogEvidence = core.ModelCatalogEvidence
 type StaticModelSourceOptions = core.StaticModelSourceOptions
+
+type HTTPJSONModelSource = core.HTTPJSONModelSource
+type HTTPJSONModelSourceOptions = core.HTTPJSONModelSourceOptions
+type HTTPJSONModelExecutionBinding = core.HTTPJSONModelExecutionBinding
+type HTTPJSONModelCompleteness = core.HTTPJSONModelCompleteness
+
+func NewHTTPJSONModelSource(options HTTPJSONModelSourceOptions) (*HTTPJSONModelSource, error) {
+	return core.NewHTTPJSONModelSource(options)
+}
+
 type StaticModelCatalogSource = core.StaticModelCatalogSource
 type QuotaRequest = core.QuotaRequest
 type QuotaHTTPError = core.QuotaHTTPError

@@ -107,17 +107,19 @@ func registerModelExecutionWire(runtime *provider.RuntimeRegistry) error {
 	if err != nil {
 		return err
 	}
-	if err := runtime.RegisterRequestCodec(codec); err != nil {
-		return err
-	}
-	if err := runtime.RegisterModelSource(modelExecutionSource{}); err != nil {
-		return err
-	}
-	return nil
+	return runtime.RegisterRequestCodec(codec)
 }
 
 func modelExecutionDefinition() provider.ProviderDefinition {
 	chatTask := provider.Ref{Kind: "operation", ID: "chat.generate", ContractVersion: 1}
+	sourceOptions, err := json.Marshal(provider.HTTPJSONModelSourceOptions{
+		ItemsPath: "/data", IDPath: "/id",
+		ExecutionData: []provider.HTTPJSONModelExecutionBinding{{TypeRef: modelExecutionType, ValuePath: "/native_config"}},
+		Completeness:  provider.HTTPJSONModelCompleteness{Mode: "single-page"},
+	})
+	if err != nil {
+		panic(err)
+	}
 	return provider.ProviderDefinition{
 		ContractVersion: 1, ID: modelExecutionID, Version: "1", DisplayName: "Discovered native config proof", DefaultCredentialType: "api_key",
 		AuthModes: []provider.AuthModeDefinition{{CredentialType: "api_key", Auth: provider.PrimitiveRef{Kind: provider.PrimitiveAuth, ID: "static-secret", ContractVersion: 1}, Presentation: provider.CredentialPresentation{Header: "Authorization", Prefix: "Bearer "}}},
@@ -128,51 +130,14 @@ func modelExecutionDefinition() provider.ProviderDefinition {
 				RequestCodec:    provider.PrimitiveRef{Kind: provider.PrimitiveRequestCodec, ID: modelExecutionID, ContractVersion: 1},
 				ResponseDecoder: provider.PrimitiveRef{Kind: provider.PrimitiveResponseDecoder, ID: "openai-sse", ContractVersion: 1}},
 			provider.OperationModels: {
-				Endpoint:    provider.PrimitiveRef{Kind: provider.PrimitiveEndpoint, ID: "http-json", ContractVersion: 1},
-				Transport:   provider.PrimitiveRef{Kind: provider.PrimitiveTransport, ID: "http", ContractVersion: 1},
-				ModelSource: provider.PrimitiveRef{Kind: provider.PrimitiveModelSource, ID: modelExecutionID, ContractVersion: 1}},
+				Endpoint:           provider.PrimitiveRef{Kind: provider.PrimitiveEndpoint, ID: "http-json", ContractVersion: 1},
+				Transport:          provider.PrimitiveRef{Kind: provider.PrimitiveTransport, ID: "http", ContractVersion: 1},
+				ModelSource:        provider.PrimitiveRef{Kind: provider.PrimitiveModelSource, ID: "http-json-models", ContractVersion: 1},
+				ModelSourceOptions: sourceOptions,
+				ModelDataRefs:      []provider.Ref{modelExecutionType}},
 		},
 		Capabilities: provider.CapabilitySet{Chat: true, Streaming: true},
 	}
-}
-
-type modelExecutionSource struct{}
-
-func (modelExecutionSource) ID() string { return modelExecutionID }
-
-func (modelExecutionSource) List(ctx context.Context, input provider.ModelSourceInput) ([]provider.ModelDescriptor, error) {
-	if input.Client == nil {
-		return nil, errors.New("model source requires guarded client")
-	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, input.URL, nil)
-	if err != nil {
-		return nil, err
-	}
-	request.Header = input.Headers.Clone()
-	if request.Header == nil {
-		request.Header = make(http.Header)
-	}
-	if err := provider.ApplyCredentialPresentation(request.Header, input.Credential, input.Presentation); err != nil {
-		return nil, err
-	}
-	response, err := input.Client.Do(request)
-	if err != nil {
-		return nil, err
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return nil, errors.New("model source request rejected")
-	}
-	var catalog modelExecutionCatalog
-	if err := json.NewDecoder(io.LimitReader(response.Body, 131073)).Decode(&catalog); err != nil {
-		return nil, errors.New("invalid native catalog")
-	}
-	models := make([]provider.ModelDescriptor, 0, len(catalog.Data))
-	for _, item := range catalog.Data {
-		models = append(models, provider.ModelDescriptor{ID: item.ID, DisplayName: item.ID,
-			ExecutionData: []provider.ModelExecutionValue{{TypeRef: modelExecutionType, Value: item.NativeConfig}}})
-	}
-	return models, nil
 }
 
 type modelExecutionCodec struct{ delegate provider.RequestCodec }

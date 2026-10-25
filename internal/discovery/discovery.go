@@ -594,6 +594,9 @@ func (s Service) fetchModels(ctx context.Context, nodeID, connectionID string, t
 		if err != nil {
 			return fetchedModelCatalog{}, err
 		}
+		if err := provider.ValidateModelDataOutputs(binding.ModelDataRefs, values); err != nil {
+			return fetchedModelCatalog{}, err
+		}
 		return fetchedModelCatalog{Node: node, Binding: credential, Snapshot: catalog, ExecutionData: values, ExecutionFingerprint: binding.DefinitionFingerprint}, nil
 	}
 	if binding.Endpoint == nil || binding.Transport == nil {
@@ -658,6 +661,9 @@ func (s Service) fetchModels(ctx context.Context, nodeID, connectionID string, t
 	}
 	values, err := s.modelExecutionValues(catalog.Models)
 	if err != nil {
+		return fetchedModelCatalog{}, err
+	}
+	if err := provider.ValidateModelDataOutputs(binding.ModelDataRefs, values); err != nil {
 		return fetchedModelCatalog{}, err
 	}
 	return fetchedModelCatalog{Node: node, Binding: credential, Endpoint: endpoint, Snapshot: catalog, ExecutionData: values, ExecutionFingerprint: binding.DefinitionFingerprint}, nil
