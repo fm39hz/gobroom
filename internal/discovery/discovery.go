@@ -248,6 +248,10 @@ func (s Service) TestOperation(ctx context.Context, input OperationProbeInput) (
 		ctx = artifacts.WithAccess(ctx, artifacts.Access{Store: s.Artifacts, Catalog: s.Operations.ExtensionCatalog(), Receiver: receiver, Recipient: definitionRef})
 	}
 	route.SessionOperationRef = binding.TaskRef
+	route.ExecutionData, err = s.probeModelExecutionValues(ctx, credential, node, modelID)
+	if err != nil {
+		return OperationTestResult{}, fmt.Errorf("resolve operation-probe model context: %w", err)
+	}
 	lease, err := s.acquireCredentialLease(ctx, route, kernel.CredentialLeaseScopeForRoute(route))
 	if err != nil {
 		return OperationTestResult{}, fmt.Errorf("acquire operation-probe credential lease: %w", err)
@@ -262,12 +266,12 @@ func (s Service) TestOperation(ctx context.Context, input OperationProbeInput) (
 		defer body.Close()
 	}
 	if err != nil {
-		return OperationTestResult{}, fmt.Errorf("prepare operation probe %q: %w", operationID, err)
+		return OperationTestResult{}, fmt.Errorf("prepare operation probe %q: %w", operationID, safeProbePreparationError(err))
 	}
 	if err := ctx.Err(); err != nil {
 		return OperationTestResult{}, err
 	}
-	if err := lease.ValidateForDispatch(ctx, kernel.CredentialLeaseScopeForRoute(route)); err != nil {
+	if err := s.validateProbeDispatch(ctx, lease, route, credential, node); err != nil {
 		return OperationTestResult{}, err
 	}
 	response, err := binding.Adapter.Execute(ctx, upstream)
@@ -439,6 +443,10 @@ func (s Service) TestInference(ctx context.Context, connectionID, modelID string
 		},
 	}
 	route.SessionOperationRef = binding.TaskRef
+	route.ExecutionData, err = s.probeModelExecutionValues(ctx, credential, node, modelID)
+	if err != nil {
+		return InferenceTestResult{}, fmt.Errorf("resolve inference-probe model context: %w", err)
+	}
 	lease, err := s.acquireCredentialLease(ctx, route, kernel.CredentialLeaseScopeForRoute(route))
 	if err != nil {
 		return InferenceTestResult{}, fmt.Errorf("acquire inference-probe credential lease: %w", err)
@@ -453,9 +461,9 @@ func (s Service) TestInference(ctx context.Context, connectionID, modelID string
 		defer body.Close()
 	}
 	if err != nil {
-		return InferenceTestResult{}, fmt.Errorf("prepare inference probe for model %q: %w", modelID, err)
+		return InferenceTestResult{}, fmt.Errorf("prepare inference probe for model %q: %w", modelID, safeProbePreparationError(err))
 	}
-	if err := lease.ValidateForDispatch(ctx, kernel.CredentialLeaseScopeForRoute(route)); err != nil {
+	if err := s.validateProbeDispatch(ctx, lease, route, credential, node); err != nil {
 		return InferenceTestResult{}, err
 	}
 	response, err := binding.Adapter.Execute(ctx, upstream)

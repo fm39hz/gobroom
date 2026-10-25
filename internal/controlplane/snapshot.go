@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/fm39hz/gobroom/internal/extensions"
 	"github.com/fm39hz/gobroom/internal/kernel"
 	"github.com/fm39hz/gobroom/internal/normalize"
 	"github.com/fm39hz/gobroom/internal/provider"
@@ -70,14 +71,11 @@ func (l Loader) LoadSnapshot(version uint64) (kernel.Snapshot, error) {
 	}
 	for _, row := range routeRows {
 		modelsBinding := l.Bindings[provider.RuntimeBindingKey(row.DefinitionRef(), provider.OperationModels)]
-		if len(row.ExecutionData) > 0 && (row.ExecutionFingerprint == "" || row.ExecutionFingerprint != modelsBinding.DefinitionFingerprint) {
-			// A schema-compatible value from another effective definition is
-			// still stale. Only explicit discovery may establish the new scope.
-			row.ExecutionData = nil
-		}
-		if err := strategies.Extensions().ValidateModelExecutionValues(row.ExecutionData); err != nil {
+		values, err := strategies.Extensions().BindModelExecutionValues(extensions.ModelExecutionObservation{Values: row.ExecutionData, DefinitionFingerprint: row.ExecutionFingerprint}, modelsBinding.DefinitionFingerprint)
+		if err != nil {
 			return kernel.Snapshot{}, fmt.Errorf("route model execution contract unavailable: %w", err)
 		}
+		row.ExecutionData = values
 		protocol := kernel.Protocol(row.Protocol)
 		definitionRef := row.DefinitionRef()
 		routeBindings, authMode, err := resolveRouteRuntime(l.Bindings, definitionRef, protocol, row.CredentialType)

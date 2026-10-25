@@ -74,6 +74,10 @@ test-installed-qoder-vertical: check-installed-cli ## source-backed encoded/sign
 test-installed-model-data: check-installed-cli ## private per-account discovered model data serving/restart
 	cd examples/external-provider-module && GOWORK=off GOBROOM_TEST_CLI="$(GOBROOM_TEST_CLI)" go test ./... -run '^Test(IndependentModuleModelExecution|InstalledCLIModelExecution)' -race -count=3
 
+.PHONY: test-installed-model-probes
+test-installed-model-probes: check-installed-cli ## shared native context in selected-account chat and operation probes
+	cd examples/external-provider-module && GOWORK=off GOBROOM_TEST_CLI="$(GOBROOM_TEST_CLI)" go test ./... -run '^Test(IndependentModuleModelContext|InstalledCLIModelContext)' -race -count=3
+
 test-conformance: test-conformance-transform-boundaries test-external-provider-module ## architectural extension change simulations (M15)
 	go test ./cmd/gobroom -run '^TestTransform' -count=1
 	go test ./cmd/gobroom -run '^Test(ConfigCommands|DecodeJSONInput|RouteExplainPreservesRequestNumberTokens)' -count=1

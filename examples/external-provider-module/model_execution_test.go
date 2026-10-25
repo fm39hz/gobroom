@@ -52,6 +52,7 @@ type modelExecutionWire struct {
 	Model        string               `json:"model"`
 	Messages     json.RawMessage      `json:"messages"`
 	Stream       bool                 `json:"stream"`
+	MaxTokens    int                  `json:"max_tokens,omitempty"`
 	NativeConfig modelExecutionNative `json:"native_config"`
 }
 
@@ -223,7 +224,7 @@ func (codec modelExecutionCodec) DescribeCompatibility(input provider.Compatibil
 	_, err := modelExecutionConfig(input.Route)
 	// This finite fixture accepts only the fields represented by its typed wire.
 	for key := range input.Request.Raw {
-		if key != "model" && key != "messages" && key != "stream" {
+		if key != "model" && key != "messages" && key != "stream" && key != "max_tokens" {
 			err = errors.New("native fixture request field unsupported")
 		}
 	}

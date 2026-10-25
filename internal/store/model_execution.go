@@ -130,11 +130,7 @@ func (s *Store) loadRouteModelExecution(routes []RouteRecord) error {
 			return err
 		}
 		for _, i := range indices[key] {
-			var values []extensions.ModelExecutionValue
-			if len(encoded) > modelExecutionCatalogMaxBytes || json.Unmarshal([]byte(encoded), &values) != nil {
-				return fmt.Errorf("stored model execution data is invalid")
-			}
-			owned, err := extensions.OwnModelExecutionValues(values)
+			owned, err := decodeModelExecutionValues(encoded)
 			if err != nil {
 				return fmt.Errorf("stored model execution data is invalid")
 			}
@@ -146,4 +142,16 @@ func (s *Store) loadRouteModelExecution(routes []RouteRecord) error {
 		}
 	}
 	return rows.Err()
+}
+
+func decodeModelExecutionValues(encoded string) ([]extensions.ModelExecutionValue, error) {
+	var values []extensions.ModelExecutionValue
+	if len(encoded) > modelExecutionCatalogMaxBytes || json.Unmarshal([]byte(encoded), &values) != nil {
+		return nil, fmt.Errorf("stored model execution data is invalid")
+	}
+	owned, err := extensions.OwnModelExecutionValues(values)
+	if err != nil {
+		return nil, fmt.Errorf("stored model execution data is invalid")
+	}
+	return owned, nil
 }

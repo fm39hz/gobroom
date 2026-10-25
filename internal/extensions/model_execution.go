@@ -20,6 +20,30 @@ type ModelExecutionValue struct {
 	Value   json.RawMessage `json:"value"`
 }
 
+// ModelExecutionObservation is host-private context, not a control-plane DTO.
+// Its fingerprint is an identity check, not a credential or authorization grant.
+type ModelExecutionObservation struct {
+	Values                []ModelExecutionValue `json:"-"`
+	DefinitionFingerprint string                `json:"-"`
+}
+
+// BindModelExecutionValues is shared by snapshots and explicit connection
+// probes. Stale observations are absent; current values must satisfy the exact
+// frozen contracts and cannot share buffers with their consumer.
+func (s *Snapshot) BindModelExecutionValues(observation ModelExecutionObservation, currentDefinitionFingerprint string) ([]ModelExecutionValue, error) {
+	if len(observation.Values) == 0 || observation.DefinitionFingerprint == "" || currentDefinitionFingerprint == "" || observation.DefinitionFingerprint != currentDefinitionFingerprint {
+		return nil, nil
+	}
+	owned, err := OwnModelExecutionValues(observation.Values)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.ValidateModelExecutionValues(owned); err != nil {
+		return nil, err
+	}
+	return owned, nil
+}
+
 // OwnModelExecutionValues validates exact refs, canonicalizes each envelope,
 // and returns independently owned RawMessage buffers.
 func OwnModelExecutionValues(values []ModelExecutionValue) ([]ModelExecutionValue, error) {
