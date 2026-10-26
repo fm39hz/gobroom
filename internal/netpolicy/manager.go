@@ -251,7 +251,7 @@ func (b *binding) client(base *http.Client) (*http.Client, error) {
 	}
 	// Value.Comparable also rejects a struct with an interface field containing
 	// a slice/map; checking the static type alone would still permit a map panic.
-	if !reflect.ValueOf(transport).Comparable() {
+	if !reflect.ValueOf(transport).Comparable() || transport != transport {
 		return nil, ErrUnsupportedTransport
 	}
 
