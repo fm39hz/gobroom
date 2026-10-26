@@ -8,6 +8,7 @@ import (
 
 	"github.com/fm39hz/gobroom/internal/extensions"
 	"github.com/fm39hz/gobroom/internal/kernel"
+	"github.com/fm39hz/gobroom/internal/netpolicy"
 	"github.com/fm39hz/gobroom/internal/provider"
 	"github.com/fm39hz/gobroom/internal/quota"
 	"golang.org/x/sync/semaphore"
@@ -23,6 +24,7 @@ type OpportunisticQuota struct {
 	Endpoints         map[extensions.Ref]kernel.Endpoint
 	Transports        map[extensions.Ref]kernel.Transport
 	AcquireCredential kernel.CredentialLeaseResolver
+	NetworkContext    func(context.Context, string) (context.Context, error)
 	Context           context.Context // daemon lifetime; immutable after the first Trigger
 	Record            func(quota.Snapshot)
 	OnError           func(kernel.Route, string, string)
@@ -145,9 +147,16 @@ func (q *OpportunisticQuota) Trigger(ctx context.Context, route kernel.Route) {
 			if background.Err() != nil {
 				return nil, background.Err()
 			}
+			if q.NetworkContext != nil {
+				selected, err := q.NetworkContext(background, route.CredentialID)
+				if err != nil {
+					return nil, err
+				}
+				background = selected
+			}
 			snapshots, requestedAt, err := fetchQuotaWithLease(background, route, source, endpoint, transport, q.AcquireCredential, func(stage, code string) { q.reportFailure(route, stage, code) })
 			if err != nil {
-				if !errors.Is(err, errQuotaLease) && background.Err() == nil {
+				if !errors.Is(err, errQuotaLease) && !netpolicy.IsAdmissionError(err) && background.Err() == nil {
 					q.reportFailure(route, "fetch", provider.QuotaFailureCode(err))
 				}
 				return nil, err

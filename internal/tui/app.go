@@ -128,6 +128,7 @@ const (
 	modeSourcePicker
 	modeStrategyPicker
 	modeModelImport
+	modeNetworkPicker
 )
 
 type focusPane uint8
@@ -218,6 +219,7 @@ func (h keyHelp) shortHelp() []key.Binding {
 			bindings = append(bindings, key.NewBinding(key.WithKeys("e/t/c"), key.WithHelp("e/t/c", "edit/test/connect")))
 		case "connections":
 			bindings = append(bindings, key.NewBinding(key.WithKeys("e/t/T/P/i/m/a/D/O/d"), key.WithHelp("e/t/T/P/i/m/a/D/O/d", "edit/test/import/setup/delete")))
+			bindings = append(bindings, key.NewBinding(key.WithKeys("N"), key.WithHelp("N", "network profile")))
 		case "discovered":
 			bindings = append(bindings, key.NewBinding(key.WithKeys("e/f"), key.WithHelp("e/f", "edit custom assignment/create Physical")))
 		case "physical", "combos":
@@ -239,6 +241,7 @@ func (h keyHelp) shortHelp() []key.Binding {
 		bindings = append(bindings, key.NewBinding(key.WithKeys("n/t"), key.WithHelp("n/t", "new/test")))
 	case "connections":
 		bindings = append(bindings, key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "new connection")), key.NewBinding(key.WithKeys("t/T/P/i/m/a/D/O"), key.WithHelp("t/T/P/i/m/a/D/O", "test/import/setup")))
+		bindings = append(bindings, key.NewBinding(key.WithKeys("N"), key.WithHelp("N", "network profile")))
 	case "discovered":
 		bindings = append(bindings, key.NewBinding(key.WithKeys("e/f"), key.WithHelp("e/f", "edit custom assignment/create Physical")))
 	case "physical", "combos":
@@ -344,6 +347,9 @@ type app struct {
 	setupAutoOpen      bool
 	setupNeedsRefresh  bool
 	setupPollID        uint64
+	network            *networkPickerState
+	networkEpoch       uint64
+	networkAssignments map[string]string
 }
 
 func newApp(ipcPath string) *app {
@@ -689,6 +695,8 @@ func (m *app) updateModelImportKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch message := msg.(type) {
+	case networkResultMsg:
+		return m, m.handleNetworkResult(message)
 	case setupResultMsg:
 		return m, m.handleSetupResult(message)
 	case setupFormMsg:
@@ -784,6 +792,15 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Batch(cmds...)
 	case actionMsg:
+		if m.network != nil {
+			// A previous resource action may finish while this nested context
+			// is open. Refresh its data without replacing the focused picker.
+			if message.err != nil {
+				m.status = "previous action failed · network selection unchanged"
+				return m, nil
+			}
+			return m, m.refreshAfter(message.method)
+		}
 		if message.method == "usage.detail" {
 			if m.acceptsUsageDetail(message.usageDetail) {
 				m.applyUsageDetail(message)
@@ -936,6 +953,11 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.updateKey(message)
 	}
 
+	if m.mode == modeNetworkPicker {
+		updated, cmd := m.picker.Update(msg)
+		m.picker = updated
+		return m, cmd
+	}
 	if m.mode == modeForm && m.form != nil {
 		updated, cmd, _, _, _ := m.form.Update(msg)
 		m.form = updated
@@ -951,6 +973,12 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m *app) updateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	keyText := msg.String()
+	if m.mode == modeNetworkPicker {
+		return m, m.updateNetworkPickerKey(msg)
+	}
+	if m.mode == modeConfirm && m.network != nil && m.confirmMethod == "network_assignments.clear" {
+		return m, m.updateNetworkConfirmKey(msg)
+	}
 	if keyText == "esc" && (m.setupFormPending || m.pendingSetupInput || m.setupStartPending) && m.mode == modeBrowse {
 		m.discardSetupInput()
 		m.status = "setup input closed; daemon session continues"
@@ -1175,6 +1203,9 @@ func (m *app) updateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.focusPanel((m.activePanel + 1) % len(dashboardPanes))
 		}
 		return m, nil
+	}
+	if keyText == "N" && current.definition.view == "connections" {
+		return m, m.openNetworkPicker()
 	}
 	if m.focus == focusInspector {
 		switch keyText {
@@ -1795,6 +1826,9 @@ func (m *app) setPaneItems(index int, items []entry) tea.Cmd {
 
 func (m *app) setPickerItems(items []entry) {
 	m.sourceItems = items
+	if m.network != nil {
+		return
+	}
 	converted := make([]list.Item, 0, len(items))
 	for _, item := range items {
 		converted = append(converted, item)
@@ -1827,7 +1861,7 @@ func (m *app) captureProviderContext() {
 }
 
 func (m *app) syncDetail() {
-	if m.mode == modeForm || m.mode == modeConfirm || m.mode == modeHelp || m.mode == modeSourcePicker {
+	if m.mode == modeForm || m.mode == modeConfirm || m.mode == modeHelp || m.mode == modeSourcePicker || m.mode == modeNetworkPicker {
 		return
 	}
 	selected := m.selectedEntry()
@@ -1852,7 +1886,7 @@ func (m *app) mainPreview(selected entry) string {
 	case providerNode:
 		actions = append(actions, "e            edit provider", "t            test and discover", "c            add connection")
 	case connection:
-		actions = append(actions, "e            edit connection", "t            test model-list endpoint", "T            inference dry-run by exact model ID", "i            import models with this account", "m            add a custom ID for this account", "D            start/resume setup input", "O            cancel connection setup", "d            delete connection")
+		actions = append(actions, "e            edit connection", "N            assign network profile", "t            test model-list endpoint", "T            inference dry-run by exact model ID", "i            import models with this account", "m            add a custom ID for this account", "D            start/resume setup input", "O            cancel connection setup", "d            delete connection")
 	case discoveredRoute:
 		actions = append(actions, "Space        select route", "f            build Physical from selection")
 		if value, ok := selected.payload.(discoveredRoute); ok && value.Kind == "custom" {
@@ -1864,6 +1898,13 @@ func (m *app) mainPreview(selected entry) string {
 		actions = append(actions, "e            edit strategy", "m            edit members", "p            toggle /v1/models exposure", "x            explain effective route order", "c            compose nested Combo", "d            delete Combo")
 	}
 	preview := selected.detail
+	if value, ok := selected.payload.(connection); ok && m.networkAssignments != nil {
+		profileID := m.networkAssignments[value.ID]
+		if profileID == "" {
+			profileID = "inherited (no assignment)"
+		}
+		preview += "\n\nNetwork profile  " + profileID
+	}
 	if m.previewExtra != "" && (m.previewKey == "" || m.previewKey == selected.key) && (m.usageDetailPreview == nil || m.showsAcceptedUsageDetail(selected)) {
 		title := m.previewTitle
 		if title == "" {
@@ -1905,6 +1946,8 @@ func (m *app) resize() {
 		listHeight := max(3, m.comboPickerPaneHeight()-3)
 		m.memberPicker.SetSize(max(10, memberWidth-4), listHeight)
 		m.picker.SetSize(max(10, candidateWidth-4), listHeight)
+	} else if m.network != nil {
+		m.picker.SetSize(pickerWidth, max(3, bodyHeight-11))
 	} else {
 		m.picker.SetSize(pickerWidth, pickerHeight)
 	}
@@ -2762,7 +2805,7 @@ func (m *app) render() string {
 	header = lipgloss.JoinVertical(lipgloss.Left, header, contextLine)
 	bodyHeight := max(5, m.height-7)
 	var body string
-	if m.mode != modeBrowse {
+	if m.mode != modeBrowse && m.network == nil {
 		body = panel("[0] Main · "+m.active().definition.label, m.renderMainView(), width, bodyHeight, true)
 	} else if m.screenMode == 2 {
 		if m.focus == focusInspector {
@@ -2888,6 +2931,8 @@ func (m *app) dashboardFrameHeights(total int) []int {
 
 func (m *app) renderMainView() string {
 	switch m.mode {
+	case modeNetworkPicker:
+		return m.renderNetworkPicker()
 	case modeForm:
 		return m.renderForm()
 	case modeModelImport:
@@ -3052,6 +3097,12 @@ func (m *app) renderFooter(width int) string {
 	}
 	if m.mode == modeCommand {
 		return lipgloss.NewStyle().Width(width).Render(m.command.View())
+	}
+	if m.mode == modeNetworkPicker {
+		return lipgloss.JoinVertical(lipgloss.Left,
+			lipgloss.NewStyle().Width(width).Render(muted.Render(status)),
+			lipgloss.NewStyle().Width(width).Render(muted.Render("j/k move · / filter · Enter apply profile · d clear with confirmation · Esc return")),
+		)
 	}
 	if m.mode == modeForm && m.form != nil && m.form.setup != nil {
 		return lipgloss.JoinVertical(lipgloss.Left, lipgloss.NewStyle().Width(width).Render(muted.Render(status)),

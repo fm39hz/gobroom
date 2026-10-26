@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fm39hz/gobroom/internal/netpolicy"
 	"github.com/fm39hz/gobroom/internal/provider"
 	"github.com/fm39hz/gobroom/internal/store"
 )
@@ -20,6 +21,7 @@ const (
 
 type authorizationSession struct {
 	connectionID                  string
+	privateHandle                 netpolicy.Handle
 	authFlow                      provider.AuthFlow
 	expectedCredential            store.Credential
 	activationCommit              store.CredentialCommit

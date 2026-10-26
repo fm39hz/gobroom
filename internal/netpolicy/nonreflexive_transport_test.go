@@ -27,8 +27,8 @@ func TestManagerRejectsNonreflexiveCacheKeysBeforeBuildingPools(t *testing.T) {
 	manager := NewManager()
 	defer manager.Close()
 	if err := manager.Replace(map[string]Assignment{
-		"override": {Policy: Policy{Mode: ModeDirect}, Enabled: true},
-		"inherit":  {Policy: Policy{Mode: ModeInherit}, Enabled: true},
+		"override": {Key: testPolicyKey(Policy{Mode: ModeDirect}), Plan: testPolicyPlan(Policy{Mode: ModeDirect}), Enabled: true},
+		"inherit":  {Key: testPolicyKey(Policy{Mode: ModeInherit}), Plan: testPolicyPlan(Policy{Mode: ModeInherit}), Enabled: true},
 	}); err != nil {
 		t.Fatal(err)
 	}

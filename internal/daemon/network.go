@@ -1,0 +1,359 @@
+package daemon
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"sort"
+
+	"github.com/fm39hz/gobroom/internal/controlplane"
+	"github.com/fm39hz/gobroom/internal/extensions"
+	"github.com/fm39hz/gobroom/internal/jsonvalue"
+	"github.com/fm39hz/gobroom/internal/kernel"
+	"github.com/fm39hz/gobroom/internal/netpolicy"
+	"github.com/fm39hz/gobroom/internal/store"
+	"golang.org/x/oauth2"
+)
+
+type networkProfileView struct {
+	ID                string         `json:"id"`
+	Name              string         `json:"name"`
+	Transport         extensions.Ref `json:"transport"`
+	Enabled           bool           `json:"enabled"`
+	HasPrivateOptions bool           `json:"hasPrivateOptions"`
+}
+
+func networkView(profile netpolicy.Profile) networkProfileView {
+	return networkProfileView{profile.ID, profile.Name, profile.Transport, profile.Enabled, len(profile.Options) > 0}
+}
+
+func compileNetworkAssignments(cfg netpolicy.Config, connections []store.ConnectionRecord, catalog *extensions.Snapshot) (map[string]netpolicy.Assignment, error) {
+	if err := cfg.ValidateShape(); err != nil {
+		return nil, err
+	}
+	if catalog == nil {
+		return nil, errors.New("network transport catalogue is unavailable")
+	}
+	compile := func(ref extensions.Ref, options json.RawMessage) (netpolicy.Plan, string, error) {
+		_, value, err := catalog.Bind(ref, options)
+		if err != nil {
+			return netpolicy.Plan{}, "", errors.New("network profile violates its transport contract")
+		}
+		plan, ok := value.(netpolicy.Plan)
+		if !ok || plan.BorrowBase == (plan.Build != nil) {
+			return netpolicy.Plan{}, "", errors.New("network transport returned an invalid plan")
+		}
+		var compact bytes.Buffer
+		if len(options) == 0 {
+			options = json.RawMessage(`{}`)
+		}
+		if json.Compact(&compact, options) != nil {
+			return netpolicy.Plan{}, "", errors.New("network profile options are invalid")
+		}
+		digest := sha256.Sum256(append([]byte(ref.Key()+"\x00"), compact.Bytes()...))
+		return plan, hex.EncodeToString(digest[:]), nil
+	}
+	inherited, key, err := compile(netpolicy.HTTPProxyTransportRef, json.RawMessage(`{"mode":"inherit"}`))
+	if err != nil {
+		return nil, err
+	}
+	profiles := make(map[string]netpolicy.Assignment, len(cfg.Profiles))
+	for _, profile := range cfg.Profiles {
+		plan, key, err := compile(profile.Transport, profile.Options)
+		if err != nil {
+			return nil, err
+		}
+		profiles[profile.ID] = netpolicy.Assignment{Key: key, Plan: plan, Enabled: profile.Enabled}
+	}
+	assignments := make(map[string]netpolicy.Assignment, len(connections))
+	for _, connection := range connections {
+		selected := netpolicy.Assignment{Key: key, Plan: inherited, Enabled: connection.Enabled}
+		if profileID, ok := cfg.Assignments[connection.ID]; ok {
+			var found bool
+			selected, found = profiles[profileID]
+			if !found {
+				return nil, errors.New("assigned network profile is unavailable")
+			}
+			selected.Enabled = selected.Enabled && connection.Enabled
+		}
+		assignments[connection.ID] = selected
+	}
+	for id := range cfg.Assignments {
+		if _, ok := assignments[id]; !ok {
+			return nil, errors.New("assigned network connection is unavailable")
+		}
+	}
+	return assignments, nil
+}
+
+func (d *Daemon) reloadNetworks(ctx context.Context) error {
+	d.networkMu.Lock()
+	defer d.networkMu.Unlock()
+	return d.reloadNetworksLocked(ctx)
+}
+
+func (d *Daemon) reloadNetworksLocked(ctx context.Context) error {
+	if d.store == nil || d.networks == nil {
+		return errors.New("network runtime is unavailable")
+	}
+	cfg, err := d.store.NetworkConfig(ctx)
+	if err != nil {
+		return err
+	}
+	connections, err := d.store.Connections("")
+	if err != nil {
+		return err
+	}
+	assignments, err := compileNetworkAssignments(cfg, connections, d.setupSchemas)
+	if err != nil {
+		return err
+	}
+	return d.networks.Replace(assignments)
+}
+
+func (d *Daemon) connectionNetworkContext(ctx context.Context, id string) (context.Context, error) {
+	if d.networks == nil {
+		return ctx, nil
+	} // standalone pre-start fixtures
+	return d.networks.Context(ctx, id)
+}
+
+func (d *Daemon) authNetworkContext(ctx context.Context, id string) (context.Context, error) {
+	selected, err := d.connectionNetworkContext(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if d.networks == nil {
+		return selected, nil
+	}
+	base, _ := selected.Value(oauth2.HTTPClient).(*http.Client)
+	client, err := netpolicy.HTTPClient(selected, base)
+	if err != nil {
+		return nil, err
+	}
+	return context.WithValue(selected, oauth2.HTTPClient, client), nil
+}
+
+func (d *Daemon) commitNetworkCredential(ctx context.Context, expected store.Credential, secret string, transition store.CredentialTransition) (store.CredentialCommit, error) {
+	d.networkMu.RLock()
+	defer d.networkMu.RUnlock()
+	if err := d.credentialContextError(ctx); err != nil {
+		return store.CredentialCommit{}, err
+	}
+	return d.store.CompareAndSwapConnectionCredential(ctx, expected, secret, transition)
+}
+
+func (d *Daemon) updateNetworkConfig(ctx context.Context, mutate func(*netpolicy.Config) error) (netpolicy.Config, error) {
+	d.networkMu.Lock()
+	defer d.networkMu.Unlock()
+	current, err := d.store.NetworkConfig(ctx)
+	if err != nil {
+		return netpolicy.Config{}, err
+	}
+	next := current.Owned()
+	if err := mutate(&next); err != nil {
+		return netpolicy.Config{}, err
+	}
+	connections, err := d.store.Connections("")
+	if err != nil {
+		return netpolicy.Config{}, err
+	}
+	assignments, err := compileNetworkAssignments(next, connections, d.setupSchemas)
+	if err != nil {
+		return netpolicy.Config{}, err
+	}
+	committed, err := d.store.CompareAndSwapNetworkConfig(ctx, current.Revision, next)
+	if err != nil {
+		return netpolicy.Config{}, err
+	}
+	if err := d.networks.Replace(assignments); err != nil {
+		return netpolicy.Config{}, err
+	}
+	return committed, nil
+}
+
+func (d *Daemon) handleNetworkIPC(ctx context.Context, request IPCRequest) (IPCResponse, bool) {
+	switch request.Method {
+	case "network_profiles.list", "network_profiles.get", "network_profiles.upsert", "network_profiles.delete", "network_assignments.list", "network_assignments.set", "network_assignments.clear":
+	default:
+		return IPCResponse{}, false
+	}
+	bad := func(err error) (IPCResponse, bool) { return fail(request, err.Error()), true }
+	if d.store == nil || d.networks == nil {
+		return bad(errors.New("network runtime is unavailable"))
+	}
+	if request.Method == "network_profiles.upsert" {
+		var profile netpolicy.Profile
+		if err := decodeNetworkParams(request.Params, &profile); err != nil {
+			return bad(errors.New("invalid network profile input"))
+		}
+		_, err := d.updateNetworkConfig(ctx, func(cfg *netpolicy.Config) error {
+			for i, p := range cfg.Profiles {
+				if p.ID == profile.ID {
+					cfg.Profiles[i] = profile
+					return nil
+				}
+			}
+			cfg.Profiles = append(cfg.Profiles, profile)
+			return nil
+		})
+		if err != nil {
+			return bad(err)
+		}
+		return success(request, networkView(profile)), true
+	}
+	var input struct {
+		ID             string `json:"id"`
+		IncludePrivate bool   `json:"includePrivate"`
+		ConnectionID   string `json:"connectionID"`
+		ProfileID      string `json:"profileID"`
+	}
+	if err := decodeNetworkParams(request.Params, &input); err != nil {
+		return bad(errors.New("invalid network control input"))
+	}
+	if request.Method == "network_assignments.set" || request.Method == "network_assignments.clear" || request.Method == "network_profiles.delete" {
+		_, err := d.updateNetworkConfig(ctx, func(cfg *netpolicy.Config) error {
+			if request.Method == "network_profiles.delete" {
+				if input.ID == "" {
+					return errors.New("network profile ID is required")
+				}
+				for _, id := range cfg.Assignments {
+					if id == input.ID {
+						return errors.New("network profile is still assigned")
+					}
+				}
+				for i, p := range cfg.Profiles {
+					if p.ID == input.ID {
+						cfg.Profiles = append(cfg.Profiles[:i], cfg.Profiles[i+1:]...)
+						return nil
+					}
+				}
+				return errors.New("network profile is unavailable")
+			}
+			if input.ConnectionID == "" {
+				return errors.New("connection ID is required")
+			}
+			if cfg.Assignments == nil {
+				cfg.Assignments = map[string]string{}
+			}
+			if request.Method == "network_assignments.clear" {
+				delete(cfg.Assignments, input.ConnectionID)
+				return nil
+			}
+			if input.ProfileID == "" {
+				return errors.New("network profile ID is required")
+			}
+			cfg.Assignments[input.ConnectionID] = input.ProfileID
+			return nil
+		})
+		if err != nil {
+			return bad(err)
+		}
+		return success(request, map[string]string{"status": "updated"}), true
+	}
+	cfg, err := d.store.NetworkConfig(ctx)
+	if err != nil {
+		return bad(err)
+	}
+	if request.Method == "network_assignments.list" {
+		return success(request, cfg.Assignments), true
+	}
+	if request.Method == "network_profiles.get" {
+		for _, p := range cfg.Profiles {
+			if p.ID == input.ID {
+				if input.IncludePrivate {
+					return success(request, p), true
+				}
+				return success(request, networkView(p)), true
+			}
+		}
+		return bad(errors.New("network profile is unavailable"))
+	}
+	views := make([]networkProfileView, 0, len(cfg.Profiles))
+	for _, p := range cfg.Profiles {
+		views = append(views, networkView(p))
+	}
+	sort.Slice(views, func(i, j int) bool { return views[i].ID < views[j].ID })
+	return success(request, views), true
+}
+
+func (d *Daemon) networkHTTPControl(w http.ResponseWriter, r *http.Request) {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	decoder.UseNumber()
+	decoder.DisallowUnknownFields()
+	var request IPCRequest
+	if err := decoder.Decode(&request); err != nil {
+		http.Error(w, "invalid network control request", http.StatusBadRequest)
+		return
+	}
+	var extra any
+	if decoder.Decode(&extra) != io.EOF {
+		http.Error(w, "invalid network control request", http.StatusBadRequest)
+		return
+	}
+	response, handled := d.handleNetworkIPC(r.Context(), request)
+	if !handled {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if !response.OK {
+		w.WriteHeader(http.StatusBadRequest)
+	}
+	_ = json.NewEncoder(w).Encode(response)
+}
+
+func decodeNetworkParams(params map[string]any, target any) error {
+	raw, err := json.Marshal(params)
+	if err != nil {
+		return err
+	}
+	return jsonvalue.UnmarshalStrict(raw, target)
+}
+
+func (d *Daemon) networkConfigForBundle(ctx context.Context, bundle controlplane.ConfigBundle, catalog *extensions.Snapshot) (netpolicy.Config, error) {
+	cfg, err := d.store.NetworkConfig(ctx)
+	if err != nil {
+		return netpolicy.Config{}, err
+	}
+	profiles := make(map[string]netpolicy.Profile, len(cfg.Profiles))
+	for _, profile := range cfg.Profiles {
+		profiles[profile.ID] = profile
+	}
+	cfg.Assignments = map[string]string{}
+	if bundle.Network != nil {
+		for _, required := range bundle.Network.Profiles {
+			installed, ok := profiles[required.ID]
+			if !ok || installed.Transport != required.Transport {
+				return netpolicy.Config{}, errors.New("required private network profile is unavailable or has a different transport contract")
+			}
+		}
+		for connection, profile := range bundle.Network.Assignments {
+			cfg.Assignments[connection] = profile
+		}
+	}
+	if _, err := compileNetworkAssignments(cfg, bundle.Connections, catalog); err != nil {
+		return netpolicy.Config{}, err
+	}
+	return cfg, nil
+}
+
+func (d *Daemon) applyNetworkBundle(ctx context.Context, bundle controlplane.ConfigBundle, strategies *kernel.StrategyCatalog) error {
+	d.networkMu.Lock()
+	defer d.networkMu.Unlock()
+	if _, err := d.networkConfigForBundle(ctx, bundle, strategies.Extensions()); err != nil {
+		return err
+	}
+	if err := controlplane.ApplyBundle(d.store, bundle, strategies); err != nil {
+		return err
+	}
+	if d.networks == nil {
+		return nil
+	}
+	return d.reloadNetworksLocked(ctx)
+}

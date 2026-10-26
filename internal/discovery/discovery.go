@@ -15,6 +15,7 @@ import (
 	"github.com/fm39hz/gobroom/internal/artifacts"
 	"github.com/fm39hz/gobroom/internal/extensions"
 	"github.com/fm39hz/gobroom/internal/kernel"
+	"github.com/fm39hz/gobroom/internal/netpolicy"
 	"github.com/fm39hz/gobroom/internal/normalize"
 	"github.com/fm39hz/gobroom/internal/operations"
 	"github.com/fm39hz/gobroom/internal/provider"
@@ -29,6 +30,7 @@ type Service struct {
 	Operations        *operations.Snapshot
 	Artifacts         *artifacts.Store
 	AcquireCredential kernel.ScopedCredentialLeaseResolver
+	NetworkContext    func(context.Context, string) (context.Context, error)
 }
 type Result struct {
 	NodeID               string                        `json:"nodeId"`
@@ -175,6 +177,10 @@ func (s Service) TestOperation(ctx context.Context, input OperationProbeInput) (
 	if selected.ID == "" {
 		return OperationTestResult{}, fmt.Errorf("enabled connection %q does not belong to provider %q", connectionID, node.ID)
 	}
+	ctx, err = s.connectionNetworkContext(ctx, connectionID)
+	if err != nil {
+		return OperationTestResult{}, err
+	}
 	credential, err := s.Store.ConnectionCredentialBinding(ctx, connectionID)
 	if err != nil {
 		return OperationTestResult{}, err
@@ -272,6 +278,9 @@ func (s Service) TestOperation(ctx context.Context, input OperationProbeInput) (
 		return OperationTestResult{}, err
 	}
 	if err := s.validateProbeDispatch(ctx, lease, route, credential, node); err != nil {
+		return OperationTestResult{}, err
+	}
+	if err := netpolicy.ValidateContext(ctx); err != nil {
 		return OperationTestResult{}, err
 	}
 	response, err := lease.GuardTransport(kernel.CredentialLeaseScopeForRoute(route), binding.Adapter).Execute(ctx, upstream)
@@ -396,6 +405,10 @@ func (s Service) TestInference(ctx context.Context, connectionID, modelID string
 	if selected.ID == "" {
 		return InferenceTestResult{}, fmt.Errorf("enabled connection %q does not belong to provider %q", connectionID, node.ID)
 	}
+	ctx, err = s.connectionNetworkContext(ctx, connectionID)
+	if err != nil {
+		return InferenceTestResult{}, err
+	}
 	credential, err := s.Store.ConnectionCredentialBinding(ctx, connectionID)
 	if err != nil {
 		return InferenceTestResult{}, err
@@ -464,6 +477,9 @@ func (s Service) TestInference(ctx context.Context, connectionID, modelID string
 		return InferenceTestResult{}, fmt.Errorf("prepare inference probe for model %q: %w", modelID, safeProbePreparationError(err))
 	}
 	if err := s.validateProbeDispatch(ctx, lease, route, credential, node); err != nil {
+		return InferenceTestResult{}, err
+	}
+	if err := netpolicy.ValidateContext(ctx); err != nil {
 		return InferenceTestResult{}, err
 	}
 	response, err := lease.GuardTransport(kernel.CredentialLeaseScopeForRoute(route), binding.Adapter).Execute(ctx, upstream)
@@ -571,6 +587,10 @@ func (s Service) fetchModels(ctx context.Context, nodeID, connectionID string, t
 	if selected.ID == "" {
 		return fetchedModelCatalog{}, fmt.Errorf("enabled connection %q does not belong to provider %q", connectionID, nodeID)
 	}
+	ctx, err = s.connectionNetworkContext(ctx, connectionID)
+	if err != nil {
+		return fetchedModelCatalog{}, err
+	}
 	credential, err := s.Store.ConnectionCredentialBinding(ctx, connectionID)
 	if err != nil {
 		return fetchedModelCatalog{}, err
@@ -627,7 +647,11 @@ func (s Service) fetchModels(ctx context.Context, nodeID, connectionID string, t
 	if err != nil {
 		return fetchedModelCatalog{}, err
 	}
-	input := provider.ModelSourceInput{URL: endpoint, Credential: resolvedCredential, Presentation: authMode.Presentation, Client: lease.GuardHTTPClient(scope, discoveryHTTPClient(s.Client))}
+	client, err := netpolicy.HTTPClient(ctx, discoveryHTTPClient(s.Client))
+	if err != nil {
+		return fetchedModelCatalog{}, err
+	}
+	input := provider.ModelSourceInput{URL: endpoint, Credential: resolvedCredential, Presentation: authMode.Presentation, Client: lease.GuardHTTPClient(scope, client)}
 	var catalog provider.ModelCatalogSnapshot
 	if test {
 		if tester, ok := binding.ModelSource.(provider.ConnectionTestModelCatalogSnapshotSource); ok {

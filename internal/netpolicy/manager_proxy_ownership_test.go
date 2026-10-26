@@ -55,7 +55,7 @@ func TestManagerProxyOverrideDoesNotTransferCONNECTHeaders(t *testing.T) {
 			}
 			manager := NewManager()
 			defer manager.Close()
-			if err := manager.Replace(map[string]Assignment{"connection": {Policy: policy, Enabled: true}}); err != nil {
+			if err := manager.Replace(map[string]Assignment{"connection": {Key: testPolicyKey(policy), Plan: testPolicyPlan(policy), Enabled: true}}); err != nil {
 				t.Fatal(err)
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
@@ -112,7 +112,7 @@ func TestManagerRejectsUnownedTLSProtocolCallbacks(t *testing.T) {
 			}
 			manager := NewManager()
 			defer manager.Close()
-			if err := manager.Replace(map[string]Assignment{"connection": {Policy: policy, Enabled: true}}); err != nil {
+			if err := manager.Replace(map[string]Assignment{"connection": {Key: testPolicyKey(policy), Plan: testPolicyPlan(policy), Enabled: true}}); err != nil {
 				t.Fatal(err)
 			}
 			ctx := managerTestContext(t, manager, "connection")
@@ -156,7 +156,7 @@ func TestManagerKeepsStandardHTTP2AndExplicitDisable(t *testing.T) {
 			}
 			manager := NewManager()
 			defer manager.Close()
-			if err := manager.Replace(map[string]Assignment{"connection": {Policy: Policy{Mode: ModeDirect}, Enabled: true}}); err != nil {
+			if err := manager.Replace(map[string]Assignment{"connection": {Key: testPolicyKey(Policy{Mode: ModeDirect}), Plan: testPolicyPlan(Policy{Mode: ModeDirect}), Enabled: true}}); err != nil {
 				t.Fatal(err)
 			}
 			ctx := managerTestContext(t, manager, "connection")

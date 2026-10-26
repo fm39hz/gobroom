@@ -27,7 +27,7 @@ func TestHTTPTransportAndFollowupsRetainConnectionNetworkBinding(t *testing.T) {
 	defer proxy.Close()
 	manager := netpolicy.NewManager()
 	defer manager.Close()
-	if err := manager.Replace(map[string]netpolicy.Assignment{"connection": {Enabled: true, Policy: netpolicy.Policy{Mode: netpolicy.ModeProxy, ProxyURL: proxy.URL}}}); err != nil {
+	if err := manager.Replace(map[string]netpolicy.Assignment{"connection": {Key: testNetworkPolicyKey(netpolicy.Policy{Mode: netpolicy.ModeProxy, ProxyURL: proxy.URL}), Plan: testNetworkPolicyPlan(netpolicy.Policy{Mode: netpolicy.ModeProxy, ProxyURL: proxy.URL}), Enabled: true}}); err != nil {
 		t.Fatal(err)
 	}
 	owner, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -58,7 +58,7 @@ func TestHTTPTransportAndFollowupsRetainConnectionNetworkBinding(t *testing.T) {
 	if calls.Load() != 2 {
 		t.Fatalf("selected proxy calls=%d want submit and poll", calls.Load())
 	}
-	if err := manager.Replace(map[string]netpolicy.Assignment{"connection": {Enabled: true, Policy: netpolicy.Policy{Mode: netpolicy.ModeDirect}}}); err != nil {
+	if err := manager.Replace(map[string]netpolicy.Assignment{"connection": {Key: testNetworkPolicyKey(netpolicy.Policy{Mode: netpolicy.ModeDirect}), Plan: testNetworkPolicyPlan(netpolicy.Policy{Mode: netpolicy.ModeDirect}), Enabled: true}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := response.Followups.Execute(context.Background(), UpstreamRequest{Method: http.MethodGet, URL: "http://network-origin.invalid/poll"}); err == nil || calls.Load() != 2 {

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/fm39hz/gobroom/internal/kernel"
+	"github.com/fm39hz/gobroom/internal/netpolicy"
 	"github.com/fm39hz/gobroom/internal/store"
 )
 
@@ -20,6 +21,11 @@ func (d *Daemon) acquireQuotaCredentialLease(ctx context.Context, route kernel.R
 }
 
 func (d *Daemon) acquireScopedCredentialLease(ctx context.Context, route kernel.Route, scope kernel.CredentialLeaseScope) (*kernel.CredentialLease, error) {
+	selected, networkErr := d.connectionNetworkContext(ctx, route.CredentialID)
+	if networkErr != nil {
+		return nil, networkErr
+	}
+	ctx = selected
 	material, err := d.resolveCredential(ctx, route)
 	if err != nil {
 		return nil, err
@@ -50,6 +56,7 @@ func (d *Daemon) issueCredentialLease(ctx context.Context, route kernel.Route, m
 }
 
 func (d *Daemon) issueScopedCredentialLease(ctx context.Context, route kernel.Route, scope kernel.CredentialLeaseScope, material kernel.Credential) (*kernel.CredentialLease, error) {
+	handle := netpolicy.Capture(ctx)
 	ctx, cancel := d.credentialOperationContext(ctx)
 	defer cancel()
 	if err := d.credentialContextError(ctx); err != nil {
@@ -73,6 +80,9 @@ func (d *Daemon) issueScopedCredentialLease(ctx context.Context, route kernel.Ro
 		expires = deadline
 	}
 	return kernel.NewCredentialLease(scope, material, expires, func(dispatchCtx context.Context) error {
+		if err := handle.Validate(dispatchCtx); err != nil {
+			return err
+		}
 		if err := d.credentialContextError(dispatchCtx); err != nil {
 			return err
 		}

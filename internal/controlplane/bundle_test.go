@@ -42,7 +42,7 @@ func bundleTestCatalog(t *testing.T, extraRefs ...extensions.Ref) *kernel.Strate
 
 func bundleWithDependencyLock(t *testing.T, bundle ConfigBundle, catalog *kernel.StrategyCatalog) ConfigBundle {
 	t.Helper()
-	bundle.Version = 9
+	bundle.Version = 10
 	lock, err := catalog.Extensions().LockDependencies(bundleDependencyRoots(bundle))
 	if err != nil {
 		t.Fatal(err)
@@ -122,7 +122,7 @@ func TestModelLossPoliciesRoundTripThroughConfigBundle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bundle.Version != 9 || bundle.LossCeiling == nil || !reflect.DeepEqual(*bundle.LossCeiling, ceiling) {
+	if bundle.Version != 10 || bundle.LossCeiling == nil || !reflect.DeepEqual(*bundle.LossCeiling, ceiling) {
 		t.Fatalf("versioned global loss ceiling was not exported: %#v", bundle)
 	}
 	encoded, err := json.Marshal(bundle)
@@ -177,7 +177,7 @@ INSERT INTO connections(id,provider_node_id,name,credential_type,secret_ref) VAL
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bundle.Version != 9 || len(bundle.Models) != 1 || !reflect.DeepEqual(bundle.Models[0].ConnectionIDs, []string{"conn-b"}) {
+	if bundle.Version != 10 || len(bundle.Models) != 1 || !reflect.DeepEqual(bundle.Models[0].ConnectionIDs, []string{"conn-b"}) {
 		t.Fatalf("connection assignment was not exported in bundle v9: %#v", bundle.Models)
 	}
 	if err := ValidateBundleWithStrategies(bundle, catalog); err != nil {
@@ -225,7 +225,7 @@ INSERT INTO connections(id,provider_node_id,name,credential_type,secret_ref) VAL
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bundle.Version != 9 || len(bundle.Models) != 1 || !reflect.DeepEqual(bundle.Models[0].ConnectionIDs, []string{"conn-a"}) || !reflect.DeepEqual(bundle.Models[0].ConnectionAssignments, []store.ModelConnectionAssignment{{ConnectionID: "conn-a", Source: store.ModelAssignmentStaticCatalog}}) {
+	if bundle.Version != 10 || len(bundle.Models) != 1 || !reflect.DeepEqual(bundle.Models[0].ConnectionIDs, []string{"conn-a"}) || !reflect.DeepEqual(bundle.Models[0].ConnectionAssignments, []store.ModelConnectionAssignment{{ConnectionID: "conn-a", Source: store.ModelAssignmentStaticCatalog}}) {
 		t.Fatalf("static assignment bundle=%#v", bundle.Models)
 	}
 	if err := ValidateBundleWithStrategies(bundle, catalog); err != nil {
@@ -446,7 +446,7 @@ func TestBundlePreservesSideBySideProviderDefinitionVersions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bundle.Version != 9 || len(bundle.ProviderDefinitions) != 2 || bundle.ProviderDefinitions[0].ContractVersion != 1 || bundle.ProviderDefinitions[1].ContractVersion != 2 {
+	if bundle.Version != 10 || len(bundle.ProviderDefinitions) != 2 || bundle.ProviderDefinitions[0].ContractVersion != 1 || bundle.ProviderDefinitions[1].ContractVersion != 2 {
 		t.Fatalf("bundle did not preserve deterministic side-by-side provider contracts: %#v", bundle.ProviderDefinitions)
 	}
 	if err := ValidateBundleWithStrategies(bundle, strategies); err != nil {
@@ -584,7 +584,7 @@ func TestDiffBundleReportsTypedChanges(t *testing.T) {
 	if err := json.Unmarshal(encoded, &fields); err != nil {
 		t.Fatal(err)
 	}
-	if len(fields) != 17 || fields["providersRemoved"] != float64(2) || fields["connectionsAdded"] != float64(3) || fields["physicalRemoved"] != float64(8) || fields["combosRemoved"] != float64(10) || fields["transformBindingsChanged"] != float64(13) || fields["lossCeilingChanged"] != true || fields["externalProviderDefinitionsChanged"] != false || fields["unresolvedProvidersChanged"] != true {
+	if len(fields) != 18 || fields["networkChanged"] != false || fields["providersRemoved"] != float64(2) || fields["connectionsAdded"] != float64(3) || fields["physicalRemoved"] != float64(8) || fields["combosRemoved"] != float64(10) || fields["transformBindingsChanged"] != float64(13) || fields["lossCeilingChanged"] != true || fields["externalProviderDefinitionsChanged"] != false || fields["unresolvedProvidersChanged"] != true {
 		t.Fatalf("bundle diff JSON lost field tags: %s", encoded)
 	}
 }

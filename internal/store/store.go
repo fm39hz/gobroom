@@ -239,19 +239,6 @@ CREATE TABLE IF NOT EXISTS connection_model_execution (
   values_json TEXT NOT NULL,
   PRIMARY KEY(connection_id,external_model_id)
 );
-CREATE TABLE IF NOT EXISTS proxy_pools (
-  id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'http',
-  endpoint TEXT NOT NULL DEFAULT '', no_proxy TEXT NOT NULL DEFAULT '',
-  enabled INTEGER NOT NULL DEFAULT 1, health TEXT NOT NULL DEFAULT 'unknown',
-  config_json TEXT NOT NULL DEFAULT '{}', updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE IF NOT EXISTS connection_transports (
-  connection_id TEXT PRIMARY KEY REFERENCES connections(id) ON DELETE CASCADE,
-  proxy_pool_id TEXT REFERENCES proxy_pools(id) ON DELETE SET NULL,
-  proxy_url TEXT NOT NULL DEFAULT '', no_proxy TEXT NOT NULL DEFAULT '',
-  relay_url TEXT NOT NULL DEFAULT '', config_json TEXT NOT NULL DEFAULT '{}',
-  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
 CREATE TABLE IF NOT EXISTS provider_extensions (
   connection_id TEXT NOT NULL REFERENCES connections(id) ON DELETE CASCADE,
   namespace TEXT NOT NULL, data_json TEXT NOT NULL DEFAULT '{}',
@@ -499,14 +486,23 @@ func (s *Store) DeleteConnection(id string) error {
 	if id == "" {
 		return fmt.Errorf("connection ID is required")
 	}
-	result, err := s.DB.Exec(`DELETE FROM connections WHERE id=?`, id)
+	ctx := context.Background()
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx, `DELETE FROM connections WHERE id=?`, id)
 	if err != nil {
 		return err
 	}
 	if count, _ := result.RowsAffected(); count == 0 {
 		return fmt.Errorf("connection %q not found", id)
 	}
-	return nil
+	if err := RemoveConnectionNetworkAssignmentInTx(ctx, tx, id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) UpdateConnection(input UpdateConnectionInput) (ConnectionRecord, error) {
@@ -823,17 +819,6 @@ func (s *Store) StaticCatalogAssignedModels(connectionID, providerNodeID string)
 	return models, rows.Err()
 }
 
-type ProxyPool struct {
-	ID, Name, Kind, Endpoint, NoProxy, Health string
-	Enabled                                   bool
-	Config                                    map[string]any
-}
-
-type ConnectionTransport struct {
-	ConnectionID, ProxyPoolID, ProxyURL, NoProxy, RelayURL string
-	Config                                                 map[string]any
-}
-
 type ProviderExtension struct {
 	ConnectionID, Namespace string
 	Data                    map[string]any
@@ -979,27 +964,6 @@ func clearInvalidModelHealthTx(tx *sql.Tx, connectionID string, modelIDs []strin
 		}
 	}
 	return nil
-}
-
-func (s *Store) SaveConnectionTransport(item ConnectionTransport) error {
-	config, err := json.Marshal(item.Config)
-	if err != nil {
-		return err
-	}
-	_, err = s.DB.Exec(`INSERT INTO connection_transports(connection_id,proxy_pool_id,proxy_url,no_proxy,relay_url,config_json,updated_at) VALUES(?,?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(connection_id) DO UPDATE SET proxy_pool_id=excluded.proxy_pool_id,proxy_url=excluded.proxy_url,no_proxy=excluded.no_proxy,relay_url=excluded.relay_url,config_json=excluded.config_json,updated_at=CURRENT_TIMESTAMP`, item.ConnectionID, nullable(item.ProxyPoolID), item.ProxyURL, item.NoProxy, item.RelayURL, string(config))
-	return err
-}
-
-func (s *Store) SaveProxyPool(item ProxyPool) error {
-	config, err := json.Marshal(item.Config)
-	if err != nil {
-		return err
-	}
-	if item.Kind == "" {
-		item.Kind = "http"
-	}
-	_, err = s.DB.Exec(`INSERT INTO proxy_pools(id,name,kind,endpoint,no_proxy,enabled,health,config_json,updated_at) VALUES(?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(id) DO UPDATE SET name=excluded.name,kind=excluded.kind,endpoint=excluded.endpoint,no_proxy=excluded.no_proxy,enabled=excluded.enabled,health=excluded.health,config_json=excluded.config_json,updated_at=CURRENT_TIMESTAMP`, item.ID, item.Name, item.Kind, item.Endpoint, item.NoProxy, boolInt(item.Enabled), item.Health, string(config))
-	return err
 }
 
 func (s *Store) SaveProviderExtension(item ProviderExtension) error {

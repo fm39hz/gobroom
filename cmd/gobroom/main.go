@@ -61,6 +61,7 @@ func newRootCommand(defaultIPC string, runTUI tuiRunner) *cobra.Command {
 	resolve.Flags().StringVar(&resolveModel, "model", "", "published model name")
 	root.AddCommand(resolve)
 	root.AddCommand(resourceCommands()...)
+	root.AddCommand(newNetworkCommand())
 	root.AddCommand(extensionCommands())
 	root.AddCommand(transformCommands())
 	root.AddCommand(healthCommand(), quotaCommand(), persistenceCommand(), usageCommand(), usageSummaryCommand(), usagePruneCommand(), logsCommand(), routeExplainCommand(), compatibilityCommand(), configExportCommand(), configValidateCommand(), configDiffCommand(), configApplyCommand())

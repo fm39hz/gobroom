@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/fm39hz/gobroom/internal/kernel"
+	"github.com/fm39hz/gobroom/internal/netpolicy"
 	"github.com/fm39hz/gobroom/internal/provider"
 	"github.com/fm39hz/gobroom/internal/store"
 )
@@ -12,6 +13,10 @@ import (
 func (d *Daemon) resolveCredential(ctx context.Context, route kernel.Route) (kernel.Credential, error) {
 	ctx, cancel := d.credentialOperationContext(ctx)
 	defer cancel()
+	ctx, err := d.authNetworkContext(ctx, route.CredentialID)
+	if err != nil {
+		return kernel.Credential{}, err
+	}
 	if err := d.credentialContextError(ctx); err != nil {
 		return kernel.Credential{}, err
 	}
@@ -34,6 +39,10 @@ func (d *Daemon) resolveCredential(ctx context.Context, route kernel.Route) (ker
 func (d *Daemon) refreshCredential(ctx context.Context, route kernel.Route, current kernel.Credential) (kernel.Credential, error) {
 	ctx, cancel := d.credentialOperationContext(ctx)
 	defer cancel()
+	ctx, err := d.authNetworkContext(ctx, route.CredentialID)
+	if err != nil {
+		return kernel.Credential{}, err
+	}
 	if err := d.credentialContextError(ctx); err != nil {
 		return kernel.Credential{}, err
 	}
@@ -87,7 +96,7 @@ func (d *Daemon) refreshCredential(ctx context.Context, route kernel.Route, curr
 	if err != nil {
 		return kernel.Credential{}, err
 	}
-	commit, err := d.store.CompareAndSwapConnectionCredential(ctx, stored, state.Encoded(), store.CredentialRenewal)
+	commit, err := d.commitNetworkCredential(ctx, stored, state.Encoded(), store.CredentialRenewal)
 	if err != nil {
 		return kernel.Credential{}, err
 	}
@@ -127,6 +136,10 @@ func (d *Daemon) resolveReplacementCredential(ctx context.Context, flow provider
 	if err := d.credentialContextError(ctx); err != nil {
 		return kernel.Credential{}, err
 	}
+	ctx, err := d.authNetworkContext(ctx, expected.ID)
+	if err != nil {
+		return kernel.Credential{}, err
+	}
 	resolved, err := flow.Resolve(ctx, provider.AuthInput{ConnectionID: expected.ID, Type: expected.Type, Secret: state.Encoded()})
 	if ctxErr := d.credentialContextError(ctx); ctxErr != nil {
 		return kernel.Credential{}, ctxErr
@@ -158,7 +171,9 @@ func (d *Daemon) credentialContextError(ctx context.Context) error {
 		return err
 	}
 	if d.runCtx != nil {
-		return d.runCtx.Err()
+		if err := d.runCtx.Err(); err != nil {
+			return err
+		}
 	}
-	return nil
+	return netpolicy.ValidateContext(ctx)
 }

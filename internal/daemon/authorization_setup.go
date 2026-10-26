@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/fm39hz/gobroom/internal/netpolicy"
 	"github.com/fm39hz/gobroom/internal/provider"
 	"github.com/fm39hz/gobroom/internal/store"
 )
@@ -60,7 +61,12 @@ func (d *Daemon) openSetupAuthorization(ctx context.Context, connectionID string
 		return AuthorizationSetupView{}, fmt.Errorf("authorization coordinator is stopped")
 	}
 	if active := sessions.byConnection[connectionID]; active != "" && mode == AuthorizationSetupResume {
+		session := sessions.byID[active]
 		sessions.mu.Unlock()
+		callCtx, err = session.privateHandle.Context(callCtx)
+		if err != nil {
+			return AuthorizationSetupView{}, err
+		}
 		return d.resumeSetupAuthorization(callCtx, active, credential)
 	}
 	if len(sessions.byID) >= maxAuthorizationSessions || sessions.byConnection[connectionID] != "" {
@@ -71,7 +77,12 @@ func (d *Daemon) openSetupAuthorization(ctx context.Context, connectionID string
 		sessions.mu.Unlock()
 		return AuthorizationSetupView{}, fmt.Errorf("connection auth mode does not support action-based setup")
 	}
-	sessions.byID[id] = authorizationSession{connectionID: connectionID, authFlow: flow, setupFlow: driver, expectedCredential: credential, expiresAt: time.Now().Add(provider.MaxAuthorizationDuration), status: "starting", cancel: cancel, setupCallDone: make(chan struct{})}
+	callCtx, err = d.authNetworkContext(callCtx, connectionID)
+	if err != nil {
+		sessions.mu.Unlock()
+		return AuthorizationSetupView{}, err
+	}
+	sessions.byID[id] = authorizationSession{connectionID: connectionID, privateHandle: netpolicy.Capture(callCtx), authFlow: flow, setupFlow: driver, expectedCredential: credential, expiresAt: time.Now().Add(provider.MaxAuthorizationDuration), status: "starting", cancel: cancel, setupCallDone: make(chan struct{})}
 	sessions.byConnection[connectionID] = id
 	sessions.inFlight[id] = true
 	d.authWG.Add(1)
@@ -91,12 +102,12 @@ func (d *Daemon) openSetupAuthorization(ctx context.Context, connectionID string
 		}
 		sessions.mu.Unlock()
 	}()
-	if err := callCtx.Err(); err != nil {
+	if err := d.credentialContextError(callCtx); err != nil {
 		return AuthorizationSetupView{}, d.failSetupCall(id, err)
 	}
 	transition, err := driver.BeginAuthorization(callCtx, provider.AuthInput{ConnectionID: connectionID, Type: credential.Type, Secret: credential.Secret})
-	if callCtx.Err() != nil {
-		err = callCtx.Err()
+	if ctxErr := d.credentialContextError(callCtx); ctxErr != nil {
+		err = ctxErr
 	}
 	if err == nil {
 		err = d.applySetupTransition(callCtx, id, transition)
@@ -167,6 +178,14 @@ func (d *Daemon) advanceSetupAuthorization(ctx context.Context, id string, revis
 	d.authWG.Add(1)
 	sessions.mu.Unlock()
 	defer d.releaseSetupCall(id)
+	callCtx, err := session.privateHandle.Context(callCtx)
+	if err != nil {
+		return AuthorizationSetupView{}, d.failSetupCall(id, err)
+	}
+	callCtx, err = d.authNetworkContext(callCtx, session.connectionID)
+	if err != nil {
+		return AuthorizationSetupView{}, d.failSetupCall(id, err)
+	}
 	if event.Kind == provider.AuthorizationSubmit {
 		if err := d.validateSetupInput(session, event); err != nil {
 			return AuthorizationSetupView{}, err
@@ -178,12 +197,12 @@ func (d *Daemon) advanceSetupAuthorization(ctx context.Context, id string, revis
 	if !ok || current.Owner != session.expectedCredential.Owner || current.Revision != session.expectedCredential.Revision || current.PrincipalGeneration != session.expectedCredential.PrincipalGeneration {
 		return AuthorizationSetupView{}, d.failSetupCall(id, fmt.Errorf("connection changed"))
 	}
-	if err := callCtx.Err(); err != nil {
+	if err := d.credentialContextError(callCtx); err != nil {
 		return AuthorizationSetupView{}, d.failSetupCall(id, err)
 	}
 	transition, err := session.setupFlow.AdvanceAuthorization(callCtx, session.setupState, event)
-	if callCtx.Err() != nil {
-		err = callCtx.Err()
+	if ctxErr := d.credentialContextError(callCtx); ctxErr != nil {
+		err = ctxErr
 	}
 	if err == nil {
 		err = d.applySetupTransition(callCtx, id, transition)
@@ -220,7 +239,7 @@ func (d *Daemon) validateSetupInput(session authorizationSession, event provider
 }
 
 func (d *Daemon) applySetupTransition(ctx context.Context, id string, transition provider.AuthorizationTransition) error {
-	if err := ctx.Err(); err != nil {
+	if err := d.credentialContextError(ctx); err != nil {
 		return err
 	}
 	var err error
@@ -228,12 +247,42 @@ func (d *Daemon) applySetupTransition(ctx context.Context, id string, transition
 	if err != nil {
 		return err
 	}
+	if err := d.publishSetupTransition(ctx, id, transition); err != nil {
+		return err
+	}
+	if transition.Failure != "" {
+		status, message := "failed", "authorization provider is unavailable"
+		if transition.Failure == provider.AuthorizationDenied {
+			status, message = "denied", "authorization was denied"
+		}
+		if transition.Failure == provider.AuthorizationExpired {
+			status, message = "expired", "authorization expired"
+		}
+		if !d.finishSetupAuthorization(id, status, message) {
+			return context.Canceled
+		}
+		return nil
+	}
+	if transition.Credential != nil {
+		_, err := d.commitAuthorizationCredential(ctx, d.authorizationSessions(), id, *transition.Credential)
+		return err
+	}
+	return nil
+}
+
+// Publish private state under the same fence as network replacement. Resource
+// negotiation and credential resolution run outside this short lock.
+func (d *Daemon) publishSetupTransition(ctx context.Context, id string, transition provider.AuthorizationTransition) error {
 	sessions := d.authorizationSessions()
 	sessions.mu.Lock()
+	// Credential commit takes the session lock before the network fence too.
+	// Keep that order when a network writer is waiting for existing readers.
+	d.networkMu.RLock()
+	defer d.networkMu.RUnlock()
 	session, exists := sessions.byID[id]
-	if ctx.Err() != nil {
+	if err := d.credentialContextError(ctx); err != nil {
 		sessions.mu.Unlock()
-		return ctx.Err()
+		return err
 	}
 	if sessions.closed || !exists || (session.status != "starting" && session.status != "awaiting_user") || !session.expiresAt.After(time.Now()) {
 		sessions.mu.Unlock()
@@ -247,16 +296,6 @@ func (d *Daemon) applySetupTransition(ctx context.Context, id string, transition
 		session.setupRevision++
 		sessions.byID[id] = session
 		sessions.mu.Unlock()
-		status, message := "failed", "authorization provider is unavailable"
-		if transition.Failure == provider.AuthorizationDenied {
-			status, message = "denied", "authorization was denied"
-		}
-		if transition.Failure == provider.AuthorizationExpired {
-			status, message = "expired", "authorization expired"
-		}
-		if !d.finishSetupAuthorization(id, status, message) {
-			return context.Canceled
-		}
 		return nil
 	}
 	if session.timer != nil {
@@ -304,10 +343,6 @@ func (d *Daemon) applySetupTransition(ctx context.Context, id string, transition
 	}
 	sessions.byID[id] = session
 	sessions.mu.Unlock()
-	if transition.Credential != nil {
-		_, err := d.commitAuthorizationCredential(ctx, sessions, id, *transition.Credential)
-		return err
-	}
 	return nil
 }
 
@@ -400,6 +435,7 @@ func clearSetupSession(session *authorizationSession) {
 		session.setupPollTimer = nil
 	}
 	session.setupState = provider.AuthorizationState{}
+	session.privateHandle = netpolicy.Handle{}
 	session.setupActions = nil
 	session.setupFlow = nil
 	session.setupPollAfter = 0

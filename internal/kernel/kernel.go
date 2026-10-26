@@ -19,6 +19,7 @@ import (
 
 	"github.com/fm39hz/gobroom/internal/artifacts"
 	"github.com/fm39hz/gobroom/internal/extensions"
+	"github.com/fm39hz/gobroom/internal/netpolicy"
 	"github.com/fm39hz/gobroom/internal/normalize"
 	"github.com/fm39hz/gobroom/internal/operations"
 )
@@ -41,6 +42,7 @@ type Kernel struct {
 	Events                 chan UsageEvent
 	OnSessionSaveFailure   func()
 	AcquireCredential      CredentialLeaseResolver
+	NetworkContext         func(context.Context, string) (context.Context, error)
 	RefreshCredentialLease CredentialLeaseRefresher
 	usageMu                sync.RWMutex
 	closed                 bool
@@ -367,6 +369,17 @@ func (k *Kernel) executeNode(ctx context.Context, snapshot Snapshot, node ModelN
 			}
 		}
 		for _, candidate := range routes {
+			// Keep selection local to this candidate. A preflight rejection has
+			// performed no provider work and may safely try the next candidate.
+			ctx := ctx
+			if k.NetworkContext != nil {
+				selected, err := k.NetworkContext(ctx, candidate.CredentialID)
+				if err != nil {
+					failureClass, memberErr = ErrorRetryable, err
+					continue
+				}
+				ctx = selected
+			}
 			candidateRequest := req
 			candidateTransformFailures := append([]TransformFailure(nil), transformFailures...)
 			attemptScopes := []TransformScope{{Kind: TransformScopeRoute, ID: candidate.ID}}
@@ -546,6 +559,9 @@ func (k *Kernel) executeNode(ctx context.Context, snapshot Snapshot, node ModelN
 			if dispatchErr == nil {
 				dispatchErr = selectedLease.ValidateForDispatch(attemptCtx, CredentialLeaseScopeForRoute(candidate))
 			}
+			if dispatchErr == nil {
+				dispatchErr = netpolicy.ValidateContext(attemptCtx)
+			}
 			// Live authority validation can block. Check retention after it,
 			// immediately before dispatch, not against a stale pre-check time.
 			if dispatchErr == nil && idempotencyRetried && !idempotency.permitsReplay(firstDispatch, time.Now()) {
@@ -569,6 +585,13 @@ func (k *Kernel) executeNode(ctx context.Context, snapshot Snapshot, node ModelN
 			response, err := adapter.Execute(dispatchCtx, upstream)
 			if err != nil {
 				accounting.finish(ctx, "error")
+				if netpolicy.IsAdmissionError(err) {
+					if response.Body != nil {
+						_ = response.Body.Close()
+					}
+					releaseCandidate()
+					return err
+				}
 				if ctx.Err() != nil {
 					if errors.Is(context.Cause(ctx), ErrOperationDeadline) {
 						if observer, ok := k.Scheduler.gate.(OutcomeObserver); ok {
@@ -595,7 +618,12 @@ func (k *Kernel) executeNode(ctx context.Context, snapshot Snapshot, node ModelN
 				return &ReplaySuppressedError{Operation: requirements.Operation, Safety: string(replaySafety), Effect: EffectUnknown, Cause: err}
 			}
 			if response.Status >= 400 {
-				body, _ := io.ReadAll(io.LimitReader(response.Body, 64*1024))
+				body, readErr := io.ReadAll(io.LimitReader(response.Body, 64*1024))
+				if netpolicy.IsAdmissionError(readErr) {
+					_ = response.Body.Close()
+					releaseCandidate()
+					return &ReplaySuppressedError{Operation: requirements.Operation, Safety: string(replaySafety), Effect: EffectAccepted, Cause: readErr}
+				}
 				accounting.setEvidence(UsageEvidence{StatusCode: response.Status, Headers: response.Headers, ErrorBody: body})
 				accounting.finish(ctx, "error")
 				class := adapter.ClassifyError(response.Status, body)
@@ -669,6 +697,11 @@ func (k *Kernel) executeNode(ctx context.Context, snapshot Snapshot, node ModelN
 					}
 					if refreshedLease != selectedLease {
 						refreshedLease.Release()
+					}
+					if netpolicy.IsAdmissionError(refreshErr) {
+						_ = response.Body.Close()
+						releaseCandidate()
+						return refreshErr
 					}
 				}
 				if observer, ok := k.Scheduler.gate.(OutcomeObserver); ok {
@@ -854,7 +887,7 @@ func (k *Kernel) executeNode(ctx context.Context, snapshot Snapshot, node ModelN
 				if emitEvent != nil {
 					emitEvent(ResponseEvent{At: time.Now(), Kind: EventResponseError, Error: ClientFailureForError(err)})
 				}
-				if providerResponseFailure(ctx, err) {
+				if !netpolicy.IsAdmissionError(err) && providerResponseFailure(ctx, err) {
 					if providerFailureOutcome != nil {
 						if observer, ok := k.Scheduler.gate.(OutcomeObserver); ok {
 							observer.ObserveOutcome(candidate, *providerFailureOutcome)

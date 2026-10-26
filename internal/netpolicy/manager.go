@@ -14,7 +14,8 @@ import (
 // Assignment is the host's resolved policy for a known connection. Hosts must
 // include inherited connections too: missing and disabled identities fail closed.
 type Assignment struct {
-	Policy  Policy
+	Key     string
+	Plan    Plan
 	Enabled bool
 }
 
@@ -90,7 +91,7 @@ func (m *Manager) Replace(assignments map[string]Assignment) error {
 		if id == "" {
 			return errInvalidAssignments
 		}
-		if err := assignment.Policy.Validate(); err != nil {
+		if assignment.Key == "" || len(assignment.Key) > 1024 || !assignment.Plan.valid() {
 			return errInvalidAssignments
 		}
 		copied[id] = assignment
@@ -105,27 +106,15 @@ func (m *Manager) Replace(assignments map[string]Assignment) error {
 	next := &managerView{bindings: make(map[string]*binding, len(copied))}
 	for id, assignment := range copied {
 		if previous != nil {
-			if old := previous.bindings[id]; old != nil && old.assignment == assignment {
+			if old := previous.bindings[id]; old != nil && old.assignment.Key == assignment.Key && old.assignment.Enabled == assignment.Enabled {
 				next.bindings[id] = old
 				continue
-			}
-		}
-		// Compile only on the configuration path, before publishing any change.
-		// Disabled assignments retain validated config without allocating pools.
-		var selector func(*http.Request) (*url.URL, error)
-		if assignment.Enabled && assignment.Policy.effectiveMode() != ModeInherit {
-			var err error
-			selector, err = assignment.Policy.proxyFunc()
-			if err != nil {
-				m.mu.Unlock()
-				return errInvalidAssignments
 			}
 		}
 		next.bindings[id] = &binding{
 			manager:    m,
 			id:         id,
 			assignment: assignment,
-			selector:   selector,
 			revision:   strconv.FormatUint(bindingRevisionSequence.Add(1), 16),
 		}
 	}
@@ -153,6 +142,15 @@ func (m *Manager) Context(ctx context.Context, connectionID string) (context.Con
 	}
 	if m == nil {
 		return nil, ErrUnavailable
+	}
+	if existing, _ := ctx.Value(bindingContextKey{}).(*binding); existing != nil {
+		if existing.manager != m || existing.id != connectionID {
+			return nil, ErrStale
+		}
+		if err := existing.validate(ctx); err != nil {
+			return nil, err
+		}
+		return ctx, nil
 	}
 	view := m.view.Load()
 	if view == nil || view.closed {
@@ -189,7 +187,6 @@ type binding struct {
 	manager    *Manager
 	id         string
 	assignment Assignment
-	selector   func(*http.Request) (*url.URL, error)
 	revision   string
 	mu         sync.Mutex
 	retired    bool
@@ -244,7 +241,7 @@ func (b *binding) client(base *http.Client) (*http.Client, error) {
 		}
 		return &snapshot, nil
 	}
-	if b.assignment.Policy.effectiveMode() == ModeInherit {
+	if b.assignment.Plan.BorrowBase {
 		// Inheritance owns no pool and accepts even non-comparable transports.
 		snapshot.Transport = &bindingRoundTripper{binding: b, transport: transport}
 		return &snapshot, nil
@@ -270,40 +267,12 @@ func (b *binding) client(base *http.Client) (*http.Client, error) {
 	if len(b.cache) >= bindingTransportLimit {
 		return nil, errTransportBudget
 	}
-	var owned ManagedRoundTripper
-	switch baseTransport := transport.(type) {
-	case *http.Transport:
-		clone := baseTransport.Clone()
-		// Clone omits automatically installed stdlib HTTP/2 callbacks, but
-		// preserves caller callbacks and their captured (possibly shared) pools.
-		// Only an explicit rebinding factory can claim ownership of those pools.
-		for _, callback := range clone.TLSNextProto {
-			if callback != nil {
-				return nil, ErrUnsupportedTransport
-			}
-		}
-		clone.Proxy = b.selector
-		// CONNECT metadata belongs to the old proxy, not the origin protocol.
-		// Selected proxy URL credentials are applied by net/http itself.
-		clone.ProxyConnectHeader = nil
-		clone.GetProxyConnectHeader = nil
-		owned = clone
-	case ProxyConfigurer:
-		result, err := baseTransport.RebindProxy(b.selector)
-		if nilRoundTripper(result) {
-			return nil, ErrUnsupportedTransport
-		}
-		// Never take ownership of the base, even if the extension violates its
-		// contract. Base keys are already known comparable at this point.
-		if reflect.ValueOf(result).Comparable() && http.RoundTripper(result) == transport {
-			return nil, ErrUnsupportedTransport
-		}
-		if err != nil {
-			result.CloseIdleConnections()
-			return nil, ErrUnsupportedTransport
-		}
-		owned = result
-	default:
+	owned, buildErr := b.assignment.Plan.Build(transport)
+	if nilRoundTripper(owned) || sameTransport(owned, transport) {
+		return nil, ErrUnsupportedTransport
+	}
+	if buildErr != nil {
+		owned.CloseIdleConnections()
 		return nil, ErrUnsupportedTransport
 	}
 	wrapped := &bindingRoundTripper{binding: b, transport: owned, owned: owned}

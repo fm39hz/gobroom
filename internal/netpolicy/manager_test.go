@@ -103,11 +103,11 @@ func TestManagerRealProxyIsolationDirectAndNoProxy(t *testing.T) {
 	m := NewManager()
 	defer m.Close()
 	if err := m.Replace(map[string]Assignment{
-		"a":       {Policy: Policy{Mode: ModeProxy, ProxyURL: a.URL}, Enabled: true},
-		"b":       {Policy: Policy{Mode: ModeProxy, ProxyURL: b.URL}, Enabled: true},
-		"direct":  {Policy: Policy{Mode: ModeDirect}, Enabled: true},
-		"bypass":  {Policy: Policy{Mode: ModeProxy, ProxyURL: b.URL, NoProxy: "logicalissuer.invalid"}, Enabled: true},
-		"inherit": {Policy: Policy{Mode: ModeInherit}, Enabled: true},
+		"a":       {Key: testPolicyKey(Policy{Mode: ModeProxy, ProxyURL: a.URL}), Plan: testPolicyPlan(Policy{Mode: ModeProxy, ProxyURL: a.URL}), Enabled: true},
+		"b":       {Key: testPolicyKey(Policy{Mode: ModeProxy, ProxyURL: b.URL}), Plan: testPolicyPlan(Policy{Mode: ModeProxy, ProxyURL: b.URL}), Enabled: true},
+		"direct":  {Key: testPolicyKey(Policy{Mode: ModeDirect}), Plan: testPolicyPlan(Policy{Mode: ModeDirect}), Enabled: true},
+		"bypass":  {Key: testPolicyKey(Policy{Mode: ModeProxy, ProxyURL: b.URL, NoProxy: "logicalissuer.invalid"}), Plan: testPolicyPlan(Policy{Mode: ModeProxy, ProxyURL: b.URL, NoProxy: "logicalissuer.invalid"}), Enabled: true},
+		"inherit": {Key: testPolicyKey(Policy{Mode: ModeInherit}), Plan: testPolicyPlan(Policy{Mode: ModeInherit}), Enabled: true},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +167,7 @@ func TestManagerPreservesTLSClientFieldsAndUnchangedPool(t *testing.T) {
 	}}
 	m := NewManager()
 	defer m.Close()
-	assignments := map[string]Assignment{"one": {Policy: Policy{Mode: ModeDirect}, Enabled: true}}
+	assignments := map[string]Assignment{"one": {Key: testPolicyKey(Policy{Mode: ModeDirect}), Plan: testPolicyPlan(Policy{Mode: ModeDirect}), Enabled: true}}
 	if err := m.Replace(assignments); err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +261,7 @@ func TestManagerCustomConfigurerCacheSnapshotsAndOwnedCleanup(t *testing.T) {
 	m := NewManager()
 	defer m.Close()
 	p := Policy{Mode: ModeProxy, ProxyURL: "http://username:password@proxy.invalid:8080", NoProxy: "bypass.invalid"}
-	if err := m.Replace(map[string]Assignment{"one": {Policy: p, Enabled: true}}); err != nil {
+	if err := m.Replace(map[string]Assignment{"one": {Key: testPolicyKey(p), Plan: testPolicyPlan(p), Enabled: true}}); err != nil {
 		t.Fatal(err)
 	}
 	ctx := managerTestContext(t, m, "one")
@@ -297,7 +297,7 @@ func TestManagerCustomConfigurerCacheSnapshotsAndOwnedCleanup(t *testing.T) {
 		}
 	}
 	oldClient := managerTestClient(t, ctx, &http.Client{Transport: baseRT})
-	if err := m.Replace(map[string]Assignment{"one": {Policy: Policy{Mode: ModeDirect}, Enabled: true}}); err != nil {
+	if err := m.Replace(map[string]Assignment{"one": {Key: testPolicyKey(Policy{Mode: ModeDirect}), Plan: testPolicyPlan(Policy{Mode: ModeDirect}), Enabled: true}}); err != nil {
 		t.Fatal(err)
 	}
 	if baseRT.owned[0].closes.Load() != 1 || baseRT.baseCloses.Load() != 0 {
@@ -325,7 +325,7 @@ func TestManagerCustomConfigurerCacheSnapshotsAndOwnedCleanup(t *testing.T) {
 func TestManagerCacheBudgetRetainsExistingEntries(t *testing.T) {
 	m := NewManager()
 	defer m.Close()
-	if err := m.Replace(map[string]Assignment{"one": {Policy: Policy{Mode: ModeDirect}, Enabled: true}}); err != nil {
+	if err := m.Replace(map[string]Assignment{"one": {Key: testPolicyKey(Policy{Mode: ModeDirect}), Plan: testPolicyPlan(Policy{Mode: ModeDirect}), Enabled: true}}); err != nil {
 		t.Fatal(err)
 	}
 	ctx := managerTestContext(t, m, "one")
@@ -390,9 +390,9 @@ func TestManagerUnsupportedAndNonComparableOverridesFailWithoutPanic(t *testing.
 	m := NewManager()
 	defer m.Close()
 	if err := m.Replace(map[string]Assignment{
-		"direct":  {Policy: Policy{Mode: ModeDirect}, Enabled: true},
-		"proxy":   {Policy: Policy{Mode: ModeProxy, ProxyURL: "http://proxy.invalid:8080"}, Enabled: true},
-		"inherit": {Policy: Policy{Mode: ModeInherit}, Enabled: true},
+		"direct":  {Key: testPolicyKey(Policy{Mode: ModeDirect}), Plan: testPolicyPlan(Policy{Mode: ModeDirect}), Enabled: true},
+		"proxy":   {Key: testPolicyKey(Policy{Mode: ModeProxy, ProxyURL: "http://proxy.invalid:8080"}), Plan: testPolicyPlan(Policy{Mode: ModeProxy, ProxyURL: "http://proxy.invalid:8080"}), Enabled: true},
+		"inherit": {Key: testPolicyKey(Policy{Mode: ModeInherit}), Plan: testPolicyPlan(Policy{Mode: ModeInherit}), Enabled: true},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -422,7 +422,7 @@ func TestManagerBindingsRevokeOnChangeDisableRemoveAndClose(t *testing.T) {
 		t.Run(change, func(t *testing.T) {
 			m := NewManager()
 			defer m.Close()
-			initial := Assignment{Policy: Policy{Mode: ModeInherit}, Enabled: true}
+			initial := Assignment{Key: testPolicyKey(Policy{Mode: ModeInherit}), Plan: testPolicyPlan(Policy{Mode: ModeInherit}), Enabled: true}
 			if err := m.Replace(map[string]Assignment{"one": initial}); err != nil {
 				t.Fatal(err)
 			}
@@ -436,7 +436,7 @@ func TestManagerBindingsRevokeOnChangeDisableRemoveAndClose(t *testing.T) {
 			next := map[string]Assignment{}
 			switch change {
 			case "change":
-				next["one"] = Assignment{Policy: Policy{Mode: ModeDirect}, Enabled: true}
+				next["one"] = Assignment{Key: testPolicyKey(Policy{Mode: ModeDirect}), Plan: testPolicyPlan(Policy{Mode: ModeDirect}), Enabled: true}
 			case "disable":
 				initial.Enabled = false
 				next["one"] = initial
@@ -472,7 +472,7 @@ func TestManagerBindingsRevokeOnChangeDisableRemoveAndClose(t *testing.T) {
 				t.Fatal("unavailable identity admitted")
 			}
 			if change != "close" {
-				if err := m.Replace(map[string]Assignment{"one": {Policy: Policy{Mode: ModeInherit}, Enabled: true}}); err != nil {
+				if err := m.Replace(map[string]Assignment{"one": {Key: testPolicyKey(Policy{Mode: ModeInherit}), Plan: testPolicyPlan(Policy{Mode: ModeInherit}), Enabled: true}}); err != nil {
 					t.Fatal(err)
 				}
 				if ValidateContext(ctx) == nil {
@@ -487,7 +487,7 @@ func TestManagerBindingsRevokeOnChangeDisableRemoveAndClose(t *testing.T) {
 func TestManagerEmptyMissingDisabledAndClosedFailSafe(t *testing.T) {
 	m := NewManager()
 	defer m.Close()
-	if err := m.Replace(map[string]Assignment{"disabled-secret-id": {Enabled: false}}); err != nil {
+	if err := m.Replace(map[string]Assignment{"disabled-secret-id": {Key: testPolicyKey(Policy{}), Plan: testPolicyPlan(Policy{}), Enabled: false}}); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"", "missing-secret-id", "disabled-secret-id"} {
@@ -504,10 +504,10 @@ func TestManagerEmptyMissingDisabledAndClosedFailSafe(t *testing.T) {
 	}
 	m.Close()
 	m.Close()
-	if err := m.Replace(map[string]Assignment{"one": {Enabled: true}}); !errors.Is(err, ErrUnavailable) {
+	if err := m.Replace(map[string]Assignment{"one": {Key: testPolicyKey(Policy{}), Plan: testPolicyPlan(Policy{}), Enabled: true}}); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("closed manager replacement: %v", err)
 	}
-	if err := m.Replace(map[string]Assignment{"": {Enabled: true}}); !errors.Is(err, ErrUnavailable) {
+	if err := m.Replace(map[string]Assignment{"": {Key: testPolicyKey(Policy{}), Plan: testPolicyPlan(Policy{}), Enabled: true}}); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("closed manager validated update before rejecting lifetime: %v", err)
 	}
 	if ctx, err := m.Context(context.Background(), "one"); !errors.Is(err, ErrUnavailable) || ctx != nil {
@@ -518,26 +518,26 @@ func TestManagerEmptyMissingDisabledAndClosedFailSafe(t *testing.T) {
 func TestManagerInvalidReplacementAtomicAndInputsCopied(t *testing.T) {
 	m := NewManager()
 	defer m.Close()
-	input := map[string]Assignment{"one": {Policy: Policy{Mode: ModeDirect}, Enabled: true}}
+	input := map[string]Assignment{"one": {Key: testPolicyKey(Policy{Mode: ModeDirect}), Plan: testPolicyPlan(Policy{Mode: ModeDirect}), Enabled: true}}
 	if err := m.Replace(input); err != nil {
 		t.Fatal(err)
 	}
 	ctx := managerTestContext(t, m, "one")
 	base := &managerTestConfigurer{}
 	client := managerTestClient(t, ctx, &http.Client{Transport: base})
-	input["one"] = Assignment{Enabled: false}
+	input["one"] = Assignment{Key: testPolicyKey(Policy{}), Plan: testPolicyPlan(Policy{}), Enabled: false}
 	delete(input, "one")
 	if ValidateContext(ctx) != nil {
 		t.Fatal("manager retained mutable input map")
 	}
 	invalid := []map[string]Assignment{
-		{"one": {Enabled: false}, "bad": {Policy: Policy{Mode: ModeProxy, ProxyURL: "http://user:private-password@proxy.invalid:bad"}, Enabled: true}},
+		{"one": {Key: "disabled", Plan: Plan{BorrowBase: true}, Enabled: false}, "bad": {Key: "bad-policy", Plan: testPolicyPlan(Policy{Mode: ModeProxy, ProxyURL: "http://user:private-password@proxy.invalid:bad"}), Enabled: true}},
 		{"": {Enabled: true}},
-		{"bad-disabled": {Policy: Policy{Mode: Mode("unknown")}, Enabled: false}},
+		{"bad-disabled": {Key: "bad-disabled", Plan: testPolicyPlan(Policy{Mode: Mode("unknown")}), Enabled: false}},
 	}
 	tooMany := make(map[string]Assignment, 65537)
 	for i := 0; i < 65537; i++ {
-		tooMany[fmt.Sprint(i)] = Assignment{Enabled: true}
+		tooMany[fmt.Sprint(i)] = Assignment{Key: testPolicyKey(Policy{}), Plan: testPolicyPlan(Policy{}), Enabled: true}
 	}
 	invalid = append(invalid, tooMany)
 	for _, update := range invalid {
@@ -557,7 +557,7 @@ func TestManagerInvalidReplacementAtomicAndInputsCopied(t *testing.T) {
 	}
 	limit := make(map[string]Assignment, 65536)
 	for i := 0; i < 65536; i++ {
-		limit[fmt.Sprint(i)] = Assignment{Enabled: true}
+		limit[fmt.Sprint(i)] = Assignment{Key: testPolicyKey(Policy{}), Plan: testPolicyPlan(Policy{}), Enabled: true}
 	}
 	if err := m.Replace(limit); err != nil {
 		t.Fatal("exact assignment limit rejected:", err)
@@ -578,7 +578,7 @@ func TestManagerCancellationReachesRealRequest(t *testing.T) {
 	defer server.Close()
 	m := NewManager()
 	defer m.Close()
-	if err := m.Replace(map[string]Assignment{"one": {Policy: Policy{Mode: ModeProxy, ProxyURL: server.URL}, Enabled: true}}); err != nil {
+	if err := m.Replace(map[string]Assignment{"one": {Key: testPolicyKey(Policy{Mode: ModeProxy, ProxyURL: server.URL}), Plan: testPolicyPlan(Policy{Mode: ModeProxy, ProxyURL: server.URL}), Enabled: true}}); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(managerTestContext(t, m, "one"))
@@ -636,7 +636,7 @@ func TestManagerRetirementAllowsActiveResponseToFinish(t *testing.T) {
 	defer unblock()
 	m := NewManager()
 	defer m.Close()
-	if err := m.Replace(map[string]Assignment{"one": {Policy: Policy{Mode: ModeDirect}, Enabled: true}}); err != nil {
+	if err := m.Replace(map[string]Assignment{"one": {Key: testPolicyKey(Policy{Mode: ModeDirect}), Plan: testPolicyPlan(Policy{Mode: ModeDirect}), Enabled: true}}); err != nil {
 		t.Fatal(err)
 	}
 	ctx := managerTestContext(t, m, "one")
@@ -665,7 +665,7 @@ func TestManagerRetirementAllowsActiveResponseToFinish(t *testing.T) {
 func TestManagerConcurrentLookupReplaceClose(t *testing.T) {
 	m := NewManager()
 	defer m.Close()
-	assignments := map[string]Assignment{"one": {Policy: Policy{Mode: ModeDirect}, Enabled: true}}
+	assignments := map[string]Assignment{"one": {Key: testPolicyKey(Policy{Mode: ModeDirect}), Plan: testPolicyPlan(Policy{Mode: ModeDirect}), Enabled: true}}
 	if err := m.Replace(assignments); err != nil {
 		t.Fatal(err)
 	}
@@ -706,7 +706,7 @@ func TestManagerConcurrentLookupReplaceClose(t *testing.T) {
 		<-start
 		for i := 0; i < 100; i++ {
 			_ = m.Replace(assignments)
-			_ = m.Replace(map[string]Assignment{"one": {Policy: Policy{Mode: ModeInherit}, Enabled: true}})
+			_ = m.Replace(map[string]Assignment{"one": {Key: testPolicyKey(Policy{Mode: ModeInherit}), Plan: testPolicyPlan(Policy{Mode: ModeInherit}), Enabled: true}})
 			if i == 50 {
 				m.Close()
 			}
@@ -739,7 +739,7 @@ func TestManagerDefaultBaseStableAcrossShortLivedClients(t *testing.T) {
 	defer server.Close()
 	m := NewManager()
 	defer m.Close()
-	if err := m.Replace(map[string]Assignment{"one": {Policy: Policy{Mode: ModeDirect}, Enabled: true}}); err != nil {
+	if err := m.Replace(map[string]Assignment{"one": {Key: testPolicyKey(Policy{Mode: ModeDirect}), Plan: testPolicyPlan(Policy{Mode: ModeDirect}), Enabled: true}}); err != nil {
 		t.Fatal(err)
 	}
 	ctx := managerTestContext(t, m, "one")
@@ -766,7 +766,7 @@ func TestManagerDefaultBaseStableAcrossShortLivedClients(t *testing.T) {
 func TestManagerSameBaseIsOwnedSeparatelyByEachBinding(t *testing.T) {
 	m := NewManager()
 	defer m.Close()
-	assignment := Assignment{Policy: Policy{Mode: ModeDirect}, Enabled: true}
+	assignment := Assignment{Key: testPolicyKey(Policy{Mode: ModeDirect}), Plan: testPolicyPlan(Policy{Mode: ModeDirect}), Enabled: true}
 	if err := m.Replace(map[string]Assignment{"a": assignment, "b": assignment}); err != nil {
 		t.Fatal(err)
 	}
@@ -793,7 +793,7 @@ func TestManagerSameBaseIsOwnedSeparatelyByEachBinding(t *testing.T) {
 func TestManagerConfigurerFailureCannotFallThroughToCallerTransport(t *testing.T) {
 	m := NewManager()
 	defer m.Close()
-	if err := m.Replace(map[string]Assignment{"one": {Policy: Policy{Mode: ModeProxy, ProxyURL: "http://user:private-password@proxy.invalid:8080"}, Enabled: true}}); err != nil {
+	if err := m.Replace(map[string]Assignment{"one": {Key: testPolicyKey(Policy{Mode: ModeProxy, ProxyURL: "http://user:private-password@proxy.invalid:8080"}), Plan: testPolicyPlan(Policy{Mode: ModeProxy, ProxyURL: "http://user:private-password@proxy.invalid:8080"}), Enabled: true}}); err != nil {
 		t.Fatal(err)
 	}
 	ctx := managerTestContext(t, m, "one")
@@ -813,7 +813,7 @@ func TestManagerConfigurerFailureCannotFallThroughToCallerTransport(t *testing.T
 func TestManagerCancelledBindingRejectsBeforeDispatch(t *testing.T) {
 	m := NewManager()
 	defer m.Close()
-	if err := m.Replace(map[string]Assignment{"one": {Enabled: true}}); err != nil {
+	if err := m.Replace(map[string]Assignment{"one": {Key: testPolicyKey(Policy{}), Plan: testPolicyPlan(Policy{}), Enabled: true}}); err != nil {
 		t.Fatal(err)
 	}
 	parent := managerTestContext(t, m, "one")
@@ -855,7 +855,7 @@ func TestManagerRejectsNilAndCallerOwnedCustomResults(t *testing.T) {
 		t.Run(result, func(t *testing.T) {
 			m := NewManager()
 			defer m.Close()
-			if err := m.Replace(map[string]Assignment{"one": {Policy: Policy{Mode: ModeDirect}, Enabled: true}}); err != nil {
+			if err := m.Replace(map[string]Assignment{"one": {Key: testPolicyKey(Policy{Mode: ModeDirect}), Plan: testPolicyPlan(Policy{Mode: ModeDirect}), Enabled: true}}); err != nil {
 				t.Fatal(err)
 			}
 			ctx := managerTestContext(t, m, "one")
@@ -875,8 +875,8 @@ func TestManagerTypedNilBaseFailsSafely(t *testing.T) {
 	m := NewManager()
 	defer m.Close()
 	if err := m.Replace(map[string]Assignment{
-		"direct":  {Policy: Policy{Mode: ModeDirect}, Enabled: true},
-		"inherit": {Policy: Policy{Mode: ModeInherit}, Enabled: true},
+		"direct":  {Key: testPolicyKey(Policy{Mode: ModeDirect}), Plan: testPolicyPlan(Policy{Mode: ModeDirect}), Enabled: true},
+		"inherit": {Key: testPolicyKey(Policy{Mode: ModeInherit}), Plan: testPolicyPlan(Policy{Mode: ModeInherit}), Enabled: true},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -893,7 +893,7 @@ func TestManagerTypedNilBaseFailsSafely(t *testing.T) {
 func TestManagerDeadlineErrorsRetainCallerIdentity(t *testing.T) {
 	m := NewManager()
 	defer m.Close()
-	if err := m.Replace(map[string]Assignment{"one": {Enabled: true}}); err != nil {
+	if err := m.Replace(map[string]Assignment{"one": {Key: testPolicyKey(Policy{}), Plan: testPolicyPlan(Policy{}), Enabled: true}}); err != nil {
 		t.Fatal(err)
 	}
 	parent := managerTestContext(t, m, "one")
@@ -938,7 +938,7 @@ func TestManagerGuardClosesOnlyRejectedRequestBody(t *testing.T) {
 			t.Run(string(mode)+"/"+rejection, func(t *testing.T) {
 				m := NewManager()
 				defer m.Close()
-				if err := m.Replace(map[string]Assignment{"one": {Policy: Policy{Mode: mode}, Enabled: true}}); err != nil {
+				if err := m.Replace(map[string]Assignment{"one": {Key: testPolicyKey(Policy{Mode: mode}), Plan: testPolicyPlan(Policy{Mode: mode}), Enabled: true}}); err != nil {
 					t.Fatal(err)
 				}
 				ctx := managerTestContext(t, m, "one")
@@ -997,7 +997,7 @@ func TestManagerGuardClosesOnlyRejectedRequestBody(t *testing.T) {
 func TestManagerGuardLeavesAdmittedBodyClosureToTransport(t *testing.T) {
 	m := NewManager()
 	defer m.Close()
-	if err := m.Replace(map[string]Assignment{"one": {Enabled: true}}); err != nil {
+	if err := m.Replace(map[string]Assignment{"one": {Key: testPolicyKey(Policy{}), Plan: testPolicyPlan(Policy{}), Enabled: true}}); err != nil {
 		t.Fatal(err)
 	}
 	ctx := managerTestContext(t, m, "one")
@@ -1021,7 +1021,7 @@ func TestManagerGuardLeavesAdmittedBodyClosureToTransport(t *testing.T) {
 func TestManagerNestedClientResolutionReusesOwnedTransport(t *testing.T) {
 	m := NewManager()
 	defer m.Close()
-	if err := m.Replace(map[string]Assignment{"one": {Policy: Policy{Mode: ModeDirect}, Enabled: true}}); err != nil {
+	if err := m.Replace(map[string]Assignment{"one": {Key: testPolicyKey(Policy{Mode: ModeDirect}), Plan: testPolicyPlan(Policy{Mode: ModeDirect}), Enabled: true}}); err != nil {
 		t.Fatal(err)
 	}
 	ctx := managerTestContext(t, m, "one")
@@ -1079,7 +1079,7 @@ func TestManagerNestedClientResolutionRetainsRealPool(t *testing.T) {
 			}
 			m := NewManager()
 			defer m.Close()
-			if err := m.Replace(map[string]Assignment{"one": {Policy: policy, Enabled: true}}); err != nil {
+			if err := m.Replace(map[string]Assignment{"one": {Key: testPolicyKey(policy), Plan: testPolicyPlan(policy), Enabled: true}}); err != nil {
 				t.Fatal(err)
 			}
 			ctx := managerTestContext(t, m, "one")
@@ -1112,7 +1112,7 @@ func TestManagerClientFromDifferentBindingCannotBorrowPool(t *testing.T) {
 			if mode == ModeProxy {
 				policy.ProxyURL = "http://proxy.invalid:8080"
 			}
-			assignment := Assignment{Policy: policy, Enabled: true}
+			assignment := Assignment{Key: testPolicyKey(policy), Plan: testPolicyPlan(policy), Enabled: true}
 			if err := m.Replace(map[string]Assignment{"a": assignment, "b": assignment}); err != nil {
 				t.Fatal(err)
 			}

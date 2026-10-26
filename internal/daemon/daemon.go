@@ -21,6 +21,7 @@ import (
 	"github.com/fm39hz/gobroom/internal/discovery"
 	"github.com/fm39hz/gobroom/internal/extensions"
 	"github.com/fm39hz/gobroom/internal/kernel"
+	"github.com/fm39hz/gobroom/internal/netpolicy"
 	"github.com/fm39hz/gobroom/internal/normalize"
 	"github.com/fm39hz/gobroom/internal/provider"
 	"github.com/fm39hz/gobroom/internal/quota"
@@ -74,6 +75,8 @@ type Daemon struct {
 	listeners                 httpListeners
 	addresses                 atomic.Pointer[ListenerAddresses]
 	kernel                    *kernel.Kernel
+	networks                  *netpolicy.Manager
+	networkMu                 sync.RWMutex
 	providerBindings          map[string]provider.RuntimeBinding
 	providerRegistry          *provider.RuntimeRegistry
 	providerCatalog           []provider.DefinitionMetadata
@@ -329,12 +332,27 @@ func (d *Daemon) Start(ctx context.Context) error {
 	}
 	d.strategyDefinitions = d.strategyCatalog.Definitions()
 	if startupBundle != nil {
+		if _, err := d.networkConfigForBundle(ctx, *startupBundle, extensionSnapshot); err != nil {
+			_ = s.Close()
+			return fmt.Errorf("validate startup network requirements: %w", err)
+		}
 		if err := applyStartupBundle(s, *startupBundle, d.strategyCatalog, extensionSnapshot, runtimeBindings); err != nil {
 			_ = s.Close()
 			return fmt.Errorf("validate startup config bundle: %w", err)
 		}
 	}
 	d.providerBindings = runtimeBindings
+	d.networks = netpolicy.NewManager()
+	if err := d.reloadNetworks(ctx); err != nil {
+		d.networks.Close()
+		_ = s.Close()
+		return fmt.Errorf("load connection networking: %w", err)
+	}
+	defer func() {
+		if d.stop == nil && d.networks != nil {
+			d.networks.Close()
+		}
+	}()
 	d.authFlows = runtimeRegistry.AuthFlowsForBindings(runtimeBindings)
 	d.providerAuthModes = runtimeRegistry.DefaultCredentialTypes()
 	d.providerAuthFlowIDs = runtimeRegistry.AuthFlowIDsByDefinition()
@@ -442,11 +460,13 @@ func (d *Daemon) Start(ctx context.Context) error {
 		return fmt.Errorf("bind raw usage policy: %w", err)
 	}
 	d.kernel.Adapters = runtimeRegistry.AdaptersForBindings(runtimeBindings)
+	d.kernel.NetworkContext = d.connectionNetworkContext
 	d.kernel.ErrorClassifiers = runtimeRegistry.ErrorClassifiersForBindings(runtimeBindings)
 	d.kernel.UsageSources = runtimeRegistry.UsageSources()
 	d.kernel.SessionStores = runtimeRegistry.SessionStores()
 	d.bindSessionPersistence()
 	opportunisticQuota := &runtimehealth.OpportunisticQuota{
+		NetworkContext:    d.connectionNetworkContext,
 		Context:           ctx,
 		Sources:           runtimeRegistry.QuotaSourcesForBindings(runtimeBindings),
 		Endpoints:         runtimeRegistry.Endpoints(),
@@ -475,6 +495,7 @@ func (d *Daemon) Start(ctx context.Context) error {
 	go func() {
 		defer close(quotaPollerDone)
 		(runtimehealth.QuotaPoller{
+			NetworkContext:    d.connectionNetworkContext,
 			Sources:           runtimeRegistry.QuotaSourcesForBindings(runtimeBindings),
 			Endpoints:         runtimeRegistry.Endpoints(),
 			Transports:        runtimeRegistry.Transports(),
@@ -531,6 +552,9 @@ func (d *Daemon) Start(ctx context.Context) error {
 		return d.kernel.Execute(ctx, request, kernel.Credential{}, writer)
 	})
 	d.server.SetReloadHook(func(snapshot kernel.Snapshot) (kernel.Snapshot, error) {
+		if err := d.reloadNetworks(ctx); err != nil {
+			return d.kernel.Snapshots.Load(), err
+		}
 		if err := d.kernel.ValidateTransformBindings(snapshot.TransformBindings); err != nil {
 			return d.kernel.Snapshots.Load(), err
 		}
@@ -597,6 +621,9 @@ func (d *Daemon) Start(ctx context.Context) error {
 		<-healthEventsDone
 		<-quotaPollerDone
 		opportunisticQuota.Close()
+		if d.networks != nil {
+			d.networks.Close()
+		}
 		quotaPersistence.Close()
 		<-quotaPersistenceDone
 		if d.artifactStore != nil {
@@ -985,6 +1012,9 @@ func (d *Daemon) Stop(ctx context.Context) error {
 }
 
 func (d *Daemon) handleIPC(ctx context.Context, request IPCRequest) IPCResponse {
+	if response, handled := d.handleNetworkIPC(ctx, request); handled {
+		return response
+	}
 	switch request.Method {
 	case "status":
 		return IPCResponse{ID: request.ID, OK: true, Result: d.server.Status()}
@@ -1116,7 +1146,7 @@ func (d *Daemon) handleIPC(ctx context.Context, request IPCRequest) IPCResponse 
 				return fail(request, err.Error())
 			}
 		}
-		if err := controlplane.ApplyBundle(d.store, bundle, candidateStrategies); err != nil {
+		if err := d.applyNetworkBundle(ctx, bundle, candidateStrategies); err != nil {
 			return fail(request, err.Error())
 		}
 		restartRequired := false
@@ -1920,6 +1950,13 @@ func (d *Daemon) runtimeForBundle(bundle controlplane.ConfigBundle) (*provider.R
 	}
 	bindings, err := runtimeRegistry.BuildBindings()
 	if err != nil {
+		return nil, nil, err
+	}
+	catalog, err := runtimeRegistry.FreezeCatalog()
+	if err != nil {
+		return nil, nil, err
+	}
+	if _, err := d.networkConfigForBundle(context.Background(), bundle, catalog); err != nil {
 		return nil, nil, err
 	}
 	if err := controlplane.ValidateBundleRuntime(bundle, strategies, bindings); err != nil {

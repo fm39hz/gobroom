@@ -1,13 +1,19 @@
 package controlplane
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"sort"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/fm39hz/gobroom/internal/extensions"
 	"github.com/fm39hz/gobroom/internal/kernel"
+	"github.com/fm39hz/gobroom/internal/netpolicy"
 	"github.com/fm39hz/gobroom/internal/provider"
 	"github.com/fm39hz/gobroom/internal/store"
 )
@@ -15,6 +21,7 @@ import (
 type ConfigBundle struct {
 	Version                       int                            `json:"version"`
 	Dependencies                  extensions.DependencyLock      `json:"dependencies"`
+	Network                       *netpolicy.Requirements        `json:"network,omitempty"`
 	LossCeiling                   *kernel.LossPolicyCeiling      `json:"compatibilityLossCeiling,omitempty"`
 	ProviderDefinitions           []provider.ProviderDefinition  `json:"providerDefinitions,omitempty"`
 	ExternalProviderDefinitions   []ExternalProviderDefinition   `json:"externalProviderDefinitions,omitempty"`
@@ -61,6 +68,7 @@ type BundleDiff struct {
 	LossCeilingChanged         bool     `json:"lossCeilingChanged"`
 	ExternalProvidersChanged   bool     `json:"externalProviderDefinitionsChanged"`
 	UnresolvedProvidersChanged bool     `json:"unresolvedProvidersChanged"`
+	NetworkChanged             bool     `json:"networkChanged"`
 	Changes                    []string `json:"changes"`
 }
 
@@ -97,7 +105,18 @@ func ExportBundle(s *store.Store, catalog *extensions.Snapshot) (ConfigBundle, e
 	if err != nil {
 		return ConfigBundle{}, err
 	}
-	bundle := ConfigBundle{Version: 9, Providers: providers, Connections: connections, Models: models, Physical: physical, Combos: combos, TransformBindings: transformBindings}
+	network, err := s.NetworkConfig(context.Background())
+	if err != nil {
+		return ConfigBundle{}, err
+	}
+	bundle := ConfigBundle{Version: 10, Providers: providers, Connections: connections, Models: models, Physical: physical, Combos: combos, TransformBindings: transformBindings}
+	requirements := network.Requirements()
+	if len(requirements.Assignments) > 0 {
+		bundle.Network = &requirements
+		if err := validateBundleNetwork(bundle); err != nil {
+			return ConfigBundle{}, err
+		}
+	}
 	if catalog != nil {
 		providerDefinitions := make(map[extensions.Ref]provider.ProviderDefinition)
 		for _, item := range providers {
@@ -165,11 +184,14 @@ func ExportBundle(s *store.Store, catalog *extensions.Snapshot) (ConfigBundle, e
 }
 
 func ValidateBundle(bundle ConfigBundle) error {
-	if bundle.Version != 9 {
+	if bundle.Version != 10 {
 		return fmt.Errorf("unsupported config bundle version %d", bundle.Version)
 	}
 	if bundle.Dependencies.Version != extensions.DependencyLockVersion {
 		return fmt.Errorf("unsupported or missing extension dependency lock version %d", bundle.Dependencies.Version)
+	}
+	if err := validateBundleNetwork(bundle); err != nil {
+		return err
 	}
 	if !sameExtensionRefs(bundle.Dependencies.Roots, bundleDependencyRoots(bundle)) {
 		return fmt.Errorf("extension dependency lock roots do not match bundle contents")
@@ -387,6 +409,68 @@ func ValidateBundle(bundle ConfigBundle) error {
 	return nil
 }
 
+// validateBundleNetwork checks portable requirements only. Private schemas and
+// runtime plans are validated by the host against its installed configuration.
+// Rejected values are never included in diagnostics.
+func validateBundleNetwork(bundle ConfigBundle) error {
+	if bundle.Network == nil {
+		return nil
+	}
+	requirements := bundle.Network
+	const maxBytes = 1 << 20
+	if len(requirements.Profiles) > 1024 || len(requirements.Assignments) > 65536 {
+		return errors.New("bundle network requirements exceed their entry limit")
+	}
+	knownConnections := make(map[string]bool, len(bundle.Connections))
+	for _, connection := range bundle.Connections {
+		knownConnections[connection.ID] = true
+	}
+	profiles := make(map[string]bool, len(requirements.Profiles))
+	total := 0
+	for _, profile := range requirements.Profiles {
+		if !bundleNetworkID(profile.ID) || profiles[profile.ID] {
+			return errors.New("bundle network requirements contain invalid or duplicate profile IDs")
+		}
+		ref := profile.Transport
+		if ref.Kind != netpolicy.NetworkTransportKind || ref.Validate() != nil || ref.ID != strings.TrimSpace(ref.ID) || !utf8.ValidString(ref.ID) {
+			return errors.New("bundle network profile requires an exact network transport reference")
+		}
+		for _, size := range []int{len(profile.ID), len(ref.Kind), len(ref.ID)} {
+			if size > maxBytes-total {
+				return errors.New("bundle network requirements exceed 1 MiB")
+			}
+			total += size
+		}
+		profiles[profile.ID] = true
+	}
+	used := make(map[string]bool, len(profiles))
+	for connectionID, profileID := range requirements.Assignments {
+		if !bundleNetworkID(connectionID) || !bundleNetworkID(profileID) {
+			return errors.New("bundle network assignments require trimmed IDs of at most 128 bytes")
+		}
+		if !knownConnections[connectionID] || !profiles[profileID] {
+			return errors.New("bundle network assignment references an unavailable connection or profile requirement")
+		}
+		total += len(connectionID) + len(profileID)
+		if total > maxBytes {
+			return errors.New("bundle network requirements exceed 1 MiB")
+		}
+		used[profileID] = true
+	}
+	if len(used) != len(profiles) {
+		return errors.New("bundle network requirements contain unreferenced profiles")
+	}
+	encoded, err := json.Marshal(requirements)
+	if err != nil || len(encoded) > maxBytes {
+		return errors.New("bundle network requirements exceed 1 MiB or cannot be encoded")
+	}
+	return nil
+}
+
+func bundleNetworkID(id string) bool {
+	return id != "" && len(id) <= 128 && id == strings.TrimSpace(id) && utf8.ValidString(id) && !strings.ContainsAny(id, "\x00\r\n")
+}
+
 func ValidateBundleWithStrategies(bundle ConfigBundle, strategies *kernel.StrategyCatalog) error {
 	if err := ValidateBundle(bundle); err != nil {
 		return err
@@ -452,6 +536,11 @@ func bundleDependencyRoots(bundle ConfigBundle) []extensions.Ref {
 	}
 	for _, item := range bundle.TransformBindings {
 		roots = append(roots, item.TransformRef)
+	}
+	if bundle.Network != nil {
+		for _, profile := range bundle.Network.Profiles {
+			roots = append(roots, profile.Transport)
+		}
 	}
 	sort.Slice(roots, func(i, j int) bool { return roots[i].Key() < roots[j].Key() })
 	result := roots[:0]
@@ -665,10 +754,40 @@ func DiffBundle(current, desired ConfigBundle, strategyCatalogs ...*kernel.Strat
 		result.ExternalProvidersChanged = true
 		result.Changes = append(result.Changes, "external provider definition dependencies changed")
 	}
+	if !sameBundleNetwork(current.Network, desired.Network) {
+		result.NetworkChanged = true
+		result.Changes = append(result.Changes, "network requirements or assignments changed")
+	}
 	return result, nil
 }
 
+func sameBundleNetwork(left, right *netpolicy.Requirements) bool {
+	// Omitted and explicitly empty requirements both desire no assignments.
+	if left == nil || len(left.Assignments) == 0 {
+		return right == nil || len(right.Assignments) == 0
+	}
+	if right == nil || !reflect.DeepEqual(left.Assignments, right.Assignments) || len(left.Profiles) != len(right.Profiles) {
+		return false
+	}
+	refs := make(map[string]extensions.Ref, len(left.Profiles))
+	for _, profile := range left.Profiles {
+		refs[profile.ID] = profile.Transport
+	}
+	for _, profile := range right.Profiles {
+		if refs[profile.ID] != profile.Transport {
+			return false
+		}
+	}
+	return true
+}
+
 func ApplyBundle(s *store.Store, bundle ConfigBundle, strategyCatalogs ...*kernel.StrategyCatalog) error {
+	return applyBundle(s, bundle, true, strategyCatalogs...)
+}
+
+// includeNetwork is false only for the isolated model graph preview. Public
+// apply always validates local requirements and persists desired assignments.
+func applyBundle(s *store.Store, bundle ConfigBundle, includeNetwork bool, strategyCatalogs ...*kernel.StrategyCatalog) error {
 	strategies, err := selectStrategyCatalog(strategyCatalogs)
 	if err != nil {
 		return err
@@ -679,6 +798,25 @@ func ApplyBundle(s *store.Store, bundle ConfigBundle, strategyCatalogs ...*kerne
 	current, err := ExportBundle(s, strategies.Extensions())
 	if err != nil {
 		return err
+	}
+	var networkRevision uint64
+	if includeNetwork {
+		local, err := s.NetworkConfig(context.Background())
+		if err != nil {
+			return err
+		}
+		networkRevision = local.Revision
+		if bundle.Network != nil {
+			installed := make(map[string]extensions.Ref, len(local.Profiles))
+			for _, profile := range local.Profiles {
+				installed[profile.ID] = profile.Transport
+			}
+			for _, required := range bundle.Network.Profiles {
+				if ref, exists := installed[required.ID]; !exists || ref != required.Transport {
+					return errors.New("bundle requires an unavailable exact local network profile")
+				}
+			}
+		}
 	}
 	secrets := map[string]string{}
 	for _, connection := range current.Connections {
@@ -692,6 +830,24 @@ func ApplyBundle(s *store.Store, bundle ConfigBundle, strategyCatalogs ...*kerne
 		return err
 	}
 	defer tx.Rollback()
+	if includeNetwork {
+		// Reserve the writer, then ensure the configuration validated above has
+		// not changed. Read only the revision; private options stay host-local.
+		var raw string
+		var header struct {
+			Revision uint64 `json:"revision"`
+		}
+		err := tx.QueryRow(`SELECT value_json FROM settings WHERE key='network_config'`).Scan(&raw)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return errors.New("read network configuration revision failed")
+		}
+		if err == nil && json.Unmarshal([]byte(raw), &header) != nil {
+			return errors.New("stored network configuration is invalid")
+		}
+		if header.Revision != networkRevision {
+			return store.ErrNetworkConfigConflict
+		}
+	}
 	if bundle.LossCeiling == nil {
 		if _, err = tx.Exec(`DELETE FROM settings WHERE key=?`, store.CompatibilityLossCeilingSetting); err != nil {
 			return err
@@ -724,6 +880,15 @@ func ApplyBundle(s *store.Store, bundle ConfigBundle, strategyCatalogs ...*kerne
 	for _, connection := range bundle.Connections {
 		secret := secrets[connection.ID]
 		if _, err = tx.Exec(`INSERT INTO connections(id,provider_node_id,name,email,credential_type,secret_ref,priority,enabled,state_json,updated_at) VALUES(?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(id) DO UPDATE SET provider_node_id=excluded.provider_node_id,name=excluded.name,email=excluded.email,credential_type=excluded.credential_type,priority=excluded.priority,enabled=excluded.enabled,updated_at=CURRENT_TIMESTAMP`, connection.ID, connection.ProviderNodeID, connection.Name, connection.Email, connection.CredentialType, secret, connection.Priority, boolInt(connection.Enabled), `{}`); err != nil {
+			return err
+		}
+	}
+	if includeNetwork {
+		var assignments map[string]string
+		if bundle.Network != nil {
+			assignments = bundle.Network.Assignments
+		}
+		if err := store.ReplaceNetworkAssignmentsInTx(context.Background(), tx, assignments); err != nil {
 			return err
 		}
 	}

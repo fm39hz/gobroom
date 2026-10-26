@@ -7,11 +7,22 @@ import (
 	"time"
 
 	"github.com/fm39hz/gobroom/internal/kernel"
+	"github.com/fm39hz/gobroom/internal/netpolicy"
 	"github.com/fm39hz/gobroom/internal/provider"
 	"github.com/fm39hz/gobroom/internal/store"
 )
 
+func (s Service) connectionNetworkContext(ctx context.Context, connectionID string) (context.Context, error) {
+	if s.NetworkContext != nil {
+		return s.NetworkContext(ctx, connectionID)
+	}
+	return ctx, nil
+}
+
 func (s Service) acquireCredentialLease(ctx context.Context, route kernel.Route, scope kernel.CredentialLeaseScope) (*kernel.CredentialLease, error) {
+	if err := netpolicy.ValidateContext(ctx); err != nil {
+		return nil, err
+	}
 	if s.AcquireCredential == nil {
 		return nil, fmt.Errorf("credential lease resolver is unavailable")
 	}

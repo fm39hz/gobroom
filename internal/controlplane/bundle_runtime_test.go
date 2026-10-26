@@ -24,7 +24,7 @@ func TestBundleRuntimePreviewDoesNotMutateOtherMemoryStores(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := ValidateBundleRuntime(ConfigBundle{Version: 9, Dependencies: lock}, strategies, nil); err != nil {
+	if err := ValidateBundleRuntime(ConfigBundle{Version: 10, Dependencies: lock}, strategies, nil); err != nil {
 		t.Fatal(err)
 	}
 	var count int

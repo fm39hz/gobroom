@@ -148,7 +148,7 @@ func runModulePortability(t *testing.T, cli string) {
 	if err := json.Unmarshal(exported, &view); err != nil {
 		t.Fatal(err)
 	}
-	if view.Version != 9 || len(view.Connections) != 1 || len(view.Definitions) != 1 || len(view.Dependencies) == 0 {
+	if view.Version != 10 || len(view.Connections) != 1 || len(view.Definitions) != 1 || len(view.Dependencies) == 0 {
 		t.Fatal("incomplete source bundle")
 	}
 	if strings.Contains(string(exported), "private-job-credential-4b7e") {

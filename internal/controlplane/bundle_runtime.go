@@ -25,6 +25,8 @@ func resolveRouteRuntime(bindings map[string]provider.RuntimeBinding, definition
 
 // ValidateBundleRuntime compiles the candidate with the real store/loader in an
 // isolated memory database. No live configuration or credentials are copied.
+// External network requirements are shape/lock checked here; the host validates
+// and compiles its actual private profiles against the candidate catalog.
 // This is a cold configuration path, never a request-path database operation.
 func ValidateBundleRuntime(bundle ConfigBundle, strategies *kernel.StrategyCatalog, bindings map[string]provider.RuntimeBinding) error {
 	if err := ValidateBundleWithStrategies(bundle, strategies); err != nil {
@@ -51,7 +53,7 @@ func ValidateBundleRuntime(bundle ConfigBundle, strategies *kernel.StrategyCatal
 		return fmt.Errorf("open candidate configuration: %w", err)
 	}
 	defer candidate.Close()
-	if err := ApplyBundle(candidate, bundle, strategies); err != nil {
+	if err := applyBundle(candidate, bundle, false, strategies); err != nil {
 		return err
 	}
 	_, err = (Loader{Store: candidate, Bindings: bindings, Strategies: strategies}).LoadSnapshot(1)

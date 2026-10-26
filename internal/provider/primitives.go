@@ -920,6 +920,7 @@ func NewRuntimeRegistryWithModules(modules ...RuntimeModule) (*RuntimeRegistry, 
 	}
 	requestCodec, responseDecoder := openai.NewChatCodecs()
 	registrations := []error{
+		registerNetworkTransports(runtime),
 		runtime.RegisterEndpoint(kernel.HTTPJSONEndpoint{}), runtime.RegisterTransport(kernel.HTTPTransport{}),
 		runtime.RegisterRequestCodec(requestCodec), runtime.RegisterResponseDecoder(responseDecoder),
 	}

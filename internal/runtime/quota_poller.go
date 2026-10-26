@@ -8,6 +8,7 @@ import (
 
 	"github.com/fm39hz/gobroom/internal/extensions"
 	"github.com/fm39hz/gobroom/internal/kernel"
+	"github.com/fm39hz/gobroom/internal/netpolicy"
 	"github.com/fm39hz/gobroom/internal/provider"
 	"github.com/fm39hz/gobroom/internal/quota"
 )
@@ -18,6 +19,7 @@ type QuotaPoller struct {
 	Transports        map[extensions.Ref]kernel.Transport
 	Snapshot          func() kernel.Snapshot
 	AcquireCredential kernel.CredentialLeaseResolver
+	NetworkContext    func(context.Context, string) (context.Context, error)
 	Record            func(quota.Snapshot)
 	OnError           func(kernel.Route, string, string)
 	Interval          time.Duration
@@ -103,9 +105,17 @@ func (p QuotaPoller) poll(ctx context.Context) {
 			p.reportFailure(route, "binding", "unavailable")
 			continue
 		}
-		snapshots, requestedAt, err := fetchQuotaWithLease(ctx, route, source, endpoint, transport, p.AcquireCredential, func(stage, code string) { p.reportFailure(route, stage, code) })
+		selected := ctx
+		if p.NetworkContext != nil {
+			var err error
+			selected, err = p.NetworkContext(ctx, route.CredentialID)
+			if err != nil {
+				continue
+			}
+		}
+		snapshots, requestedAt, err := fetchQuotaWithLease(selected, route, source, endpoint, transport, p.AcquireCredential, func(stage, code string) { p.reportFailure(route, stage, code) })
 		if err != nil {
-			if ctx.Err() == nil && !errors.Is(err, errQuotaLease) {
+			if selected.Err() == nil && !errors.Is(err, errQuotaLease) && !netpolicy.IsAdmissionError(err) {
 				p.reportFailure(route, "fetch", provider.QuotaFailureCode(err))
 			}
 			continue

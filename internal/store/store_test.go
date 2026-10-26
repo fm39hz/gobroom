@@ -11,6 +11,7 @@ import (
 
 	"github.com/fm39hz/gobroom/internal/extensions"
 	"github.com/fm39hz/gobroom/internal/kernel"
+	"github.com/fm39hz/gobroom/internal/netpolicy"
 	"github.com/fm39hz/gobroom/internal/quota"
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
@@ -380,10 +381,7 @@ func TestNormalizedRuntimePrimitivesPersistSeparately(t *testing.T) {
 	if err != nil || len(providerRuntime) != 1 || providerRuntime[0].Status != "available" {
 		t.Fatalf("provider health reset=%#v err=%v", providerRuntime, err)
 	}
-	if err := s.SaveProxyPool(ProxyPool{ID: "pool-a", Name: "test", Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SaveConnectionTransport(ConnectionTransport{ConnectionID: "conn-a", ProxyPoolID: "pool-a", NoProxy: "localhost"}); err != nil {
+	if _, err := s.CompareAndSwapNetworkConfig(context.Background(), 0, netpolicy.Config{Profiles: []netpolicy.Profile{{ID: "network-a", Transport: netpolicy.HTTPProxyTransportRef, Options: json.RawMessage(`{"mode":"direct"}`), Enabled: true}}, Assignments: map[string]string{"conn-a": "network-a"}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.SaveProviderExtension(ProviderExtension{ConnectionID: "conn-a", Namespace: "test", Data: map[string]any{"project": "p"}}); err != nil {
@@ -422,8 +420,10 @@ func TestNormalizedRuntimePrimitivesPersistSeparately(t *testing.T) {
 	if err := s.DB.QueryRow(`SELECT count(*) FROM model_availability`).Scan(&modelCount); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DB.QueryRow(`SELECT count(*) FROM connection_transports`).Scan(&transportCount); err != nil {
+	if cfg, err := s.NetworkConfig(context.Background()); err != nil {
 		t.Fatal(err)
+	} else {
+		transportCount = len(cfg.Assignments)
 	}
 	if err := s.DB.QueryRow(`SELECT count(*) FROM provider_extensions`).Scan(&extensionCount); err != nil {
 		t.Fatal(err)

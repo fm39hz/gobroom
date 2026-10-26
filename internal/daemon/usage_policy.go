@@ -43,6 +43,7 @@ func DefaultUsagePolicy() UsagePolicy {
 // protects every HTTP management route; Unix IPC retains socket ownership.
 func (d *Daemon) controlHTTPHandler() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/network/control", d.networkHTTPControl)
 	mux.HandleFunc("POST /api/usage/detail", func(w http.ResponseWriter, r *http.Request) {
 		var input UsageDetailRequest
 		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))

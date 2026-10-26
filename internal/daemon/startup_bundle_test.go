@@ -12,13 +12,13 @@ func TestStartupBundleInputIsStrictAndBounded(t *testing.T) {
 		name, body string
 		valid      bool
 	}{
-		{"valid", `{"version":9}`, true},
-		{"duplicate", `{"version":9,"version":9}`, false},
-		{"unknown", `{"version":9,"private-secret":true}`, false},
-		{"trailing", `{"version":9}{"version":9}`, false},
+		{"valid", `{"version":10}`, true},
+		{"duplicate", `{"version":10,"version":10}`, false},
+		{"unknown", `{"version":10,"private-secret":true}`, false},
+		{"trailing", `{"version":10}{"version":10}`, false},
 		{"null", `null`, false},
 		{"array", `[]`, false},
-		{"oversize", `{"version":9}` + strings.Repeat(" ", 32<<20), false},
+		{"oversize", `{"version":10}` + strings.Repeat(" ", 32<<20), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "bundle.json")
@@ -27,7 +27,7 @@ func TestStartupBundleInputIsStrictAndBounded(t *testing.T) {
 			}
 			bundle, err := readStartupBundle(path)
 			if tc.valid {
-				if err != nil || bundle == nil || bundle.Version != 9 {
+				if err != nil || bundle == nil || bundle.Version != 10 {
 					t.Fatalf("valid bundle: %#v err=%v", bundle, err)
 				}
 			} else if err == nil {

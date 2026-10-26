@@ -484,7 +484,7 @@ func TestInstalledCLIClientFailureCatalogAndControl(t *testing.T) {
 		wantCodec := provider.PrimitiveRef{Kind: provider.PrimitiveRequestCodec, ID: "example.jobs.create", ContractVersion: 1}
 		bound = ok && binding.TaskRef != nil && *binding.TaskRef == operation && binding.ResponseDecoder == wantDecoder && binding.RequestCodec == wantCodec
 	}
-	if bundle.Version != 9 || !bound {
+	if bundle.Version != 10 || !bound {
 		t.Fatalf("installed config export lost the exact job operation/codec/decoder binding: %#v", bundle)
 	}
 	var validated struct {
