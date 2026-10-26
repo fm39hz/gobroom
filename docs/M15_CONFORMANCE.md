@@ -1,12 +1,21 @@
 # M15 architecture conformance evidence
 
+2026-10-26 guarded HTTP follow-up: `1966b5b` adds an optional response-scoped
+read capability and connects typed transport options to their existing factory.
+The [acceptance map](HTTP_FOLLOWUP_ACCEPTANCE.md) records public submit/poll/result
+transitions, origin/header/lease/context isolation, proxy retention, restart and
+installed CLI evidence. Provider state machines remain module-owned. M15 stays
+partial: persisted connection transport/proxy settings are not yet consumed by
+runtime dispatch across inference, discovery, quota, probes and OAuth.
+
 2026-10-25 public policy follow-up: the
 [policy/evaluator acceptance map](PUBLIC_POLICY_EXTENSION_ACCEPTANCE.md)
 records the missing public SDK type exports and independent runtime proofs.
 The [requirement-level audit](M15_CLOSURE_AUDIT_2026-10-25.md) supersedes older
 open-ended C4/SG2 checkpoint wording: the finite clauses have named evidence.
-It does not close M15; guarded module-owned follow-up HTTP remains a concrete,
-unproved composition, separate from live provider breadth.
+It did not close M15. The then-unproved guarded follow-up HTTP composition is
+covered by the subsequent acceptance above; per-connection networking and live
+provider breadth remain separate obligations.
 
 2026-10-25 configured discovery follow-up: `5473f86` implements a reusable
 model-source primitive on the existing extension interfaces, not a new kernel

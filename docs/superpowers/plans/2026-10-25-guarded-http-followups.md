@@ -28,17 +28,19 @@ Files: new `internal/kernel/http_followups.go`, `http_followups_test.go`;
 new `examples/external-provider-module/http_followup_test.go`;
 modify `internal/kernel/contract.go`, `pipeline.go`, `credential_http.go`,
 `credential_transport.go`, `kernel.go`, `pkg/provider/provider.go`.
+The two explicit probe Execute consumers in `internal/discovery/discovery.go`
+also use the existing GuardTransport port, retaining their existing scope fence.
 
-- [ ] Root worker writes behavioral tests for `HTTPFollowupPolicy`, response
+- [x] Root worker writes behavioral tests for `HTTPFollowupPolicy`, response
   `Followups.Execute`, origin/client/header/lease/context/body/budget ownership;
   external worker writes real public module fixture; both stop before production.
-- [ ] Main runs tests and records missing-contract RED.
-- [ ] Main wires private authority on inference Execute and GuardTransport,
+- [x] Main runs tests and records missing-contract RED.
+- [x] Main wires private authority on inference Execute and GuardTransport,
   adds runtime-only response field, optional transport policy and public aliases.
   Root worker implements opaque capability and constructor against that API;
   external worker completes module fixture. No worker runs Go.
-- [ ] Main gofmt and focused GREEN, root/module tests/vet, literal conformance,
-  focused race/count3; commit verified implementation.
+- [x] Main gofmt and focused GREEN, root/module tests/vet, literal conformance,
+  focused race/count3; verified implementation `1966b5b`.
 
 Interfaces: `newHTTPFollowups(ctx context.Context, client *http.Client,
 initial UpstreamRequest, policy HTTPFollowupPolicy) (*HTTPFollowups,error)`;
@@ -47,10 +49,27 @@ under `credentialHTTPAuthorityKey{}`. Worker owns constructor/capability only;
 main supplies key/authority, transport hook, response field and aliases.
 `HTTPFollowupPolicy` JSON keys are allowedOrigins/forwardHeaders/maxRequests/maxResponseBytes.
 
+Discovered binding prerequisite: add `OperationBinding.TransportOptions`
+(`json.RawMessage`, JSON `transportOptions`) in `internal/provider/primitives.go`,
+owned registration/getter clones in that file and `model_data_refs.go`,
+`bindPrimitiveAsOptions` transport resolution in `runtime_binding.go`, and
+opaque-option portability exclusion in `manifest.go`. A tests-only worker
+owns `transport_options_test.go`; main records RED then implements these files.
+The public module must configure the policy through that binding, not hidden
+factory defaults. Validate typed options, exact values, clone ownership,
+options without transport and secret-free export exclusion.
+
 ## Task 2: Review, installation and product status
 
-- [ ] Fresh whole-change review; one bounded reproduced fix pass.
-- [ ] Add `test-installed-http-followups`, install-all and execute installed
-  workflow against temporary hosts. Read-only real status/export validation/hash.
-- [ ] Commit acceptance, update M15 audit/roadmap/product status with exact
-  verified boundary and remaining connection-network integration requirement.
+- [x] Fresh whole-change review; bounded source-backed correction pass. Explicit
+  session-header and typed-default-policy tests both observed RED then GREEN;
+  full regression is rerun after the interrupted process lost its handle/logs.
+- [x] Add `test-installed-http-followups`, install-all and execute installed
+  workflow against temporary hosts. Installed race/count3 passed 56.952s;
+  real status ok, control=serving=528, bundle v9 valid, config hash unchanged.
+- [x] Acceptance, M15 audit/roadmap/product status updated for the verified
+  boundary and remaining connection-network integration requirement.
+
+Result: [acceptance](../../HTTP_FOLLOWUP_ACCEPTANCE.md). This finite plan is
+complete; M15 and the overall architecture goal remain open for actual
+per-connection networking and the corresponding cross-consumer proof.

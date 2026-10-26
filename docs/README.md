@@ -17,7 +17,9 @@
 - [M15 conformance evidence](M15_CONFORMANCE.md) — current composition coverage
   and the stronger semantic closure acceptance cases.
 - [Requirement closure audit](M15_CLOSURE_AUDIT_2026-10-25.md) — finite verified
-  boundaries and the next unproved guarded follow-up HTTP composition.
+  boundaries and the remaining per-connection networking integration.
+- [Guarded provider HTTP follow-ups](HTTP_FOLLOWUP_ACCEPTANCE.md) — executed
+  submit/poll/result boundary and the remaining connection-network integration.
 - [Dependency policy](DEPENDENCIES.md) — pinned runtime libraries and the
   extension schema validator.
 - [Physical model contract](PHYSICAL_MODELS.md) — identity and source fidelity,

@@ -19,7 +19,7 @@ Live vendor parity and polished product UX remain separate axes.
 | New quota/error envelope | Typed configurable classifiers and custom external quota sources use exact consumer leases and operation-qualified observations; owner/revision/accepted-effect fences have root and public fixtures | Named contracts/evidence, not every vendor envelope |
 | New fallback/ranking strategy | Audit found missing SDK strategy types despite internal registration. Public aliases and independent tests cover configured options, Physical/Combo policy, real selection, rejection/fallback and accepted-effect veto; [installed acceptance](PUBLIC_POLICY_EXTENSION_ACCEPTANCE.md) also reproduced/fixed CLI exact-ref binding | Named SDK/public workflow verified |
 | New request/response transform | External configured content/audio/response transform lifecycle fixtures, protected facets, safe-fail-open and committed-output SG5 checklists | Finite SG5 boundary verified |
-| New operation/artifact/job family | Public audio/binary, typed jobs/create/status/cancel, scoped handles, prepared bytes and SG6 replay/drain fixtures | Named boundaries verified; polling composition below remains unproved |
+| New operation/artifact/job family | Public audio/binary, typed jobs/create/status/cancel, scoped handles, prepared bytes, SG6 replay/drain and [guarded follow-up HTTP](HTTP_FOLLOWUP_ACCEPTANCE.md) | Named boundaries verified; per-connection networking below remains open |
 
 ## Finite C4/SG2 disposition
 
@@ -54,21 +54,27 @@ that returned URL with the same header until a terminal state. Its image-handler
 context uses process-global fetch. This is a real provider behavior, not an
 invented future feature.
 
-GoBroom's public credential lease can guard a client or transport per dispatch,
-but `UpstreamRequest` currently carries method/URL/headers/body/replay only;
-module-owned follow-up transport/decoder code is not shown receiving that
-supplied guarded client capability. The existing HTTP guard validates the
-credential lease and disables redirects; it is not itself an origin-based
-credential disclosure policy.
+This previously missing boundary is now implemented and verified at `1966b5b`.
+`UpstreamResponse.Followups` supplies the selected attempt's opaque HTTP read
+capability; module-owned state transitions use it without new clients or kernel
+provider branches. The [acceptance map](HTTP_FOLLOWUP_ACCEPTANCE.md) covers
+same/approved/unapproved origins, selected credentials including session headers,
+ambient-cookie exclusion, configured proxy retention, lease/context/body/budget
+ownership, accepted-effect no-resubmit and installed CLI/restart. It does not
+claim a shipped/live BFL or Fal integration.
 
-Therefore the polling composition is **unproved**, not automatically impossible
-and not a live-image-parity requirement. Next finite proof: submit returns a
-cross-origin polling URL; module polling preserves configured transport/proxy,
-request cancellation/deadline and per-dispatch lease authority without sending
-`x-key` to an unapproved origin. If existing ports cannot compose it, expose the
-exact missing capability and implement that generic boundary; do not create a
-provider-specific kernel poller or bypass configured networking with a new client.
+## Concrete remaining integration: connection networking
 
-M15/runtime architecture closure remains open for that proof. Registration,
-policy SDK completion, the stable native-data flow or a local resource baseline
-cannot replace it. No claim of complete product/provider parity follows here.
+`ConnectionTransport` and `ProxyPool` are persisted but have no runtime read/
+selection path. Retaining a module-injected HTTP client is not equivalent to
+applying the user's connection settings. Resolve typed network policy through
+the repository/snapshot and shared execution client boundary, with ordinary
+management and lifecycle ownership, then prove inference, discovery, quota,
+probes and OAuth setup/refresh use the selected connection's network path.
+Reuse the existing net/http and x/net proxy primitives; do not hand-maintain
+NoProxy parsing or add a second provider-specific dispatch stack.
+
+Unspecified relay fields must not silently become supported or be preserved as
+an inert compatibility promise. Decide their typed semantics from actual source
+requirements before enabling them. M15/runtime architecture closure remains
+open for this integration and its evidence, not an unbounded polling fault matrix.

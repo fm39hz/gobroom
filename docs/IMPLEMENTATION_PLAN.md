@@ -32,15 +32,39 @@ scope admission and preparation privacy. M15 remains partial; provider breadth,
 expiring-state contracts, UX and whole-product performance acceptance are not
 inferred from this proof.
 
+## Current checkpoint — 2026-10-26
+
+The scoped provider-owned HTTP follow-up capability and
+`OperationBinding.TransportOptions` binding are implemented at `1966b5b`.
+See [acceptance](HTTP_FOLLOWUP_ACCEPTANCE.md) and the
+[implementation plan](superpowers/plans/2026-10-25-guarded-http-followups.md).
+The typed options reach the registered schema/factory with owned clones and
+portable-config exclusion. The opaque response capability retains the injected
+client's proxy/TLS/timeout, selected headers, live lease and owner cancellation;
+it permits bounded same-origin/approved-origin GET/HEAD reads with shared
+request/body limits. Provider job states remain module-owned. Explicit selected
+session-cookie headers are allowed, while ambient cookie jars are excluded.
+Fresh full tests, both vet runs, literal conformance and focused race/count3
+passed after the interrupted run. Following install-all, the installed gate
+passed race/count3 (56.952s); real control=serving=528, bundle v9 valid and
+config/credentials unchanged. The next
+integration work is to connect persisted `ConnectionTransport`/`ProxyPool`
+settings to runtime networking and cover the ordinary management, discovery,
+quota and probe paths. An injected-proxy fixture does not establish
+per-connection networking. Keep M15 partial and do not infer live BFL/Fal parity
+or whole-product completion. Provider/model/role/client and daemon management
+remain existing product scope; this change extends provider networking.
+
 ## Status vocabulary
 
 2026-10-25 requirement-level correction: the finite C4/SG2 clauses now have
 named source and execution evidence; see the [closure audit](M15_CLOSURE_AUDIT_2026-10-25.md).
 Older checkpoint paragraphs below retain their historical scope, not an
 unbounded requirement to add more fault combinations. Live OAuth/provider and
-polished UX acceptance remain separate. The next named M15 composition is
-module-owned follow-up HTTP with configured networking, credential authority,
-origin disclosure policy and cancellation; it is not yet proved.
+polished UX acceptance remain separate. Module-owned follow-up HTTP now has
+[executed acceptance](HTTP_FOLLOWUP_ACCEPTANCE.md); the next named integration
+is persisted per-connection networking across inference, discovery, quota,
+probes and OAuth setup/refresh. Injected-client proxy retention does not prove it.
 
 - **Done** — implemented in the repository and covered by tests for the stated
   scope. Does not imply parity beyond that scope.

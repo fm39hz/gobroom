@@ -31,6 +31,12 @@ delegated by the user's standing authorization; no user workflow choice changes.
   single-dispatch path and creates no capability. Policy is typed module/factory
   configuration, not provider names. Existing extension schema/factory binding
   can expose it without a new manifest category.
+  Inspection found transport factories receive only `{}` today. Add the
+  ordinary `OperationBinding.TransportOptions` JSON binding, matching other
+  primitive options: exact schema validation/factory input, owned copies,
+  options-without-transport rejection. Opaque options stay in the installed
+  manifest, excluded from secret-free bundle embedding. Test-module defaults
+  hidden in Go are not a substitute for configurable provider data.
 - Policy fields: `AllowedOrigins []string`, `ForwardHeaders []string`,
   `MaxRequests int`, `MaxResponseBytes int64`. Defaults: 64 requests, 1 MiB per
   response; upper bounds: 1024 requests, 8 MiB, 32 origins and 32 header names.
@@ -55,6 +61,15 @@ delegated by the user's standing authorization; no user workflow choice changes.
   cloned and override those values. Reject invalid/duplicate/hop-by-hop or
   routing/framing header selections. Request-bound signatures must be freshly
   prepared by an appropriate module; copying a POST signature is not supported.
+  Overrides may include Authorization/X-Key on approved origins, but all caller
+  headers follow the same routing/framing/hop-by-hop restrictions and reject
+  case-insensitive duplicates. The follow-up client has no ambient cookie Jar;
+  transport/TLS/proxy/timeout settings are retained, initial client untouched.
+  Explicit Cookie/session headers and Content-Type are ordinary selected
+  provider headers, not ambient cookie authority. Known provider executors use
+  session cookies (Grok web and MiMo preview); credential-presentation metadata
+  restrictions must not be reused as a protocol restriction on this capability.
+  Host/framing/hop-by-hop headers remain forbidden.
 - Every GET uses the original client's transport/proxy/TLS/timeout settings and
   validates the live lease immediately before RoundTrip. Revocation, owner
   replacement, release or expiry prevent subsequent dispatches.
@@ -66,6 +81,10 @@ delegated by the user's standing authorization; no user workflow choice changes.
   capabilities, including concurrent calls. No automatic retry, redirect,
   refresh or job resubmission. Post-submit polling failures remain response
   failures, preserving existing accepted-effect/fallback rules.
+  Closing a poll body cleans up only that read's context/hooks, not the shared
+  capability. Copies share one budget and immutable original lease. Kernel
+  release after rendering invalidates retained capabilities. Each new submit
+  or replay mints a separate capability; refresh never mutates old authority.
 
 ## Proof and remaining obligations
 

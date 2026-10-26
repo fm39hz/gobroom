@@ -1,6 +1,6 @@
 # Product progress
 
-Snapshot: 2026-10-25. This is a use-case-level review, not a completion
+Snapshot: 2026-10-26. This is a use-case-level review, not a completion
 percentage or a parity claim. The [roadmap](IMPLEMENTATION_PLAN.md) owns
 milestone status, [use cases](USE_CASES.md) own product acceptance, and
 [M15 conformance](M15_CONFORMANCE.md) records architecture evidence.
@@ -51,6 +51,30 @@ Useful acceptance anchors include
 `TestPublicDaemonHostsExternalProviderModuleAndManifest`.
 
 ## Current integration milestone
+
+### 2026-10-26 guarded HTTP follow-up checkpoint
+
+The scoped provider-owned capability and typed
+`OperationBinding.TransportOptions` implementation are verified at `1966b5b`;
+see [acceptance](HTTP_FOLLOWUP_ACCEPTANCE.md) and the
+[dated plan](superpowers/plans/2026-10-25-guarded-http-followups.md). The
+capability uses the injected configured client (including its proxy, TLS and
+timeout), live lease and owner cancellation, same-origin or explicitly
+approved-origin GET/HEAD, selected headers, shared request budgets and bounded
+bodies. Provider job states remain module-owned. Typed transport options reach
+the schema-validated factory, are defensively cloned, and remain excluded from
+portable secret-free configuration. Explicit session-cookie headers can be
+selected; ambient cookie jars are excluded. Fresh full tests, both vet runs,
+literal conformance and focused race/count3 passed. Following install-all,
+installed CLI acceptance passed race/count3 (56.952s); real daemon status was
+ok, control=serving=528, bundle v9 valid and config/credentials unchanged.
+`ConnectionTransport`/`ProxyPool` persisted rows are still not consumed by
+runtime networking: the injected-proxy fixture does not prove per-connection
+networking. Integrate that path through ordinary management and discovery,
+quota and probe callers next. M15 remains partial; this does not claim live
+BFL/Fal parity or product completion. Existing provider/model/role/client and
+daemon management remain the current product surface; the implemented delta is
+provider networking extension.
 
 The [public policy/evaluator follow-up](PUBLIC_POLICY_EXTENSION_ACCEPTANCE.md)
 addresses a real SDK gap: external modules could register strategies but could
