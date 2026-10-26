@@ -90,6 +90,10 @@ test-installed-public-policies: check-installed-cli ## public strategy and capab
 test-installed-http-followups: check-installed-cli ## scoped provider polling through configured networking and installed CLI
 	cd examples/external-provider-module && GOWORK=off GOBROOM_TEST_CLI="$(GOBROOM_TEST_CLI)" go test ./... -run '^Test((IndependentModule|InstalledCLI)HTTPFollowups|HTTPFollowupDefaultPolicyUsesTypedBinding)$$' -race -count=3
 
+.PHONY: test-installed-network-client-foundation
+test-installed-network-client-foundation: check-installed-cli ## standalone network-getter and installed follow-up regression (not connection config)
+	cd examples/external-provider-module && GOWORK=off GOBROOM_TEST_CLI="$(GOBROOM_TEST_CLI)" go test ./... -run '^Test(PublicNetworkClientGetterPreservesStandaloneClient|IndependentModuleHTTPFollowups|InstalledCLIHTTPFollowups|HTTPFollowupDefaultPolicyUsesTypedBinding)$$' -race -count=3
+
 test-conformance: test-conformance-transform-boundaries test-external-provider-module ## architectural extension change simulations (M15)
 	go test ./cmd/gobroom -run '^TestTransform' -count=1
 	go test ./cmd/gobroom -run '^Test(ConfigCommands|DecodeJSONInput|RouteExplainPreservesRequestNumberTokens)' -count=1

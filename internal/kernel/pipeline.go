@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/fm39hz/gobroom/internal/artifacts"
+	"github.com/fm39hz/gobroom/internal/netpolicy"
 	"github.com/fm39hz/gobroom/internal/normalize"
 )
 
@@ -584,6 +585,13 @@ func (t HTTPTransport) Execute(ctx context.Context, request UpstreamRequest) (Up
 			timeout = 2 * time.Minute
 		}
 		client = &http.Client{Timeout: timeout}
+	}
+	client, err := netpolicy.HTTPClient(ctx, client)
+	if err != nil {
+		if body, ok := request.Body.(io.Closer); ok {
+			_ = body.Close()
+		}
+		return UpstreamResponse{}, err
 	}
 	var followups *HTTPFollowups
 	if t.Followups != nil {
