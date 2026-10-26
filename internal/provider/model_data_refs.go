@@ -13,6 +13,7 @@ func cloneDefinitionOperations(definition ProviderDefinition) ProviderDefinition
 	ops := make(map[Operation]OperationBinding, len(definition.Operations))
 	for operation, binding := range definition.Operations {
 		binding.ModelDataRefs = append([]extensions.Ref(nil), binding.ModelDataRefs...)
+		binding.TransportOptions = bytes.Clone(binding.TransportOptions)
 		binding.ModelSourceOptions = bytes.Clone(binding.ModelSourceOptions)
 		binding.RequestCodecOptions = bytes.Clone(binding.RequestCodecOptions)
 		binding.QuotaSourceOptions = bytes.Clone(binding.QuotaSourceOptions)

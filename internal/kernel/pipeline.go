@@ -570,8 +570,9 @@ func (a ComposedAdapter) RenderResponse(ctx context.Context, response UpstreamRe
 }
 
 type HTTPTransport struct {
-	Client  *http.Client
-	Timeout time.Duration
+	Client    *http.Client
+	Timeout   time.Duration
+	Followups *HTTPFollowupPolicy
 }
 
 func (t HTTPTransport) ID() string { return "http" }
@@ -584,6 +585,17 @@ func (t HTTPTransport) Execute(ctx context.Context, request UpstreamRequest) (Up
 		}
 		client = &http.Client{Timeout: timeout}
 	}
+	var followups *HTTPFollowups
+	if t.Followups != nil {
+		var err error
+		followups, err = newHTTPFollowups(ctx, client, request, *t.Followups)
+		if err != nil {
+			if body, ok := request.Body.(io.Closer); ok {
+				_ = body.Close()
+			}
+			return UpstreamResponse{}, err
+		}
+	}
 	req, err := http.NewRequestWithContext(ctx, request.Method, request.URL, request.Body)
 	if err != nil {
 		if body, ok := request.Body.(io.Closer); ok {
@@ -591,7 +603,10 @@ func (t HTTPTransport) Execute(ctx context.Context, request UpstreamRequest) (Up
 		}
 		return UpstreamResponse{}, err
 	}
-	req.Header = request.Headers
+	req.Header = request.Headers.Clone()
+	if req.Header == nil {
+		req.Header = make(http.Header)
+	}
 	// The kernel owns redispatch. Do not let net/http rewind byte readers or
 	// treat an empty body plus Idempotency-Key as proof of unlimited replay.
 	req.GetBody = nil
@@ -606,5 +621,5 @@ func (t HTTPTransport) Execute(ctx context.Context, request UpstreamRequest) (Up
 	if err != nil {
 		return UpstreamResponse{}, err
 	}
-	return UpstreamResponse{Status: response.StatusCode, Headers: response.Header, Body: response.Body}, nil
+	return UpstreamResponse{Status: response.StatusCode, Headers: response.Header, Body: response.Body, Followups: followups}, nil
 }

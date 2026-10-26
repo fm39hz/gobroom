@@ -274,7 +274,7 @@ func (s Service) TestOperation(ctx context.Context, input OperationProbeInput) (
 	if err := s.validateProbeDispatch(ctx, lease, route, credential, node); err != nil {
 		return OperationTestResult{}, err
 	}
-	response, err := binding.Adapter.Execute(ctx, upstream)
+	response, err := lease.GuardTransport(kernel.CredentialLeaseScopeForRoute(route), binding.Adapter).Execute(ctx, upstream)
 	if err != nil {
 		return OperationTestResult{}, fmt.Errorf("send operation probe %q: %w", operationID, err)
 	}
@@ -466,7 +466,7 @@ func (s Service) TestInference(ctx context.Context, connectionID, modelID string
 	if err := s.validateProbeDispatch(ctx, lease, route, credential, node); err != nil {
 		return InferenceTestResult{}, err
 	}
-	response, err := binding.Adapter.Execute(ctx, upstream)
+	response, err := lease.GuardTransport(kernel.CredentialLeaseScopeForRoute(route), binding.Adapter).Execute(ctx, upstream)
 	if err != nil {
 		return InferenceTestResult{}, fmt.Errorf("send inference probe for model %q: %w", modelID, err)
 	}

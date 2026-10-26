@@ -323,6 +323,7 @@ type OperationBinding struct {
 	Endpoint               PrimitiveRef              `json:"endpoint"`
 	EndpointOptions        kernel.EndpointOptions    `json:"endpointOptions,omitempty"`
 	Transport              PrimitiveRef              `json:"transport"`
+	TransportOptions       json.RawMessage           `json:"transportOptions,omitempty"`
 	RequestCodec           PrimitiveRef              `json:"requestCodec,omitempty"`
 	RequestCodecOptions    json.RawMessage           `json:"requestCodecOptions,omitempty"`
 	ResponseDecoder        PrimitiveRef              `json:"responseDecoder,omitempty"`
@@ -1899,6 +1900,7 @@ func (r *PrimitiveRegistry) RegisterDefinition(def ProviderDefinition) error {
 	operationBindings := make(map[Operation]OperationBinding, len(def.Operations))
 	for operation, binding := range def.Operations {
 		binding.ModelDataRefs = append([]extensions.Ref(nil), binding.ModelDataRefs...)
+		binding.TransportOptions = append(json.RawMessage(nil), binding.TransportOptions...)
 		binding.RequestCodecOptions = append(json.RawMessage(nil), binding.RequestCodecOptions...)
 		binding.ModelSourceOptions = append(json.RawMessage(nil), binding.ModelSourceOptions...)
 		binding.QuotaSourceOptions = append(json.RawMessage(nil), binding.QuotaSourceOptions...)
@@ -1975,6 +1977,9 @@ func (r *PrimitiveRegistry) RegisterDefinition(def ProviderDefinition) error {
 		}
 		if binding.RequestCodec.ID == "" && len(binding.RequestCodecOptions) > 0 {
 			return fmt.Errorf("provider %q %q requestCodecOptions requires a requestCodec", def.ID, operation)
+		}
+		if binding.Transport.ID == "" && len(binding.TransportOptions) > 0 {
+			return fmt.Errorf("provider %q %q transportOptions requires a transport", def.ID, operation)
 		}
 		if binding.ModelSource.ID == "" && len(binding.ModelSourceOptions) > 0 {
 			return fmt.Errorf("provider %q %q modelSourceOptions requires a modelSource", def.ID, operation)

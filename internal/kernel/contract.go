@@ -251,6 +251,8 @@ type UpstreamResponse struct {
 	Headers     http.Header
 	Body        io.ReadCloser
 	FirstByteAt time.Time
+	// Followups is a runtime-only, attempt-scoped read capability, never wire data.
+	Followups *HTTPFollowups `json:"-"`
 }
 
 type ErrorClass string

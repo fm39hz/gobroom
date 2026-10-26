@@ -38,6 +38,9 @@ func ProviderDefinitionPortable(definition ProviderDefinition) (bool, string) {
 		return false, "provider defaults are opaque and must remain in the installed manifest"
 	}
 	for operation, binding := range definition.Operations {
+		if len(binding.TransportOptions) > 0 {
+			return false, fmt.Sprintf("operation %q transportOptions remain in the installed manifest", operation)
+		}
 		if binding.ModelSource.Kind == PrimitiveModelSource && binding.ModelSource.ID == "static-models" && len(binding.ModelSourceOptions) > 0 {
 			var options StaticModelSourceOptions
 			if err := decodeStrictJSON(binding.ModelSourceOptions, &options); err != nil {

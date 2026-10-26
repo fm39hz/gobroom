@@ -86,6 +86,10 @@ test-installed-configured-models: check-installed-cli ## manifest model extracti
 test-installed-public-policies: check-installed-cli ## public strategy and capability workflows via installed CLI
 	cd examples/external-provider-module && GOWORK=off GOBROOM_TEST_CLI="$(GOBROOM_TEST_CLI)" go test ./... -run '^Test(IndependentModule|InstalledCLI)(PolicyExtension|CapabilityExtension)$$' -race -count=3
 
+.PHONY: test-installed-http-followups
+test-installed-http-followups: check-installed-cli ## scoped provider polling through configured networking and installed CLI
+	cd examples/external-provider-module && GOWORK=off GOBROOM_TEST_CLI="$(GOBROOM_TEST_CLI)" go test ./... -run '^Test((IndependentModule|InstalledCLI)HTTPFollowups|HTTPFollowupDefaultPolicyUsesTypedBinding)$$' -race -count=3
+
 test-conformance: test-conformance-transform-boundaries test-external-provider-module ## architectural extension change simulations (M15)
 	go test ./cmd/gobroom -run '^TestTransform' -count=1
 	go test ./cmd/gobroom -run '^Test(ConfigCommands|DecodeJSONInput|RouteExplainPreservesRequestNumberTokens)' -count=1

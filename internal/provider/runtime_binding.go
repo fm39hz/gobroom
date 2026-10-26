@@ -357,7 +357,7 @@ func (b *RuntimeBindingBuilder) Build(definitionRef extensions.Ref, operation Op
 		if err != nil {
 			return RuntimeBinding{}, fmt.Errorf("resolve endpoint %q: %w", binding.Endpoint.ID, err)
 		}
-		transport, err = bindPrimitiveAs[kernel.Transport](b, binding.Transport)
+		transport, err = bindPrimitiveAsOptions[kernel.Transport](b, binding.Transport, binding.TransportOptions)
 		if err != nil {
 			return RuntimeBinding{}, fmt.Errorf("resolve transport %q: %w", binding.Transport.ID, err)
 		}

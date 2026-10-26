@@ -37,5 +37,5 @@ func (t credentialLeaseTransport) Execute(ctx context.Context, request UpstreamR
 		}
 		return UpstreamResponse{}, err
 	}
-	return t.transport.Execute(ctx, request)
+	return t.transport.Execute(withCredentialHTTPAuthority(ctx, t.lease, t.scope), request)
 }

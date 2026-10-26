@@ -565,7 +565,8 @@ func (k *Kernel) executeNode(ctx context.Context, snapshot Snapshot, node ModelN
 			accounting := k.newUsageAttempt(invocationID, candidate, candidateRequest)
 			accounting.setCompatibility(compatibilityPlan)
 			defer accounting.finish(ctx, "error")
-			response, err := adapter.Execute(attemptCtx, upstream)
+			dispatchCtx := withCredentialHTTPAuthority(attemptCtx, selectedLease, CredentialLeaseScopeForRoute(candidate))
+			response, err := adapter.Execute(dispatchCtx, upstream)
 			if err != nil {
 				accounting.finish(ctx, "error")
 				if ctx.Err() != nil {

@@ -287,6 +287,9 @@ func NewCredentialLease(scope CredentialLeaseScope, credential Credential, expir
 
 type UpstreamRequest = kernel.UpstreamRequest
 type UpstreamResponse = kernel.UpstreamResponse
+type HTTPTransport = kernel.HTTPTransport
+type HTTPFollowupPolicy = kernel.HTTPFollowupPolicy
+type HTTPFollowups = kernel.HTTPFollowups
 type NormalizedRequest = kernel.NormalizedRequest
 type CompatibilityContext = kernel.CompatibilityContext
 type CompatibilityPlan = kernel.CompatibilityPlan

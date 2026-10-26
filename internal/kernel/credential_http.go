@@ -1,9 +1,22 @@
 package kernel
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 )
+
+// The host supplies dispatch authority; codecs and decoders cannot mint it by
+// retaining borrowed credential material. The value never enters public data.
+type credentialHTTPAuthorityKey struct{}
+type credentialHTTPAuthority struct {
+	lease *CredentialLease
+	scope CredentialLeaseScope
+}
+
+func withCredentialHTTPAuthority(ctx context.Context, lease *CredentialLease, scope CredentialLeaseScope) context.Context {
+	return context.WithValue(ctx, credentialHTTPAuthorityKey{}, credentialHTTPAuthority{lease: lease, scope: scope})
+}
 
 // GuardHTTPClient preserves a caller's client settings without mutating shared
 // state. Sources keep standard HTTP/pagination logic, while every RoundTrip is
