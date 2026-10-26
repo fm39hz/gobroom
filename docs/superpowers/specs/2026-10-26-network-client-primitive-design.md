@@ -61,8 +61,10 @@ leave old unguarded contexts active. Missing/disabled identities fail closed.
 binding in a private context value. `HTTPClient(ctx, fallback) (*http.Client,error)`
 and `ValidateContext(ctx) error` are shared consumer ports; absent context means
 the caller remains standalone and its fallback/default client is unchanged.
-`ContextRevision(ctx) string` is an opaque fingerprint for later route/setup
-admission, never a raw proxy URL. Empty/nil contexts cannot panic.
+`ContextRevision(ctx) string` is an opaque runtime admission identity for later
+route/setup use, never a raw proxy URL or persisted configuration fingerprint.
+It is stable when a binding is reused and changes after replacement, including
+A→B→A. Restart does not retain context authority. Empty/nil contexts cannot panic.
 
 Preserve client timeout, jar and redirect fields; this layer changes networking
 only. Existing credential/redirect/cookie authority guards remain at their own
@@ -73,6 +75,11 @@ stable http.DefaultTransport. No transport is cloned for inherit mode.
 
 For *http.Transport, Clone then replace Proxy; retain TLS, dial hooks and pool
 settings. This is not a sandbox for arbitrary caller-owned dial hooks.
+Overrides discard ProxyConnectHeader/GetProxyConnectHeader, whose credentials
+belong to the fallback proxy; selected URL userinfo is handled by net/http.
+Inherit retains them. Custom TLSNextProto callbacks copied by Clone are
+unsupported without an explicit owned rebinding factory; automatic stdlib
+HTTP/2 and empty/nil callback maps retain their normal behavior.
 Each binding admits at most 64 distinct comparable base transports; dynamic or
 non-comparable transports fail explicitly instead of growing an unbounded map.
 An optional `ProxyConfigurer` supports custom reusable transports without
@@ -80,6 +87,8 @@ provider branches: `RebindProxy(func(*http.Request)(*url.URL,error))
 (ManagedRoundTripper,error)`. `ManagedRoundTripper` embeds RoundTripper and
 CloseIdleConnections. Unsupported custom transports fail closed for overrides;
 inherit can wrap any RoundTripper without owning or closing it.
+The custom factory must return a newly GoBroom-owned pool, not the base object
+or a resource shared across bindings. Reject obvious self-alias/nil returns.
 
 Every selected client's RoundTrip validates caller cancellation, manager
 lifetime and pinned binding against the current atomic view. Replacement,
@@ -88,6 +97,15 @@ idle pools. Existing active responses finish under their caller/owner context;
 there is no hidden retry, direct fallback, polling worker or forced stream kill.
 Replacing with invalid policy leaves the current view and pools intact. Close
 is idempotent. Unchanged config reload must not grow cache or reset pools.
+Dispatch linearizes at the guard validation: an admitted call is already
+in-flight and may finish across replacement, even if actual bytes are written
+later. Never hold a configuration lock through network I/O. Calls validating
+against the new view reject old bindings; replacement alone does not cancel
+active requests. ErrUnavailable covers missing/disabled/closed selection,
+ErrStale a retained replaced binding, ErrUnsupportedTransport an unsupported
+override. Cancellation preserves errors.Is identity. Nil context is an error
+for HTTPClient/ValidateContext/Context; ContextRevision(nil) is empty, while
+HTTPClient with a nil fallback uses http.DefaultClient.
 
 ## First consumers and proof
 
@@ -108,6 +126,11 @@ Include an optional custom transport witness and unsupported transport failure.
 
 - Typed private profiles/connection assignments replace inert legacy fields;
   no silent relay, environment fallback or disabled-profile fallthrough.
+- This Policy models library-supported proxy selection, not every egress
+  protocol. The subsequent profile design must admit a versioned, typed
+  module-owned HTTP-relay strategy without adding provider/relay branches to
+  this manager or mislabeling relay endpoints as forward proxies. Its resource
+  plan must share the same binding revocation and owned-pool lifecycle.
 - Repository/snapshot carries opaque network revisions; all connection IDs
   receive resolved bindings with cold-path configuration compilation.
 - Public controls and secret-free config bundle/reference semantics validate
@@ -115,6 +138,8 @@ Include an optional custom transport witness and unsupported transport failure.
 - Inference, discovery, quota, probes, OAuth code/device/refresh and generic
   authorization actions pin/validate the same network binding, including
   daemon-owned steps whose parent contexts are different IPC requests.
+  Local stale/unavailable network admission must remain neutral to upstream
+  health/quota; do not classify a local policy change as a vendor failure.
 - Public fake-endpoint and installed CLI end-to-end tests, followed by a fresh
   requirement-level M15 audit; no live provider parity inferred from unit tests.
 

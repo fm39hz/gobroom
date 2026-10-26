@@ -20,6 +20,8 @@
   boundaries and the remaining per-connection networking integration.
 - [Guarded provider HTTP follow-ups](HTTP_FOLLOWUP_ACCEPTANCE.md) — executed
   submit/poll/result boundary and the remaining connection-network integration.
+- [Managed network client foundation](NETWORK_CLIENT_PRIMITIVE_ACCEPTANCE.md) —
+  client/pool ownership and the still-unwired per-connection configuration paths.
 - [Dependency policy](DEPENDENCIES.md) — pinned runtime libraries and the
   extension schema validator.
 - [Physical model contract](PHYSICAL_MODELS.md) — identity and source fidelity,

@@ -52,6 +52,19 @@ Useful acceptance anchors include
 
 ## Current integration milestone
 
+### 2026-10-26 network client primitive checkpoint
+
+The [managed client foundation](NETWORK_CLIENT_PRIMITIVE_ACCEPTANCE.md) at
+`a38307e` adds typed proxy selection, owned reusable pools, current-binding
+guards and a public client getter. Real proxy/TLS/HTTP2/CONNECT tests and the
+installed standalone regression passed; real control=serving=529 and existing
+config/credentials were unchanged. This is not user-configured per-connection
+networking: stored profiles/assignments, controls, discovery/quota/probes and
+OAuth context injection still need integration. Existing provider/model/role,
+data-plane and daemon workflows are regression-tested, not replaced by a new
+network dashboard. The known NaN value-type transport cache-key minor is
+bounded and explicitly tracked in the acceptance map; M15 remains partial.
+
 ### 2026-10-26 guarded HTTP follow-up checkpoint
 
 The scoped provider-owned capability and typed

@@ -1,5 +1,12 @@
 # M15 architecture conformance evidence
 
+2026-10-26 network client foundation: `a38307e` adds typed selection and owned
+pool lifecycle, consumed by HTTP transport before HTTP follow-up capture. The
+[acceptance map](NETWORK_CLIENT_PRIMITIVE_ACCEPTANCE.md) records actual proxy,
+TLS, CONNECT credential ownership, standard HTTP2, invalidation and installed
+standalone regression. Storage/control/OAuth/CLI/TUI assignment injection is
+still absent, so this is not completed connection networking or M15 closure.
+
 2026-10-26 guarded HTTP follow-up: `1966b5b` adds an optional response-scoped
 read capability and connects typed transport options to their existing factory.
 The [acceptance map](HTTP_FOLLOWUP_ACCEPTANCE.md) records public submit/poll/result

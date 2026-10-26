@@ -74,6 +74,13 @@ probes and OAuth setup/refresh use the selected connection's network path.
 Reuse the existing net/http and x/net proxy primitives; do not hand-maintain
 NoProxy parsing or add a second provider-specific dispatch stack.
 
+The [managed client foundation](NETWORK_CLIENT_PRIMITIVE_ACCEPTANCE.md) at
+`a38307e` now supplies typed proxy selection, owned pools, context getters and
+revocable runtime bindings, with actual proxy/TLS/CONNECT/HTTP2 evidence. It is
+not yet supplied from those persisted rows. The independent public getter and
+installed no-assignment gate prove compatibility/regression boundaries only;
+they do not close this cross-consumer integration requirement.
+
 Unspecified relay fields must not silently become supported or be preserved as
 an inert compatibility promise. Decide their typed semantics from actual source
 requirements before enabling them. M15/runtime architecture closure remains

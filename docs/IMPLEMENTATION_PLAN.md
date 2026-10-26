@@ -34,6 +34,14 @@ inferred from this proof.
 
 ## Current checkpoint — 2026-10-26
 
+Network client foundation `a38307e` is verified/installed for its stated scope:
+[acceptance](NETWORK_CLIENT_PRIMITIVE_ACCEPTANCE.md). It supplies typed selection,
+pool ownership and current-binding guards consumed by HTTP/follow-up execution.
+The installed gate is a no-assignment regression, not per-connection config
+acceptance. Stored profiles/assignments, shared consumer/OAuth wiring, controls
+and CLI/TUI integration remain next, together with the recorded bounded
+non-reflexive cache-key minor. This does not close M15 or the user goal.
+
 The scoped provider-owned HTTP follow-up capability and
 `OperationBinding.TransportOptions` binding are implemented at `1966b5b`.
 See [acceptance](HTTP_FOLLOWUP_ACCEPTANCE.md) and the

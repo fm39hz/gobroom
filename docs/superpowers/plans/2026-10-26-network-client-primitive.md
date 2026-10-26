@@ -36,16 +36,18 @@ private bindingContextKey, HTTPClient/ValidateContext/ContextRevision getters;
 worker B supplies binding `client(*http.Client)(*http.Client,error)`,
 `validate(context.Context) error` and `revision string`.
 
-- [ ] Workers write behavior tests only and report READY; main observes missing-contract RED.
-- [ ] Implement typed policy and manager with atomic validation-before-publication.
-- [ ] Main integrates contextual HTTP client getter, transport and public aliases.
-- [ ] Focused GREEN, full root/module tests/vet, conformance and focused race/count3; commit foundation.
+- [x] Workers write behavior tests only and report READY; main observes missing-contract RED.
+- [x] Implement typed policy and manager with atomic validation-before-publication.
+- [x] Main integrates contextual HTTP client getter, transport and public aliases; actual missing-consumer RED→GREEN.
+- [x] Focused GREEN, full root/module tests/vet, conformance and focused race/count3; verified foundation `a38307e`.
 
 ## Task 2: Review and honest handoff into full integration
 
-- [ ] Fresh whole-change review and one bounded RED/GREEN correction pass.
-- [ ] Install-all and existing installed HTTP-followup gate (standalone/no-assignment regression), plus direct public-getter module proof where applicable.
-- [ ] Document exact foundation scope; leave per-connection storage/control/OAuth/CLI/TUI integration checklist open in M15/roadmap.
+- [x] Fresh whole-change review and bounded RED/GREEN correction of CONNECT credential and custom protocol-pool ownership. NaN value-type cache-key minor remains explicitly deferred/bounded.
+- [x] Install-all and installed HTTP-followup/public-getter regression passed race/count3 (54.696s); real control=serving=529, bundle v9 valid, config unchanged. No assignment configuration claim.
+- [x] Exact foundation acceptance documented; per-connection storage/control/OAuth/CLI/TUI integration remains open in M15/roadmap.
+
+Result: [acceptance](../../NETWORK_CLIENT_PRIMITIVE_ACCEPTANCE.md).
 
 Completion of this finite foundation is not completion of the user goal. The
 spec's remaining integration list governs the next implementation stage.
