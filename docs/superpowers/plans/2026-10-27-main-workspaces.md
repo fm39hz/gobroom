@@ -29,27 +29,31 @@ are owner-fenced. Sidebar and main selections remain independent.
 
 ## Task 1: Typed collections
 
-- [ ] Add projection tests for account isolation, saved order and missing refs; RED.
-- [ ] Implement buildWorkspaceCatalog using existing typed view builders; GREEN.
+- [x] Add projection tests for account isolation, saved order and missing refs; RED.
+- [x] Implement buildWorkspaceCatalog using existing typed view builders; GREEN.
 
 ## Task 2: Main ownership and model drafts
 
-- [ ] Test Enter/0 opens main collection, j/k/Space affect main only, drill/back,
+- [x] Test Enter/0 opens main collection, j/k/Space affect main only, drill/back,
   filter, staged add/remove/order/weight, save/cancel and owner-safe replies; RED.
-- [ ] Implement workspace state, rendering, context keys and typed save payloads.
-- [ ] Replace legacy focusInspector naming and main-to-sidebar forwarding.
-- [ ] Update old interaction tests to the new contract, without compatibility shims.
+- [x] Implement workspace state, rendering, context keys and typed save payloads.
+- [x] Replace legacy focusInspector naming and main-to-sidebar forwarding.
+- [x] Update old interaction tests to the new contract, without compatibility shims.
 
 ## Task 3: Provider and connection actions
 
-- [ ] Test scoped connection edit/test/discovery, creation and availability drilldown.
-- [ ] Bind existing forms/setup/network actions to explicit main context identity.
-- [ ] Ensure empty/unsupported contexts have honest actions and safe refresh.
+- [x] Test scoped connection edit/test/discovery, creation and availability drilldown.
+- [x] Bind existing forms/setup/network actions to explicit main context identity.
+- [x] Ensure empty/unsupported contexts have honest actions and safe refresh.
 
 ## Task 4: Acceptance and delivery
 
-- [ ] Full root/module tests and vet, focused race, independent review/fix pass.
-- [ ] Commit checkpoints, make install-all and installed CLI verification.
-- [ ] Exercise installed TUI with actual configured providers without saving
+- [x] Full root/module tests and vet, focused race, independent review/fix pass.
+- [x] Commit checkpoints, make install-all and installed CLI verification.
+- [x] Exercise installed TUI with actual configured providers without saving
   unrequested graph/credential changes or retrying blocked OpenRouter inference.
-- [ ] Record delivered boundaries and update product/UX status honestly.
+- [x] Record delivered boundaries and update product/UX status honestly.
+
+Executed evidence: [main workspace acceptance](../../MAIN_WORKSPACE_ACCEPTANCE.md).
+This plan delivers the explicitly scoped core slice, not every deferred
+operation in the normalized inventory.

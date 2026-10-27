@@ -5,6 +5,14 @@ percentage or a parity claim. The [roadmap](IMPLEMENTATION_PLAN.md) owns
 milestone status, [use cases](USE_CASES.md) own product acceptance, and
 [M15 conformance](M15_CONFORMANCE.md) records architecture evidence.
 
+The [main-workspace delivery](MAIN_WORKSPACE_ACCEPTANCE.md) replaces the
+inspector-first management path: Provider/Connection inventories and ordered
+Physical sources/Combo members now have main-owned cursor, filters, selection,
+parent navigation and staged saves. The installed TUI was checked through
+draft/add/drill/discard and scoped connection editor/network-picker flows;
+the real graph/credential fingerprint stayed unchanged. Advanced batch,
+runtime recovery/trace and hosted client-access controls remain separate work.
+
 Latest installed checkpoint: stored versioned network profiles/assignments now
 reach daemon consumers and CLI/TUI controls. Review fixes close provider-cascade
 cleanup, post-commit network publication under frontend cancellation and private
