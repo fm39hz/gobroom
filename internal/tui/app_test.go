@@ -20,6 +20,7 @@ import (
 	"github.com/fm39hz/gobroom/internal/discovery"
 	"github.com/fm39hz/gobroom/internal/extensions"
 	"github.com/fm39hz/gobroom/internal/kernel"
+	"github.com/fm39hz/gobroom/internal/normalize"
 	"github.com/fm39hz/gobroom/internal/provider"
 	"github.com/fm39hz/gobroom/internal/store"
 )
@@ -1111,6 +1112,31 @@ func TestDiscoveredPhysicalComboOnboardingPublishesThroughModelsAPI(t *testing.T
 
 func TestConnectionModelListToPublicComboOnboardingEndToEnd(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if strings.HasSuffix(request.URL.Path, "/chat/completions") {
+			var body struct {
+				Model  string `json:"model"`
+				Stream bool   `json:"stream"`
+			}
+			if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
+				t.Errorf("decode upstream chat request: %v", err)
+				http.Error(writer, "bad request", http.StatusBadRequest)
+				return
+			}
+			wantKey := map[string]string{"qwen/qwen3.7-max:free": "Bearer xkiro-test-key", "qwen3.7-max": "Bearer ocg-test-key"}[body.Model]
+			if wantKey == "" || request.Header.Get("Authorization") != wantKey {
+				t.Errorf("upstream chat model/credential mismatch: model=%q authorization=%q", body.Model, request.Header.Get("Authorization"))
+				http.Error(writer, "unexpected model or credential", http.StatusUnauthorized)
+				return
+			}
+			if body.Stream {
+				writer.Header().Set("Content-Type", "text/event-stream")
+				_, _ = io.WriteString(writer, "data: {\"id\":\"fixture\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"streamed answer\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"fixture\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+				return
+			}
+			writer.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(writer, `{"id":"fixture","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":"json answer"},"finish_reason":"stop"}]}`)
+			return
+		}
 		var models string
 		switch request.URL.Path {
 		case "/xkiro/v1/models":
@@ -1175,6 +1201,20 @@ func TestConnectionModelListToPublicComboOnboardingEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	apiServer := api.NewServerWithRuntimeBindings(db, bindings, strategyCatalog)
+	apiServer.SetExecutor(func(ctx context.Context, request normalize.Request, writer http.ResponseWriter) error {
+		engine, err := kernel.New(apiServer.Control().Snapshot(), kernel.AlwaysOpenGate{}, 8)
+		if err != nil {
+			return err
+		}
+		defer engine.Close()
+		for _, binding := range bindings {
+			engine.Adapters[binding.AdapterID] = binding.Adapter
+		}
+		engine.AcquireCredential = func(ctx context.Context, route kernel.Route) (*kernel.CredentialLease, error) {
+			return discoveryService.AcquireCredential(ctx, route, kernel.CredentialLeaseScopeForRoute(route))
+		}
+		return engine.Execute(ctx, request, kernel.Credential{}, writer)
+	})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	socket := t.TempDir() + "/complete-onboarding.sock"
@@ -1367,6 +1407,14 @@ func TestConnectionModelListToPublicComboOnboardingEndToEnd(t *testing.T) {
 			t.Fatalf("refresh command returned %T, want batch or fetchMsg", batch)
 		}
 	}
+	typeIntoActiveField := func(value string) {
+		t.Helper()
+		_, _ = model.Update(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
+		_, _ = model.Update(tea.KeyPressMsg{Code: 'k', Mod: tea.ModCtrl})
+		for _, character := range value {
+			_, _ = model.Update(tea.KeyPressMsg{Code: character, Text: string(character)})
+		}
+	}
 	for _, item := range []struct{ name, prefix, key string }{
 		{"XKiro", "xkiro", "xkiro-test-key"},
 		{"OCG", "ocg", "ocg-test-key"},
@@ -1455,7 +1503,7 @@ func TestConnectionModelListToPublicComboOnboardingEndToEnd(t *testing.T) {
 		}
 		t.Fatalf("imported provider variants did not become one Physical review: method=%q sources=%d status=%q", method, sourceCount, model.status)
 	}
-	model.form.inputs[0].SetValue("qwen-3.7-max")
+	typeIntoActiveField("qwen-3.7-max")
 	_, savePhysical := model.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 	run("Physical save", savePhysical)
 	physical, err := db.PhysicalModel("qwen-3.7-max")
@@ -1472,7 +1520,7 @@ func TestConnectionModelListToPublicComboOnboardingEndToEnd(t *testing.T) {
 	if model.form == nil || len(model.form.typedMembers) != 1 || model.form.typedMembers[0].ID != physical.Name {
 		t.Fatalf("Combo form did not preselect imported Physical: %#v", model.form)
 	}
-	model.form.inputs[0].SetValue("junior")
+	typeIntoActiveField("junior")
 	_, saveCombo := model.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 	run("Combo save", saveCombo)
 	model.activeTabs[dashboardModels] = 2
@@ -1494,6 +1542,43 @@ func TestConnectionModelListToPublicComboOnboardingEndToEnd(t *testing.T) {
 	}
 	if len(published.Data) != 1 || published.Data[0]["id"] != "junior" {
 		t.Fatalf("full connection onboarding published=%#v, want only junior", published.Data)
+	}
+	for _, chatCase := range []struct {
+		name, body, want string
+	}{
+		{"JSON", `{"model":"junior","stream":false,"messages":[{"role":"user","content":"hello"}]}`, "json answer"},
+		{"SSE", `{"model":"junior","stream":true,"messages":[{"role":"user","content":"hello"}]}`, "streamed answer"},
+	} {
+		t.Run("public chat "+chatCase.name, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(chatCase.body))
+			request.Header.Set("Content-Type", "application/json")
+			recorder := httptest.NewRecorder()
+			apiServer.HandlerWithOptions(api.HandlerOptions{DataPlane: true}).ServeHTTP(recorder, request)
+			if recorder.Code != http.StatusOK {
+				t.Fatalf("POST /v1/chat/completions status=%d body=%s", recorder.Code, recorder.Body.String())
+			}
+			if chatCase.name == "JSON" {
+				var response struct {
+					Choices []struct {
+						Message struct {
+							Content string `json:"content"`
+						} `json:"message"`
+						FinishReason string `json:"finish_reason"`
+					} `json:"choices"`
+				}
+				if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+					t.Fatalf("decode public JSON chat response: %v; body=%s", err, recorder.Body.String())
+				}
+				if len(response.Choices) != 1 || response.Choices[0].Message.Content != chatCase.want || response.Choices[0].FinishReason != "stop" {
+					t.Fatalf("public JSON completion=%#v, want assistant content %q and terminal finish_reason stop", response.Choices, chatCase.want)
+				}
+				return
+			}
+			body := recorder.Body.String()
+			if !strings.Contains(body, `"content":"`+chatCase.want+`"`) || !strings.Contains(body, `"finish_reason":"stop"`) || strings.Count(body, "data: [DONE]") != 1 {
+				t.Fatalf("public SSE response lacks content, terminal finish reason, or exactly one DONE marker: %q", body)
+			}
+		})
 	}
 }
 

@@ -524,7 +524,7 @@ func (m *app) rebuildStrategyPicker() {
 	for _, definition := range m.strategyCatalog {
 		items = append(items, strategyEntry(definition))
 	}
-	_ = m.strategyPicker.SetItems(items)
+	_ = setSearchItems(&m.strategyPicker, items)
 }
 
 func strategyEntry(definition kernel.StrategyDefinition) entry {
@@ -570,7 +570,7 @@ func (m *app) openStrategyPicker() tea.Cmd {
 func (m *app) updateStrategyPickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	keyText := msg.String()
 	if m.strategyPicker.FilterState() == list.Filtering {
-		updated, cmd := m.strategyPicker.Update(msg)
+		updated, cmd := updateSearchList(m.strategyPicker, msg)
 		m.strategyPicker = updated
 		return m, cmd
 	}
@@ -625,7 +625,7 @@ func (m *app) updateStrategyPickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) 
 		m.resize()
 		return m, nil
 	}
-	updated, cmd := m.strategyPicker.Update(msg)
+	updated, cmd := updateSearchList(m.strategyPicker, msg)
 	m.strategyPicker = updated
 	return m, cmd
 }
@@ -642,7 +642,7 @@ func formFieldIndex(form *formState, key string) int {
 func (m *app) updateModelImportKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	keyText := msg.String()
 	if m.importPicker.FilterState() == list.Filtering {
-		updated, cmd := m.importPicker.Update(msg)
+		updated, cmd := updateSearchList(m.importPicker, msg)
 		m.importPicker = updated
 		return m, cmd
 	}
@@ -688,7 +688,7 @@ func (m *app) updateModelImportKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.resize()
 		return m, m.invoke("providers.refresh_models", map[string]any{"nodeID": m.importPreview.ProviderNodeID, "connectionID": m.importPreview.ConnectionID, "modelIDs": selected})
 	}
-	updated, cmd := m.importPicker.Update(msg)
+	updated, cmd := updateSearchList(m.importPicker, msg)
 	m.importPicker = updated
 	return m, cmd
 }
@@ -866,7 +866,7 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.importSelected[model.ID] = true
 				}
 			}
-			_ = m.importPicker.SetItems(items)
+			_ = setSearchItems(&m.importPicker, items)
 			m.importPicker.ResetFilter()
 			m.importPicker.GoToStart()
 			m.mode = modeModelImport
@@ -954,7 +954,7 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	if m.mode == modeNetworkPicker {
-		updated, cmd := m.picker.Update(msg)
+		updated, cmd := updateSearchList(m.picker, msg)
 		m.picker = updated
 		return m, cmd
 	}
@@ -1120,7 +1120,7 @@ func (m *app) updateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	current := m.active()
 	if current.list.FilterState() == list.Filtering {
-		updated, cmd := current.list.Update(msg)
+		updated, cmd := updateSearchList(current.list, msg)
 		current.list = updated
 		m.syncDetail()
 		return m, cmd
@@ -1565,7 +1565,7 @@ func (m *app) updateDashboardAction(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.lastG {
 		m.lastG = false
 	}
-	updated, cmd := current.list.Update(msg)
+	updated, cmd := updateSearchList(current.list, msg)
 	current.list = updated
 	m.syncDetail()
 	m.captureProviderContext()
@@ -1808,7 +1808,7 @@ func (m *app) setPaneItems(index int, items []entry) tea.Cmd {
 		converted = append(converted, item)
 	}
 	panel.items = items
-	cmd := panel.list.SetItems(converted)
+	cmd := setSearchItems(&panel.list, converted)
 	if selectedKey != "" {
 		for row, item := range items {
 			if item.key == selectedKey {
@@ -1833,7 +1833,7 @@ func (m *app) setPickerItems(items []entry) {
 	for _, item := range items {
 		converted = append(converted, item)
 	}
-	_ = m.picker.SetItems(converted)
+	_ = setSearchItems(&m.picker, converted)
 	if m.width > 0 {
 		m.picker.SetSize(max(20, m.width*60/100), max(4, m.height-12))
 	}
@@ -2074,7 +2074,7 @@ func (m *app) openTypedMemberPicker() tea.Cmd {
 	}
 	pickerFilterState := m.picker.FilterState()
 	pickerFilterText := m.picker.FilterInput.Value()
-	_ = m.picker.SetItems(converted)
+	_ = setSearchItems(&m.picker, converted)
 	if pickerFilterState != list.Unfiltered {
 		m.picker.SetFilterText(pickerFilterText)
 		if pickerFilterState == list.Filtering {
@@ -2096,7 +2096,7 @@ func (m *app) updateSourcePickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	keyText := msg.String()
 	if m.picker.FilterState() == list.Filtering {
-		updated, cmd := m.picker.Update(msg)
+		updated, cmd := updateSearchList(m.picker, msg)
 		m.picker = updated
 		return m, cmd
 	}
@@ -2198,7 +2198,7 @@ func (m *app) updateSourcePickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
-	updated, cmd := m.picker.Update(msg)
+	updated, cmd := updateSearchList(m.picker, msg)
 	m.picker = updated
 	return m, cmd
 }
@@ -2370,7 +2370,7 @@ func (m *app) rebuildComboMemberItems(target modelReference) {
 	}
 	filterState := m.memberPicker.FilterState()
 	filterText := m.memberPicker.FilterInput.Value()
-	_ = m.memberPicker.SetItems(converted)
+	_ = setSearchItems(&m.memberPicker, converted)
 	if filterState != list.Unfiltered {
 		m.memberPicker.SetFilterText(filterText)
 		if filterState == list.Filtering {
@@ -2399,7 +2399,7 @@ func (m *app) updateComboPickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		focused = &m.memberPicker
 	}
 	if focused.FilterState() == list.Filtering {
-		updated, cmd := focused.Update(msg)
+		updated, cmd := updateSearchList(*focused, msg)
 		*focused = updated
 		return m, cmd
 	}
@@ -2501,7 +2501,7 @@ func (m *app) updateComboPickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 	}
-	updated, cmd := focused.Update(msg)
+	updated, cmd := updateSearchList(*focused, msg)
 	*focused = updated
 	return m, cmd
 }

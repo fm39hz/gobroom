@@ -39,6 +39,14 @@ reload: ## reload daemon snapshot over IPC
 test: test-external-provider-module ## unit and integration tests, including the separate-module provider API
 	go test ./...
 
+.PHONY: test-provider-e2e test-live-providers
+test-provider-e2e: ## actionable TUI -> daemon -> JSON/SSE -> restart (fake upstream)
+	go test ./internal/tui -run '^Test(TUICatalogSearchFiltersActualVisibleRows|ConnectionModelListToPublicComboOnboardingEndToEnd|ProviderTUIWorkflowReachesDaemonInferenceAndRestart)$$' -count=1
+
+test-live-providers: ## opt-in real provider TUI workflow (mutates test models; incurs upstream usage)
+	@test -n "$(GOBROOM_LIVE_IPC)" && test -n "$(GOBROOM_LIVE_CASES_FILE)" || { echo 'Set GOBROOM_LIVE_IPC and GOBROOM_LIVE_CASES_FILE explicitly' >&2; exit 1; }
+	GOBROOM_LIVE_IPC="$(GOBROOM_LIVE_IPC)" GOBROOM_LIVE_CASES_FILE="$(GOBROOM_LIVE_CASES_FILE)" go test ./internal/tui -run '^TestLiveProviderTUIWorkflow$$' -count=1 -v -timeout=5m
+
 check-installed-cli:
 	@case "$(GOBROOM_TEST_CLI)" in /*) ;; *) echo 'Set GOBROOM_TEST_CLI to the absolute installed CLI path' >&2; exit 1;; esac
 	@test -f "$(GOBROOM_TEST_CLI)" && test -x "$(GOBROOM_TEST_CLI)" || { echo 'GOBROOM_TEST_CLI must be an executable file' >&2; exit 1; }
@@ -93,6 +101,11 @@ test-installed-http-followups: check-installed-cli ## scoped provider polling th
 .PHONY: test-installed-network-client-foundation
 test-installed-network-client-foundation: check-installed-cli ## standalone network-getter and installed follow-up regression (not connection config)
 	cd examples/external-provider-module && GOWORK=off GOBROOM_TEST_CLI="$(GOBROOM_TEST_CLI)" go test ./... -run '^Test(PublicNetworkClientGetterPreservesStandaloneClient|IndependentModuleHTTPFollowups|InstalledCLIHTTPFollowups|HTTPFollowupDefaultPolicyUsesTypedBinding)$$' -race -count=3
+
+.PHONY: test-installed-connection-networks
+test-installed-connection-networks: check-installed-cli ## stored profiles through installed CLI, public endpoint and restart
+	GOBROOM_TEST_CLI="$(GOBROOM_TEST_CLI)" go test ./internal/daemon -run '^Test(InstalledCLIConnectionNetworkWorkflow|NetworkProfileControlsKeepOptionsPrivateAndRejectBadReplacement)$$' -race -count=3
+	cd examples/external-provider-module && GOWORK=off go test ./... -run '^TestExternalModuleNetworkPlan' -race -count=3
 
 test-conformance: test-conformance-transform-boundaries test-external-provider-module ## architectural extension change simulations (M15)
 	go test ./cmd/gobroom -run '^TestTransform' -count=1

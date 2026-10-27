@@ -64,7 +64,7 @@ func (m *app) openNetworkPicker() tea.Cmd {
 	m.mode, m.focus, m.pickerTarget = modeNetworkPicker, focusInspector, "network"
 	clear(m.pickerSelected)
 	m.picker.ResetFilter()
-	_ = m.picker.SetItems(nil)
+	_ = setSearchItems(&m.picker, nil)
 	m.lastError = ""
 	m.status = "loading safe network profiles and assignments…"
 	m.resize()
@@ -174,7 +174,7 @@ func (m *app) handleNetworkResult(message networkResultMsg) tea.Cmd {
 			payload:     profile,
 		})
 	}
-	_ = m.picker.SetItems(items)
+	_ = setSearchItems(&m.picker, items)
 	m.picker.Select(selectedIndex)
 	m.status = "choose a profile · Enter applies · d clears only after confirmation"
 	m.resize()
@@ -189,7 +189,7 @@ func (m *app) closeNetworkPicker() {
 	m.network = nil
 	m.mode, m.pickerTarget = modeBrowse, ""
 	m.picker.ResetFilter()
-	_ = m.picker.SetItems(nil)
+	_ = setSearchItems(&m.picker, nil)
 	clear(m.pickerSelected)
 	m.confirmMethod, m.confirmTitle, m.confirmAction, m.confirmParams = "", "", "", nil
 	m.syncDetail()
@@ -209,7 +209,7 @@ func (m *app) updateNetworkPickerKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	if m.picker.FilterState() == list.Filtering {
-		updated, cmd := m.picker.Update(msg)
+		updated, cmd := updateSearchList(m.picker, msg)
 		m.picker = updated
 		return cmd
 	}
@@ -246,7 +246,7 @@ func (m *app) updateNetworkPickerKey(msg tea.KeyPressMsg) tea.Cmd {
 		// This context has one list; block navigation resumes after Esc.
 		return nil
 	}
-	updated, cmd := m.picker.Update(msg)
+	updated, cmd := updateSearchList(m.picker, msg)
 	m.picker = updated
 	return cmd
 }
