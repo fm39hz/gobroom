@@ -428,14 +428,23 @@ func (s *Store) DeleteProviderNode(id string) error {
 	if id == "" {
 		return fmt.Errorf("provider node ID is required")
 	}
-	result, err := s.DB.Exec(`DELETE FROM provider_nodes WHERE id=?`, id)
+	ctx := context.Background()
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := removeProviderNetworkAssignmentsInTx(ctx, tx, id); err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, `DELETE FROM provider_nodes WHERE id=?`, id)
 	if err != nil {
 		return err
 	}
 	if count, _ := result.RowsAffected(); count == 0 {
 		return fmt.Errorf("provider node %q not found", id)
 	}
-	return nil
+	return tx.Commit()
 }
 
 func (s *Store) Connections(nodeID string) ([]ConnectionRecord, error) {

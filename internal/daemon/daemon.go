@@ -332,7 +332,7 @@ func (d *Daemon) Start(ctx context.Context) error {
 	}
 	d.strategyDefinitions = d.strategyCatalog.Definitions()
 	if startupBundle != nil {
-		if _, err := d.networkConfigForBundle(ctx, *startupBundle, extensionSnapshot); err != nil {
+		if _, err := d.networkAssignmentsForBundle(ctx, *startupBundle, extensionSnapshot); err != nil {
 			_ = s.Close()
 			return fmt.Errorf("validate startup network requirements: %w", err)
 		}
@@ -1956,7 +1956,7 @@ func (d *Daemon) runtimeForBundle(bundle controlplane.ConfigBundle) (*provider.R
 	if err != nil {
 		return nil, nil, err
 	}
-	if _, err := d.networkConfigForBundle(context.Background(), bundle, catalog); err != nil {
+	if _, err := d.networkAssignmentsForBundle(context.Background(), bundle, catalog); err != nil {
 		return nil, nil, err
 	}
 	if err := controlplane.ValidateBundleRuntime(bundle, strategies, bindings); err != nil {

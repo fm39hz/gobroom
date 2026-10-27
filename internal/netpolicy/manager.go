@@ -332,5 +332,16 @@ func (r *bindingRoundTripper) RoundTrip(req *http.Request) (*http.Response, erro
 		}
 		return nil, err
 	}
-	return r.transport.RoundTrip(req)
+	response, err := r.transport.RoundTrip(req)
+	if err != nil {
+		return response, &transportFailure{cause: err}
+	}
+	return response, nil
 }
+
+// Preserve classification and cancellation identity without publishing dial
+// errors that can contain private proxy or relay addresses and credentials.
+type transportFailure struct{ cause error }
+
+func (e *transportFailure) Error() string { return "network request failed" }
+func (e *transportFailure) Unwrap() error { return e.cause }

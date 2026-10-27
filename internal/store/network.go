@@ -117,6 +117,39 @@ func RemoveConnectionNetworkAssignmentInTx(ctx context.Context, tx *sql.Tx, conn
 	return writeNetworkConfig(ctx, tx, cfg.Revision, &cfg)
 }
 
+// Clear all children in one revision before the provider's cascading deletion.
+func removeProviderNetworkAssignmentsInTx(ctx context.Context, tx *sql.Tx, providerID string) error {
+	cfg, err := readNetworkConfig(ctx, tx)
+	if err != nil {
+		return err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM connections WHERE provider_node_id=?`, providerID)
+	if err != nil {
+		return err
+	}
+	changed := false
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		if _, exists := cfg.Assignments[id]; exists {
+			delete(cfg.Assignments, id)
+			changed = true
+		}
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	if !changed {
+		return nil
+	}
+	return writeNetworkConfig(ctx, tx, cfg.Revision, &cfg)
+}
+
 // All validation happens before the single SQL write, so validation failures
 // leave no network change even if a helper's caller commits its transaction.
 func writeNetworkConfig(ctx context.Context, tx *sql.Tx, revision uint64, cfg *netpolicy.Config) error {

@@ -23,6 +23,34 @@ func privateNetworkFixture(connectionID string) netpolicy.Config {
 	}
 }
 
+func TestDeleteProviderRemovesCascadingNetworkAssignments(t *testing.T) {
+	s, connection := newCredentialRevisionFixture(t)
+	defer s.Close()
+	second, err := s.CreateConnection(CreateConnectionInput{ProviderNodeID: connection.ProviderNodeID, Name: "second", CredentialType: "api_key", Secret: "second-key"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := privateNetworkFixture(connection.ID)
+	cfg.Assignments[second.ID] = "private-proxy"
+	saved, err := s.CompareAndSwapNetworkConfig(t.Context(), 0, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteProviderNode(connection.ProviderNodeID); err != nil {
+		t.Fatal(err)
+	}
+	after, err := s.NetworkConfig(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(after.Assignments) != 0 || !reflect.DeepEqual(after.Profiles, saved.Profiles) || after.Revision != saved.Revision+1 {
+		t.Fatal("provider deletion must atomically clear all child assignments and preserve private profiles")
+	}
+	if _, err := s.CompareAndSwapNetworkConfig(t.Context(), after.Revision, after); err != nil {
+		t.Fatalf("provider deletion left unusable network configuration: %v", err)
+	}
+}
+
 func requireNetworkConfig(t *testing.T, s *Store, want netpolicy.Config) {
 	t.Helper()
 	got, err := s.NetworkConfig(context.Background())

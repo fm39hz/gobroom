@@ -316,10 +316,10 @@ func decodeNetworkParams(params map[string]any, target any) error {
 	return jsonvalue.UnmarshalStrict(raw, target)
 }
 
-func (d *Daemon) networkConfigForBundle(ctx context.Context, bundle controlplane.ConfigBundle, catalog *extensions.Snapshot) (netpolicy.Config, error) {
+func (d *Daemon) networkAssignmentsForBundle(ctx context.Context, bundle controlplane.ConfigBundle, catalog *extensions.Snapshot) (map[string]netpolicy.Assignment, error) {
 	cfg, err := d.store.NetworkConfig(ctx)
 	if err != nil {
-		return netpolicy.Config{}, err
+		return nil, err
 	}
 	profiles := make(map[string]netpolicy.Profile, len(cfg.Profiles))
 	for _, profile := range cfg.Profiles {
@@ -330,23 +330,21 @@ func (d *Daemon) networkConfigForBundle(ctx context.Context, bundle controlplane
 		for _, required := range bundle.Network.Profiles {
 			installed, ok := profiles[required.ID]
 			if !ok || installed.Transport != required.Transport {
-				return netpolicy.Config{}, errors.New("required private network profile is unavailable or has a different transport contract")
+				return nil, errors.New("required private network profile is unavailable or has a different transport contract")
 			}
 		}
 		for connection, profile := range bundle.Network.Assignments {
 			cfg.Assignments[connection] = profile
 		}
 	}
-	if _, err := compileNetworkAssignments(cfg, bundle.Connections, catalog); err != nil {
-		return netpolicy.Config{}, err
-	}
-	return cfg, nil
+	return compileNetworkAssignments(cfg, bundle.Connections, catalog)
 }
 
 func (d *Daemon) applyNetworkBundle(ctx context.Context, bundle controlplane.ConfigBundle, strategies *kernel.StrategyCatalog) error {
 	d.networkMu.Lock()
 	defer d.networkMu.Unlock()
-	if _, err := d.networkConfigForBundle(ctx, bundle, strategies.Extensions()); err != nil {
+	assignments, err := d.networkAssignmentsForBundle(ctx, bundle, strategies.Extensions())
+	if err != nil {
 		return err
 	}
 	if err := controlplane.ApplyBundle(d.store, bundle, strategies); err != nil {
@@ -355,5 +353,11 @@ func (d *Daemon) applyNetworkBundle(ctx context.Context, bundle controlplane.Con
 	if d.networks == nil {
 		return nil
 	}
-	return d.reloadNetworksLocked(ctx)
+	// Once persistence commits, publication is daemon-owned. Frontend
+	// cancellation must not leave the old network authority active.
+	if err := d.networks.Replace(assignments); err != nil {
+		d.networks.Close()
+		return err
+	}
+	return nil
 }
