@@ -37,6 +37,10 @@ type setupFormMsg struct {
 }
 
 func (m *app) invokeSetup(method string, params map[string]any) tea.Cmd {
+	if method == "auth.setup.start" {
+		m.setupAutoOpenRevoked = false
+		m.setupConnectionID, _ = params["connectionID"].(string)
+	}
 	epoch, sessionID, path := m.setupEpoch, m.setupSessionID, m.ipcPath
 	revision := m.setupView.Revision
 	actionID, _ := params["actionID"].(string)
@@ -132,6 +136,7 @@ func (m *app) openSetupInput() tea.Cmd {
 		return nil
 	}
 	m.setupAutoOpen = true
+	m.setupAutoOpenRevoked = false
 	m.setupInputPane = m.activeContextIndex()
 	if len(m.raw[sectionExtensionCatalog]) == 0 {
 		m.pendingSetupInput = true
@@ -272,11 +277,12 @@ func (m *app) handleSetupResult(message setupResultMsg) tea.Cmd {
 	}
 	editing := m.form != nil && m.form.setup != nil
 	changed := m.setupView.SessionID != view.SessionID || m.setupView.Revision != view.Revision || !reflect.DeepEqual(m.setupView.Actions, view.Actions)
-	autoOpen := m.setupAutoOpen || (message.method == "auth.setup.advance") || (editing && changed)
+	autoOpen := !m.setupAutoOpenRevoked && (m.setupAutoOpen || (message.method == "auth.setup.advance") || (editing && changed))
 	if changed || view.Status != "awaiting_user" {
 		m.discardSetupInput()
 	}
 	m.setupView, m.setupSessionID = view, view.SessionID
+	m.setupConnectionID = view.ConnectionID
 	m.setupStartPending, m.setupSubmitting, m.setupNeedsRefresh, m.loading = false, false, false, false
 	m.lastError = ""
 	var actions strings.Builder

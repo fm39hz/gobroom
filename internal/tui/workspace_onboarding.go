@@ -43,8 +43,36 @@ func (m *app) groupWorkspaceRoutes() {
 func (m *app) fenceWorkspaceInput() {
 	m.discardSetupInput()
 	m.setupAutoOpen = false
+	m.setupAutoOpenRevoked = true
 	m.pendingSetupInput = false
 	m.setupInputNonce++
+}
+
+func (m *app) cancelWorkspaceSetup() tea.Cmd {
+	w := m.workspace
+	account, ok := w.owner.payload.(connection)
+	if !ok {
+		if row := w.selectedEntry(); row != nil {
+			account, ok = row.payload.(connection)
+		}
+	}
+	if !ok {
+		w.err = "select an account before cancelling setup"
+		return nil
+	}
+	return m.cancelSetupForAccount(account)
+}
+
+func (m *app) cancelSetupForAccount(account connection) tea.Cmd {
+	owner := m.setupView.ConnectionID
+	if owner == "" {
+		owner = m.setupConnectionID
+	}
+	if owner == "" || account.ID != owner {
+		m.status = "no authorization owned by this account; other sessions are unchanged"
+		return nil
+	}
+	return m.cancelSetup()
 }
 
 func (m *app) probeWorkspaceRoute() {
@@ -82,6 +110,10 @@ func (m *app) startWorkspaceSetup() tea.Cmd {
 	if !ok {
 		return nil
 	}
+	return m.startSetupForAccount(account)
+}
+
+func (m *app) startSetupForAccount(account connection) tea.Cmd {
 	if m.setupSubmitting || m.setupStartPending || m.setupCancelPending {
 		m.status = "connection setup request is pending"
 		return nil

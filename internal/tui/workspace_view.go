@@ -41,6 +41,9 @@ func (m *app) renderWorkspace() string {
 		header += " · saving"
 	}
 	if w.leaving {
+		if w.quitAfterLeave {
+			return header + "\n\nQuit and discard unsaved changes in the navigation stack? y discard · n/Esc keep editing"
+		}
 		return header + "\n\nDiscard unsaved changes? y discard · n/Esc keep editing"
 	}
 	width := max(20, m.detail.Width())

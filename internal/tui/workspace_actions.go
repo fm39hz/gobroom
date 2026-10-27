@@ -114,6 +114,7 @@ func (m *app) updateWorkspaceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		switch k {
 		case "n", "esc":
 			w.leaving = false
+			w.quitAfterLeave = false
 		case "y", "Y":
 			quit := w.quitAfterLeave
 			parent := w.parent
@@ -144,10 +145,16 @@ func (m *app) updateWorkspaceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "esc":
 		return m, m.leaveWorkspace()
 	case "q":
-		if w.dirty {
-			w.leaving = true
-			w.quitAfterLeave = true
-			return m, nil
+		for current := w; current != nil; current = current.parent {
+			if current.busy {
+				w.err = "a save is still pending; wait before quitting"
+				return m, nil
+			}
+			if current.dirty {
+				w.leaving = true
+				w.quitAfterLeave = true
+				return m, nil
+			}
 		}
 		return m, tea.Quit
 	case "ctrl+c":
@@ -309,7 +316,7 @@ func (m *app) updateWorkspaceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "D":
 		return m, m.startWorkspaceSetup()
 	case "O":
-		return m, m.cancelSetup()
+		return m, m.cancelWorkspaceSetup()
 	case "m":
 		if owner, ok := w.owner.payload.(connection); ok {
 			m.form = newCustomModelForm(owner.ProviderNodeID, []string{owner.ID}, nil)

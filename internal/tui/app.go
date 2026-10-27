@@ -314,38 +314,40 @@ type app struct {
 	sourceItems         []entry
 	pickerTarget        string
 
-	status             string
-	previewExtra       string
-	previewTitle       string
-	previewKey         string
-	pendingPreviewKey  string
-	usageDetailEpoch   uint64
-	usageDetailPreview *usageDetailRequest
-	lastError          string
-	loading            bool
-	confirmTitle       string
-	confirmMethod      string
-	confirmParams      map[string]any
-	confirmAction      string
-	lastG              bool
-	setupSessionID     string
-	setupEpoch         uint64
-	setupView          daemon.AuthorizationSetupView
-	setupSubmitting    bool
-	setupCancelPending bool
-	setupStartPending  bool
-	setupStartCancel   context.CancelFunc
-	setupActionIndex   int
-	setupInputNonce    uint64
-	setupFormPending   bool
-	pendingSetupInput  bool
-	setupInputPane     int
-	setupAutoOpen      bool
-	setupNeedsRefresh  bool
-	setupPollID        uint64
-	network            *networkPickerState
-	networkEpoch       uint64
-	networkAssignments map[string]string
+	status               string
+	previewExtra         string
+	previewTitle         string
+	previewKey           string
+	pendingPreviewKey    string
+	usageDetailEpoch     uint64
+	usageDetailPreview   *usageDetailRequest
+	lastError            string
+	loading              bool
+	confirmTitle         string
+	confirmMethod        string
+	confirmParams        map[string]any
+	confirmAction        string
+	lastG                bool
+	setupSessionID       string
+	setupEpoch           uint64
+	setupView            daemon.AuthorizationSetupView
+	setupSubmitting      bool
+	setupCancelPending   bool
+	setupStartPending    bool
+	setupStartCancel     context.CancelFunc
+	setupActionIndex     int
+	setupInputNonce      uint64
+	setupFormPending     bool
+	pendingSetupInput    bool
+	setupInputPane       int
+	setupAutoOpen        bool
+	setupAutoOpenRevoked bool
+	setupConnectionID    string
+	setupNeedsRefresh    bool
+	setupPollID          uint64
+	network              *networkPickerState
+	networkEpoch         uint64
+	networkAssignments   map[string]string
 }
 
 func newApp(ipcPath string) *app {
@@ -668,7 +670,7 @@ func (m *app) updateModelImportKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.status = fmt.Sprintf("importing %d selected model IDs with %s…", len(selected), m.importPreview.ConnectionID)
 		}
 		m.resize()
-		return m, m.invoke("providers.refresh_models", map[string]any{"nodeID": m.importPreview.ProviderNodeID, "connectionID": m.importPreview.ConnectionID, "modelIDs": selected})
+		return m, m.scopeWorkspaceCommand(m.invoke("providers.refresh_models", map[string]any{"nodeID": m.importPreview.ProviderNodeID, "connectionID": m.importPreview.ConnectionID, "modelIDs": selected}), m.workspace)
 	}
 	updated, cmd := updateSearchList(m.importPicker, msg)
 	m.importPicker = updated
@@ -774,6 +776,11 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		m.updateLoading()
+		// Child dependencies belong to the main owner, not the sidebar tab.
+		// E.g. Provider -> connections must update on sectionConnections too.
+		if m.workspace != nil {
+			m.syncWorkspace()
+		}
 		if containsIndex(indices, m.activeContextIndex()) {
 			m.lastError = ""
 			m.status = fmt.Sprintf("%d models/items · %s", len(m.active().items), time.Now().Format("15:04:05"))
@@ -1422,34 +1429,21 @@ func (m *app) updateFocusedAction(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 	case "D":
-		if m.setupSubmitting || m.setupStartPending || m.setupCancelPending {
-			m.status = "connection setup request is pending"
-			return m, nil
-		}
-		if m.setupSessionID != "" {
-			if m.setupNeedsRefresh {
-				return m, m.invokeSetup("auth.setup.get", map[string]any{"sessionID": m.setupSessionID})
-			}
-			return m, m.openSetupInput()
-		}
-		if current.definition.id == dashboardConnections {
-			if selected := m.selectedEntry(); selected != nil {
-				if value, ok := selected.payload.(connection); ok {
-					m.setupEpoch++
-					m.discardSetupInput()
-					m.setupView = daemon.AuthorizationSetupView{}
-					m.setupStartPending, m.setupAutoOpen = true, true
-					m.setupInputPane = m.activeContextIndex()
-					m.setupActionIndex = 0
-					m.lastError = ""
-					m.loading = true
-					m.status = "starting connection setup…"
-					return m, m.invokeSetup("auth.setup.start", map[string]any{"connectionID": value.ID, "mode": daemon.AuthorizationSetupResume})
-				}
+		if selected := m.selectedEntry(); selected != nil {
+			if account, ok := selected.payload.(connection); ok {
+				return m, m.startSetupForAccount(account)
 			}
 		}
+		m.status = "select an account before starting authorization"
+		return m, nil
 	case "O":
-		return m, m.cancelSetup()
+		if selected := m.selectedEntry(); selected != nil {
+			if account, ok := selected.payload.(connection); ok {
+				return m, m.cancelSetupForAccount(account)
+			}
+		}
+		m.status = "select the account that owns the authorization"
+		return m, nil
 	case "a":
 		if current.definition.id == dashboardConnections {
 			if selected := m.selectedEntry(); selected != nil {
@@ -1858,22 +1852,6 @@ func (m *app) syncDetail() {
 }
 
 func (m *app) mainPreview(selected entry) string {
-	actions := []string{"Enter / 0  focus Main", "+ / _      resize context"}
-	switch selected.payload.(type) {
-	case providerNode:
-		actions = append(actions, "e            edit provider", "t            test and discover", "c            add connection")
-	case connection:
-		actions = append(actions, "e            edit connection", "N            assign network profile", "t            test model-list endpoint", "T            inference dry-run by exact model ID", "i            import models with this account", "m            add a custom ID for this account", "D            start/resume setup input", "O            cancel connection setup", "d            delete connection")
-	case discoveredRoute:
-		actions = append(actions, "Space        select route", "f            build Physical from selection")
-		if value, ok := selected.payload.(discoveredRoute); ok && value.Kind == "custom" {
-			actions = append(actions, "e            edit this custom ID's connection assignments")
-		}
-	case physicalModel:
-		actions = append(actions, "e            edit policy", "m            edit source candidates", "p            toggle /v1/models exposure", "x            explain effective route order", "c            compose into Combo", "d            delete Physical")
-	case comboModel:
-		actions = append(actions, "e            edit strategy", "m            edit members", "p            toggle /v1/models exposure", "x            explain effective route order", "c            compose nested Combo", "d            delete Combo")
-	}
 	preview := selected.detail
 	if value, ok := selected.payload.(connection); ok && m.networkAssignments != nil {
 		profileID := m.networkAssignments[value.ID]
@@ -1893,7 +1871,7 @@ func (m *app) mainPreview(selected entry) string {
 			preview += "\n\n" + title + "\n" + m.previewExtra
 		}
 	}
-	return lipgloss.JoinVertical(lipgloss.Left, preview, "", muted.Render("Actions"), muted.Render(strings.Join(actions, "\n")))
+	return preview
 }
 
 func (m *app) resize() {

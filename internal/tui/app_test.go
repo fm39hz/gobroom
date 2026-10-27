@@ -260,6 +260,8 @@ func TestTUISetupShowsGenericPublicActionsAndPollsDaemon(t *testing.T) {
 func TestTUISetupCancellationUsesGenericSession(t *testing.T) {
 	model := newApp("/tmp/gobroom.sock")
 	model.setupSessionID = "setup-session"
+	model.setupView.ConnectionID = "account-a"
+	model.setPaneItems(model.activeContextIndex(), []entry{{key: "account-a", payload: connection{ID: "account-a", Enabled: true}}})
 	updated, command := model.updateKey(tea.KeyPressMsg{Code: 'O', Text: "O"})
 	model = updated.(*app)
 	if command == nil || !strings.Contains(model.status, "cancelling connection setup") {
