@@ -1,9 +1,10 @@
 # TUI interaction and model-management design
 
-Status: interaction contract and implementation guide. LazyGit-style top-level
-blocks/tabs, keyboard navigation, the separate Combo member/candidate editor,
-and its expose-to-`/v1/models` flow are implemented/tested. Provider onboarding
-and guided Physical curation remain partial and are tracked in the roadmap.
+Status: interaction contract and implementation guide. The main pane owns a
+Provider/Connection/Discovered/Physical/Combo workspace, including its cursor,
+filter, selection and parent stack. Source/member editors are the persistent
+main view, not separate legacy dialogs. Advanced batch/recovery/access controls
+remain partial; see [operation inventory](TUI_OPERATIONS.md).
 
 ## Mental model
 
@@ -284,12 +285,15 @@ The Combo editor splits the main view into ordered members and candidates:
 └──────────────────────────────┴──────────────────────────────────┘
 ```
 
-Within this subcontext, the Combo editor renders the two independently
-focusable lists shown above: `h/l` changes member/candidate pane and `j/k` moves
-only within the focused list. `Space` removes the focused member or toggles a
-candidate into/out of membership. `K/J` reorders only the focused member in the
-ordered-members pane. `Enter` opens its details without losing editor state;
-`Esc` closes details first, then cancels the unsaved editor. `ctrl+s` saves.
+This is the default Combo main workspace. `Enter`/`0` focuses it; `m` is a
+shortcut focusing its candidate column, not a separate editor. `h/l` changes
+member/candidate column and `j/k` moves only within that collection. `Space`
+selects member rows or toggles candidates into/out of the draft; `d` removes
+selected members (the focused member when none are selected). `K/J` reorders
+only the focused member in the ordered list. `Enter` drills into a child;
+`Esc` returns through the parent stack. `v` opens secondary details. Dirty
+exit confirms discard; `ctrl+s` saves. `E` explicitly opens owner metadata,
+and `e` edits a focused child that has a metadata editor.
 Filtering is scoped to the focused list and never mutates membership/order.
 Existing order survives opening the editor, filtering, adding/removing
 candidates and saving. New candidates append in selection order; the saved

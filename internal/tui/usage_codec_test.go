@@ -138,7 +138,7 @@ func TestConnectionSetupPreviewRemainsVisibleAfterAcceptedUsageDetail(t *testing
 	if !strings.Contains(model.previewExtra, privateMarker) || !strings.Contains(model.detail.View(), privateMarker) {
 		t.Fatalf("test did not accept and display Usage17 detail: preview=%q view=%q", model.previewExtra, model.detail.View())
 	}
-	if model.focus == focusInspector {
+	if model.focus == focusMain {
 		_, _ = model.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	}
 	_, _ = model.Update(tea.KeyPressMsg{Code: '2', Text: "2"})
@@ -208,7 +208,7 @@ func TestAcceptedUsageDetailDoesNotRenderInAnotherResourceWithSameKey(t *testing
 			if !strings.Contains(model.previewExtra, privateMarker) || !strings.Contains(model.detail.View(), privateMarker) {
 				t.Fatalf("test did not first accept and display Usage detail17: preview=%q view=%q", model.previewExtra, model.detail.View())
 			}
-			if model.focus == focusInspector {
+			if model.focus == focusMain {
 				_, _ = model.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 			}
 			for _, code := range tt.keys {
@@ -242,7 +242,7 @@ func TestUsageDetailReplyIsRejectedAfterSelectionOrPaneChange(t *testing.T) {
 			results := startUsageCodecCommand(beginUsageCodecRequest(t, model, "17"))
 			pending := awaitUsageCodecRequest(t, arrived)
 			assertUsageCodecRequest(t, pending.request, "17")
-			if model.focus == focusInspector {
+			if model.focus == focusMain {
 				_, _ = model.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 			}
 			if target == "other usage row" {
@@ -305,7 +305,7 @@ func newUsageCodecIPC(t *testing.T) (string, <-chan usageCodecPending) {
 
 func beginUsageCodecRequest(t *testing.T, model *app, id string) tea.Cmd {
 	t.Helper()
-	if model.focus == focusInspector {
+	if model.focus == focusMain {
 		_, _ = model.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	}
 	if selected := model.selectedEntry(); selected == nil || selected.key != id {

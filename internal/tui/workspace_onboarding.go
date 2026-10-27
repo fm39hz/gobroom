@@ -1,0 +1,104 @@
+package tui
+
+import (
+	tea "charm.land/bubbletea/v2"
+	"github.com/fm39hz/gobroom/internal/daemon"
+)
+
+func (m *app) groupWorkspaceRoutes() {
+	w := m.workspace
+	var routes []discoveredRoute
+	var refs []routeReference
+	for _, row := range w.items {
+		if len(w.selected) > 0 && !w.selected[row.key] {
+			continue
+		}
+		if len(w.selected) == 0 {
+			selected := w.selectedEntry()
+			if selected == nil || selected.key != row.key {
+				continue
+			}
+		}
+		if route, ok := row.payload.(discoveredRoute); ok {
+			routes = append(routes, route)
+			refs = append(refs, userAssertedAlias(route.ID))
+		}
+	}
+	if len(routes) == 0 {
+		if route, ok := w.owner.payload.(discoveredRoute); ok {
+			routes = append(routes, route)
+			refs = append(refs, userAssertedAlias(route.ID))
+		} else {
+			w.err = "select upstream model rows first"
+			return
+		}
+	}
+	m.form = m.physicalGroupingForm(routes, refs)
+	m.mode = modeForm
+	m.resize()
+}
+
+// GUI navigation revokes only auto-open/input authority. The daemon's auth
+// session remains alive and can be resumed from the owning connection.
+func (m *app) fenceWorkspaceInput() {
+	m.discardSetupInput()
+	m.setupAutoOpen = false
+	m.pendingSetupInput = false
+	m.setupInputNonce++
+}
+
+func (m *app) probeWorkspaceRoute() {
+	w := m.workspace
+	var account connection
+	var model string
+	switch owner := w.owner.payload.(type) {
+	case connection:
+		account = owner
+		if row := w.selectedEntry(); row != nil {
+			if route, ok := row.payload.(discoveredRoute); ok {
+				model = route.ExternalID
+			}
+		}
+	case discoveredRoute:
+		model = owner.ExternalID
+		if row := w.selectedEntry(); row != nil {
+			account, _ = row.payload.(connection)
+		}
+	}
+	if account.ID == "" {
+		w.err = "enter a source and select an exact account before probing"
+		return
+	}
+	m.form = newInferenceTestForm(account.ID)
+	if index := formFieldIndex(m.form, "modelID"); index >= 0 {
+		m.form.inputs[index].SetValue(model)
+	}
+	m.mode = modeForm
+	m.resize()
+}
+
+func (m *app) startWorkspaceSetup() tea.Cmd {
+	account, ok := m.workspace.owner.payload.(connection)
+	if !ok {
+		return nil
+	}
+	if m.setupSubmitting || m.setupStartPending || m.setupCancelPending {
+		m.status = "connection setup request is pending"
+		return nil
+	}
+	if m.setupSessionID != "" && m.setupView.ConnectionID == account.ID {
+		if m.setupNeedsRefresh {
+			return m.invokeSetup("auth.setup.get", map[string]any{"sessionID": m.setupSessionID})
+		}
+		return m.openSetupInput()
+	}
+	m.setupEpoch++
+	m.discardSetupInput()
+	m.setupSessionID = ""
+	m.setupView = daemon.AuthorizationSetupView{}
+	m.setupStartPending, m.setupAutoOpen = true, true
+	m.setupInputPane = m.activeContextIndex()
+	m.setupActionIndex = 0
+	m.status = "starting connection setup…"
+	return m.invokeSetup("auth.setup.start", map[string]any{"connectionID": account.ID, "mode": daemon.AuthorizationSetupResume})
+}

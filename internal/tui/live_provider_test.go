@@ -253,29 +253,21 @@ func runLiveProviderCase(t *testing.T, ipcPath, baseURL string, client *http.Cli
 	// A per-provider acceptance must explicitly review that set and retain only
 	// its chosen upstream, so paid/free aliases cannot mask each other's result.
 	model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: 'm', Text: "m"})
-	if model.mode != modeSourcePicker || model.pickerTarget != "physical" {
+	if model.mode != modeBrowse || model.workspace == nil || model.workspace.physical == nil {
 		t.Fatal("TUI did not open Physical source editing")
 	}
-	model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: tea.KeyHome})
-	foundSource := false
-	for range model.sourceItems {
-		row, ok := model.picker.SelectedItem().(entry)
-		if !ok {
-			t.Fatal("source editor has no current row")
-		}
+	model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: 'h', Text: "h"})
+	for len(model.workspace.items) > 0 {
+		model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: 'd', Text: "d"})
+	}
+	model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: 'l', Text: "l"})
+	model = liveFilterSelect(t, model, item.UpstreamID, func(row entry) bool {
 		route, ok := row.payload.(discoveredRoute)
-		want := ok && route.ID == selectedRouteID
-		foundSource = foundSource || want
-		if model.pickerSelected[row.key] != want {
-			model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: tea.KeySpace})
-		}
-		model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: tea.KeyDown})
-	}
-	if !foundSource {
-		t.Fatal("selected upstream disappeared from source editor")
-	}
-	model, command = liveTUIKey(t, model, tea.KeyPressMsg{Code: tea.KeyEnter})
+		return ok && route.ID == selectedRouteID
+	})
+	model, command = liveTUIKey(t, model, tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 	model = liveTUICommand(t, model, command)
+	model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: tea.KeyEscape})
 	model, command = liveTUIKey(t, model, tea.KeyPressMsg{Code: 'c', Text: "c"})
 	if model.form == nil || model.form.method != "combo_models.upsert" {
 		t.Fatal("TUI did not open Combo creation from the selected Physical model")

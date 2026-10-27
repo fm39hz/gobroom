@@ -42,15 +42,14 @@ func TestTUICatalogSearchFiltersActualVisibleRows(t *testing.T) {
 				model.mode = modeStrategyPicker
 				picker = &model.strategyPicker
 			case "combo-members":
-				model.mode = modeSourcePicker
-				model.pickerTarget = "combo"
-				model.pickerFocus = 0
-				picker = &model.memberPicker
+				model.workspace = model.newWorkspace(entry{key: "role", payload: comboModel{Name: "role"}}, nil)
+				model.focus = focusMain
+				picker = &model.workspace.rows
 			case "combo-candidates":
-				model.mode = modeSourcePicker
-				model.pickerTarget = "combo"
-				model.pickerFocus = 1
-				picker = &model.picker
+				model.workspace = model.newWorkspace(entry{key: "role", payload: comboModel{Name: "role"}}, nil)
+				model.focus = focusMain
+				model.workspace.column = 1
+				picker = &model.workspace.candidates
 			}
 			picker.SetItems(items)
 			apply := func(key tea.KeyPressMsg) {

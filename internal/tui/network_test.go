@@ -222,12 +222,12 @@ func TestNetworkPickerEscapeNeverClearsOrApplies(t *testing.T) {
 func TestNetworkActionOpensFromConnectionInspectorAndReturnsToIt(t *testing.T) {
 	model, rpc := newNetworkTestApp(t)
 	networkTestRun(t, model, networkTestKey(t, model, tea.KeyEnter))
-	if model.focus != focusInspector {
+	if model.focus != focusMain {
 		t.Fatal("Enter did not open connection inspector")
 	}
 	networkTestOpen(t, model, rpc)
 	networkTestRun(t, model, networkTestKey(t, model, tea.KeyEsc))
-	if model.focus != focusInspector || model.mode != modeBrowse || len(rpc.mutations()) != 0 {
+	if model.focus != focusMain || model.mode != modeBrowse || len(rpc.mutations()) != 0 {
 		t.Fatal("network picker did not return to its parent connection inspector")
 	}
 }

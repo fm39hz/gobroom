@@ -137,7 +137,7 @@ func TestTransformCatalogDrivesTypedBindingForm(t *testing.T) {
 	model.activeTabs[model.activePanel] = 1
 	model.raw[sectionExtensionCatalog] = catalogJSON
 	model.setPaneItems(model.activeContextIndex(), entries)
-	_, _ = model.updateDashboardAction(tea.KeyPressMsg{Code: 'n', Text: "n"})
+	_, _ = model.updateFocusedAction(tea.KeyPressMsg{Code: 'n', Text: "n"})
 	if model.mode != modeForm || model.form == nil || model.form.method != "transform_bindings.upsert" {
 		t.Fatalf("catalog n did not open transform binding form: mode=%v form=%#v status=%q", model.mode, model.form, model.status)
 	}
@@ -159,9 +159,9 @@ func TestTransformCatalogDrivesTypedBindingForm(t *testing.T) {
 
 	model.mode = modeBrowse
 	model.form = nil
-	model.focus = focusInspector
+	model.focus = focusMain
 	_, _ = model.updateKey(tea.KeyPressMsg{Code: 'n', Text: "n"})
-	if model.mode != modeForm || model.form == nil || model.form.method != "transform_bindings.upsert" || model.focus != focusInspector {
+	if model.mode != modeForm || model.form == nil || model.form.method != "transform_bindings.upsert" || model.focus != focusMain {
 		t.Fatalf("inspector n did not preserve focus while opening binding form: mode=%v focus=%v form=%#v", model.mode, model.focus, model.form)
 	}
 }
@@ -209,7 +209,7 @@ func TestSelectedConnectionTestShowsReadOnlyCatalogPreview(t *testing.T) {
 	model.activeTabs[dashboardConnections] = 1
 	model.resize()
 	model.setPaneItems(model.activeContextIndex(), []entry{{key: "connection-2", title: "alternate", payload: connection{ID: "connection-2", ProviderNodeID: "provider-1", Name: "alternate", CredentialType: "api_key", Enabled: true}}})
-	updated, command := model.updateDashboardAction(tea.KeyPressMsg{Code: 't', Text: "t"})
+	updated, command := model.updateFocusedAction(tea.KeyPressMsg{Code: 't', Text: "t"})
 	if command == nil || updated.(*app).status != "testing selected connection's model-list endpoint (no import)…" {
 		t.Fatalf("selected connection test did not start: model=%#v command=%v", updated, command)
 	}
@@ -230,7 +230,7 @@ func TestTUISetupShowsGenericPublicActionsAndPollsDaemon(t *testing.T) {
 	model.activeTabs[dashboardConnections] = 1
 	model.resize()
 	model.setPaneItems(model.activeContextIndex(), []entry{{key: "connection-oauth", title: "oauth account", payload: connection{ID: "connection-oauth", ProviderNodeID: "provider-oauth", Name: "oauth account", CredentialType: "oauth2", Enabled: true}}})
-	updated, command := model.updateDashboardAction(tea.KeyPressMsg{Code: 'D', Text: "D"})
+	updated, command := model.updateFocusedAction(tea.KeyPressMsg{Code: 'D', Text: "D"})
 	if command == nil || !strings.Contains(updated.(*app).status, "starting connection setup") {
 		t.Fatalf("generic setup did not start from selected connection: status=%q", updated.(*app).status)
 	}
@@ -279,7 +279,7 @@ func TestTUITestsSelectedConnectionAndShowsNonMutatingPreview(t *testing.T) {
 	model.activeTabs[dashboardConnections] = 1
 	model.resize()
 	model.setPaneItems(model.activeContextIndex(), []entry{{key: "connection-2", title: "alternate", payload: connection{ID: "connection-2", ProviderNodeID: "provider-1", Name: "alternate", CredentialType: "api_key", Enabled: true}}})
-	updated, command := model.updateDashboardAction(tea.KeyPressMsg{Code: 't', Text: "t"})
+	updated, command := model.updateFocusedAction(tea.KeyPressMsg{Code: 't', Text: "t"})
 	if command == nil || updated.(*app).status != "testing selected connection's model-list endpoint (no import)…" {
 		t.Fatalf("selected connection test did not start: model=%#v command=%v", updated, command)
 	}
@@ -494,11 +494,11 @@ func TestHLChangesPaneAndJKMovesWithinItWithoutActivatingAnotherPane(t *testing.
 		t.Fatal("l should focus the next independent dashboard block without fetching it")
 	}
 	_, _ = model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if model.focus != focusInspector {
+	if model.focus != focusMain {
 		t.Fatal("enter should focus the inspector, not activate a dashboard pane")
 	}
 	_, _ = model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if model.focus != focusInspector {
+	if model.focus != focusMain {
 		t.Fatal("enter in the main context must not pop back to its parent")
 	}
 	_, _ = model.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
@@ -521,11 +521,11 @@ func TestLazyGitBlockNavigationWrapsAndDoesNotEscapeMainContext(t *testing.T) {
 		t.Fatalf("l from last block selected %d, want wrapped first block", model.activePanel)
 	}
 	_, _ = model.Update(tea.KeyPressMsg{Code: '0', Text: "0"})
-	if model.focus != focusInspector {
+	if model.focus != focusMain {
 		t.Fatal("0 did not focus the main context")
 	}
 	_, _ = model.Update(tea.KeyPressMsg{Code: 'l', Text: "l"})
-	if model.activePanel != 0 || model.focus != focusInspector {
+	if model.activePanel != 0 || model.focus != focusMain {
 		t.Fatal("side-block navigation leaked into the main context")
 	}
 	_, _ = model.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
@@ -548,14 +548,14 @@ func TestScreenModesFollowNormalHalfFullProgression(t *testing.T) {
 	if !strings.Contains(fullSide, "[2] Providers") || strings.Contains(fullSide, "[1] Status") {
 		t.Fatalf("full side mode must show only the active block:\n%s", fullSide)
 	}
-	model.focus = focusInspector
+	model.focus = focusMain
 	fullMain := model.View().Content
 	if !strings.Contains(fullMain, "[0] Main") || strings.Contains(fullMain, "[2] Providers") {
 		t.Fatalf("full main mode must show only the main context:\n%s", fullMain)
 	}
 }
 
-func TestModelsOwnMostSideHeightAndEnterOpensInteractiveMainEditor(t *testing.T) {
+func TestModelsOwnMostSideHeightAndEnterOpensMainWorkspace(t *testing.T) {
 	model := newApp("/tmp/gobroom.sock")
 	model.width, model.height = 140, 40
 	model.activePanel = int(dashboardModels)
@@ -572,8 +572,8 @@ func TestModelsOwnMostSideHeightAndEnterOpensInteractiveMainEditor(t *testing.T)
 		payload: physicalModel{Name: "qwen", Policy: strategySpec{Ref: kernel.StrategyRef("ordered-fallback", 1)}, Enabled: true},
 	}})
 	_, _ = model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if model.focus != focusInspector || model.mode != modeForm || model.form == nil || model.form.method != "physical_models.upsert" {
-		t.Fatalf("Enter did not push Physical into an interactive Main editor: focus=%v mode=%v form=%#v", model.focus, model.mode, model.form)
+	if model.focus != focusMain || model.mode != modeBrowse || model.form != nil || model.workspace == nil || model.workspace.physical == nil {
+		t.Fatalf("Enter did not open the Physical main workspace: focus=%v mode=%v workspace=%#v", model.focus, model.mode, model.workspace)
 	}
 }
 
@@ -603,7 +603,7 @@ func TestSpaceSelectsWithinContextAndComboTabComposesSelectedPhysicalModels(t *t
 	}
 }
 
-func TestComboPickerFiltersViaSourcePrefixButShowsOneCanonicalPhysicalRow(t *testing.T) {
+func TestComboWorkspaceFiltersViaSourcePrefixButShowsOneCanonicalPhysicalRow(t *testing.T) {
 	model := newApp("/tmp/gobroom.sock")
 	model.width, model.height = 140, 40
 	model.activePanel = int(dashboardModels)
@@ -620,12 +620,13 @@ func TestComboPickerFiltersViaSourcePrefixButShowsOneCanonicalPhysicalRow(t *tes
 		sectionComboModels: json.RawMessage(`[{"name":"junior","members":[],"strategy":{"ref":{"kind":"strategy","id":"ordered-fallback","contractVersion":1}},"enabled":true}]`),
 	}
 	model.setPaneItems(model.activeContextIndex(), []entry{{key: "junior", title: "junior", payload: comboModel{Name: "junior", Enabled: true}}})
-	if cmd := model.openTypedMemberPicker(); cmd != nil {
-		t.Fatal("opening local Combo picker should not issue a daemon request")
+	_, cmd := model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if cmd != nil || model.workspace == nil || model.workspace.combo == nil {
+		t.Fatal("opening local Combo workspace should not issue a daemon request")
 	}
-	model.picker.SetFilterText("orca/")
-	model.picker.SetFilterState(list.FilterApplied)
-	visible := model.picker.VisibleItems()
+	model.workspace.candidates.SetFilterText("orca/")
+	model.workspace.candidates.SetFilterState(list.FilterApplied)
+	visible := model.workspace.candidates.VisibleItems()
 	if len(visible) != 1 {
 		t.Fatalf("prefix filter produced %d candidate rows, want one canonical Physical row", len(visible))
 	}
@@ -638,7 +639,7 @@ func TestComboPickerFiltersViaSourcePrefixButShowsOneCanonicalPhysicalRow(t *tes
 	}
 }
 
-func TestComboPickerPreservesOrderAndSupportsExplicitMemberReorder(t *testing.T) {
+func TestComboWorkspacePreservesOrderAndSupportsExplicitMemberReorder(t *testing.T) {
 	model := newApp("/tmp/gobroom.sock")
 	model.width, model.height = 140, 40
 	model.activePanel = int(dashboardModels)
@@ -652,58 +653,64 @@ func TestComboPickerPreservesOrderAndSupportsExplicitMemberReorder(t *testing.T)
 		sectionComboModels: json.RawMessage(`[]`),
 	}
 	original := comboModel{Name: "junior", Members: []modelReference{{Kind: "physical", ID: "omega", Weight: 3}, {Kind: "physical", ID: "alpha", Weight: 1}}, Strategy: strategySpec{Ref: kernel.StrategyRef("weighted-fallback", 1)}, Enabled: true}
+	model.raw[sectionComboModels], _ = json.Marshal([]comboModel{original})
 	model.setPaneItems(model.activeContextIndex(), []entry{{key: "junior", title: "junior", modelRef: "junior", modelKind: "combo", payload: original}})
-	if cmd := model.openTypedMemberPicker(); cmd != nil {
-		t.Fatal("opening local Combo picker unexpectedly issued a daemon request")
+	_, cmd := model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if cmd != nil || model.workspace == nil || model.workspace.combo == nil {
+		t.Fatal("opening local Combo workspace unexpectedly issued a daemon request")
 	}
-	if got := model.comboMembersFromPicker(); !equalModelReferences(got, original.Members) {
+	w := model.workspace
+	if got := w.combo.Members; !equalModelReferences(got, original.Members) {
 		t.Fatalf("opening picker changed existing order: got %#v want %#v", got, original.Members)
 	}
-	model.memberPicker.SetFilterText("omega")
-	model.memberPicker.SetFilterState(list.FilterApplied)
+	w.rows.SetFilterText("omega")
+	w.rows.SetFilterState(list.FilterApplied)
+	w.candidates.SetFilterState(list.Unfiltered)
+	w.candidates.SetFilterText("")
 	// Add tau; additions append in explicit selection order.
-	model.picker.Select(2)
-	_, _ = model.updateSourcePickerKey(tea.KeyPressMsg{Code: tea.KeySpace})
+	w.column = 1
+	w.candidates.Select(2)
+	_, _ = model.Update(tea.KeyPressMsg{Code: tea.KeySpace})
 	want := []modelReference{{Kind: "physical", ID: "omega", Weight: 3}, {Kind: "physical", ID: "alpha", Weight: 1}, {Kind: "physical", ID: "tau", Weight: 1}}
-	if got := model.comboMembersFromPicker(); !equalModelReferences(got, want) {
+	if got := w.combo.Members; !equalModelReferences(got, want) {
 		t.Fatalf("new member did not append: got %#v want %#v", got, want)
 	}
-	if model.memberPicker.FilterInput.Value() != "omega" || model.memberPicker.FilterState() != list.FilterApplied {
-		t.Fatalf("editing candidates reset independent member-pane filter: query=%q state=%v", model.memberPicker.FilterInput.Value(), model.memberPicker.FilterState())
+	if w.rows.FilterInput.Value() != "omega" || w.rows.FilterState() != list.FilterApplied {
+		t.Fatalf("editing candidates reset independent member-pane filter: query=%q state=%v", w.rows.FilterInput.Value(), w.rows.FilterState())
 	}
-	if selected, ok := model.memberPicker.SelectedItem().(entry); !ok || selected.modelRef != "omega" {
-		t.Fatalf("editing candidates moved independent member cursor: %#v", model.memberPicker.SelectedItem())
+	if selected, ok := w.rows.SelectedItem().(entry); !ok || selected.modelRef != "omega" {
+		t.Fatalf("editing candidates moved workspace member cursor: %#v", w.rows.SelectedItem())
 	}
-	model.pickerFocus = 0
-	model.memberPicker.Select(0)
-	_, _ = model.updateSourcePickerKey(tea.KeyPressMsg{Code: '+', Text: "+"})
+	w.column = 0
+	w.rows.Select(0)
+	_, _ = model.Update(tea.KeyPressMsg{Code: '+', Text: "+"})
 	want[0].Weight = 4
-	if got := model.comboMembersFromPicker(); !equalModelReferences(got, want) {
+	if got := w.combo.Members; !equalModelReferences(got, want) {
 		t.Fatalf("typed member weight edit got %#v want %#v", got, want)
 	}
-	model.memberPicker.SetFilterState(list.Unfiltered)
-	model.memberPicker.SetFilterText("")
+	w.rows.SetFilterState(list.Unfiltered)
+	w.rows.SetFilterText("")
 	// Candidate rows sort alphabetically, while the separate member pane owns
 	// execution order. Explicit J moves alpha after tau.
-	model.pickerFocus = 0
-	model.memberPicker.Select(1)
-	_, _ = model.updateSourcePickerKey(tea.KeyPressMsg{Code: 'J', Text: "J"})
+	w.column = 0
+	w.rows.Select(1)
+	_, _ = model.Update(tea.KeyPressMsg{Code: 'J', Text: "J"})
 	want = []modelReference{{Kind: "physical", ID: "omega", Weight: 4}, {Kind: "physical", ID: "tau", Weight: 1}, {Kind: "physical", ID: "alpha", Weight: 1}}
-	if got := model.comboMembersFromPicker(); !equalModelReferences(got, want) {
+	if got := w.combo.Members; !equalModelReferences(got, want) {
 		t.Fatalf("explicit member reorder got %#v want %#v", got, want)
 	}
-	model.picker.SetFilterText("omega")
-	model.picker.SetFilterState(list.FilterApplied)
-	if got := model.comboMembersFromPicker(); !equalModelReferences(got, want) {
+	w.candidates.SetFilterText("omega")
+	w.candidates.SetFilterState(list.FilterApplied)
+	if got := w.combo.Members; !equalModelReferences(got, want) {
 		t.Fatalf("filtering changed ordered Combo membership: got %#v want %#v", got, want)
 	}
 	// Removing the focused selected member removes only that item.
-	model.picker.SetFilterState(list.Unfiltered)
-	model.pickerFocus = 1
-	model.picker.Select(2) // tau in the alphabetically sorted candidate list
-	_, _ = model.updateSourcePickerKey(tea.KeyPressMsg{Code: tea.KeySpace})
+	w.candidates.SetFilterState(list.Unfiltered)
+	w.column = 0
+	w.rows.Select(1) // tau in the ordered member list
+	_, _ = model.Update(tea.KeyPressMsg{Code: 'd', Text: "d"})
 	want = []modelReference{{Kind: "physical", ID: "omega", Weight: 4}, {Kind: "physical", ID: "alpha", Weight: 1}}
-	if got := model.comboMembersFromPicker(); !equalModelReferences(got, want) {
+	if got := w.combo.Members; !equalModelReferences(got, want) {
 		t.Fatalf("removing member changed unrelated order: got %#v want %#v", got, want)
 	}
 	requests := make(chan daemon.IPCRequest, 1)
@@ -719,7 +726,7 @@ func TestComboPickerPreservesOrderAndSupportsExplicitMemberReorder(t *testing.T)
 	}
 	defer server.Close()
 	model.ipcPath = socket
-	_, command := model.updateSourcePickerKey(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+	_, command := model.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 	if command == nil {
 		t.Fatal("ctrl+s did not submit Combo membership to the daemon")
 	}
@@ -747,7 +754,7 @@ func TestComboPickerPreservesOrderAndSupportsExplicitMemberReorder(t *testing.T)
 	}
 }
 
-func TestComboPickerUsesIndependentPanesAndLazyGitNavigation(t *testing.T) {
+func TestComboWorkspaceUsesIndependentPanesAndLazyGitNavigation(t *testing.T) {
 	raw := map[sectionID]json.RawMessage{
 		sectionDiscovered: json.RawMessage(`[]`),
 		sectionPhysical: json.RawMessage(`[
@@ -756,6 +763,7 @@ func TestComboPickerUsesIndependentPanesAndLazyGitNavigation(t *testing.T) {
 		sectionComboModels: json.RawMessage(`[]`),
 	}
 	value := comboModel{Name: "junior", Members: []modelReference{{Kind: "physical", ID: "omega"}}, Enabled: true}
+	raw[sectionComboModels], _ = json.Marshal([]comboModel{value})
 	var model *app
 	for _, width := range []int{140, 88, 60} {
 		model = newApp("/tmp/gobroom.sock")
@@ -764,43 +772,44 @@ func TestComboPickerUsesIndependentPanesAndLazyGitNavigation(t *testing.T) {
 		model.activeTabs[dashboardModels] = 2
 		model.raw = raw
 		model.setPaneItems(model.activeContextIndex(), []entry{{key: "junior", title: "junior", payload: value}})
-		if cmd := model.openTypedMemberPicker(); cmd != nil {
-			t.Fatal("local Combo editor unexpectedly called daemon")
+		if _, cmd := model.Update(tea.KeyPressMsg{Code: tea.KeyEnter}); cmd != nil {
+			t.Fatal("local Combo workspace unexpectedly called daemon")
 		}
 		view := model.render()
-		if !strings.Contains(view, "Ordered members") || !strings.Contains(view, "Physical / Combo candidates") || !strings.Contains(view, "omega") || !strings.Contains(view, "alpha") {
-			t.Fatalf("width %d: Combo editor did not render both independent panes:\n%s", width, view)
+		if !strings.Contains(view, "Candidates") || !strings.Contains(view, "omega") || !strings.Contains(view, "alpha") {
+			t.Fatalf("width %d: Combo workspace did not render both independent panes:\n%s", width, view)
 		}
 		if got := lipgloss.Width(view); got > width {
 			t.Fatalf("width %d: Combo editor rendered %d cells", width, got)
 		}
 	}
-	if model.pickerFocus != 1 {
-		t.Fatalf("candidate pane should receive initial focus, got %d", model.pickerFocus)
+	if model.workspace.column != 0 {
+		t.Fatalf("member pane should receive sidebar Enter focus, got %d", model.workspace.column)
 	}
-	_, _ = model.updateSourcePickerKey(tea.KeyPressMsg{Code: 'h', Text: "h"})
-	if model.pickerFocus != 0 {
-		t.Fatal("h did not focus ordered members pane")
-	}
-	_, _ = model.updateSourcePickerKey(tea.KeyPressMsg{Code: 'l', Text: "l"})
-	if model.pickerFocus != 1 {
+	_, _ = model.Update(tea.KeyPressMsg{Code: 'l', Text: "l"})
+	if model.workspace.column != 1 {
 		t.Fatal("l did not focus candidate pane")
 	}
-	_, _ = model.updateSourcePickerKey(tea.KeyPressMsg{Code: 'j', Text: "j"})
-	if model.picker.Index() != 1 {
-		t.Fatalf("j did not move within the focused candidate pane: index=%d", model.picker.Index())
+	_, _ = model.Update(tea.KeyPressMsg{Code: 'h', Text: "h"})
+	if model.workspace.column != 0 {
+		t.Fatal("h did not focus ordered members pane")
 	}
-	_, _ = model.updateSourcePickerKey(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if model.pickerPreview == "" {
-		t.Fatal("Enter did not inspect the focused candidate")
+	_, _ = model.Update(tea.KeyPressMsg{Code: 'l', Text: "l"})
+	_, _ = model.Update(tea.KeyPressMsg{Code: 'j', Text: "j"})
+	if model.workspace.candidates.Index() != 1 {
+		t.Fatalf("j did not move within the focused candidate pane: index=%d", model.workspace.candidates.Index())
 	}
-	_, _ = model.updateSourcePickerKey(tea.KeyPressMsg{Code: tea.KeyEsc})
-	if model.mode != modeSourcePicker || model.pickerPreview != "" {
-		t.Fatal("first Esc should close details but preserve editor context")
+	_, _ = model.Update(tea.KeyPressMsg{Code: 'v', Text: "v"})
+	if !model.workspace.details {
+		t.Fatal("v did not show details for the focused candidate")
 	}
-	_, _ = model.updateSourcePickerKey(tea.KeyPressMsg{Code: tea.KeyEsc})
-	if model.mode != modeBrowse {
-		t.Fatal("second Esc should cancel the unsaved editor")
+	_, _ = model.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+	if model.workspace.details || model.focus != focusMain {
+		t.Fatal("Esc should close details and preserve workspace context")
+	}
+	_, _ = model.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+	if model.focus != focusDashboard {
+		t.Fatal("Esc should return to the sidebar")
 	}
 }
 
@@ -912,10 +921,10 @@ func TestComboEditorSaveAndExposureReachOpenAIModelsProjection(t *testing.T) {
 	model.setPaneItems(model.activeContextIndex(), []entry{{key: "junior", title: "junior", modelRef: "junior", modelKind: "combo", payload: comboModel{Name: "junior", Members: []modelReference{{Kind: "physical", ID: "qwen-3.7-max", Weight: 3}}, Strategy: strategySpec{Ref: kernel.StrategyRef("weighted-fallback", 1)}, Enabled: true}}})
 	updated, cmd := model.Update(tea.KeyPressMsg{Code: 'm', Text: "m"})
 	model = updated.(*app)
-	if cmd != nil || model.mode != modeSourcePicker {
+	if cmd != nil || model.mode != modeBrowse || model.workspace == nil {
 		t.Fatal("opening Combo editor unexpectedly called daemon")
 	}
-	model.picker.Select(0) // glm-5.3, displayed once as a canonical candidate
+	model.workspace.candidates.Select(0) // glm-5.3, displayed once as a canonical candidate
 	_, _ = model.Update(tea.KeyPressMsg{Code: tea.KeySpace})
 	_, save := model.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 	if save == nil {
@@ -2081,7 +2090,7 @@ func TestConnectionCustomModelAssignmentPickerScopesAndSerializesConnections(t *
 	}
 	model.raw = map[sectionID]json.RawMessage{sectionConnections: encodedConnections}
 	model.setPaneItems(model.activeContextIndex(), []entry{{key: "conn-a", title: "Account A", payload: connections[0]}})
-	_, _ = model.updateDashboardAction(tea.KeyPressMsg{Code: 'm', Text: "m"})
+	_, _ = model.updateFocusedAction(tea.KeyPressMsg{Code: 'm', Text: "m"})
 	if model.form == nil || model.form.method != "custom_models.upsert" || !reflect.DeepEqual(model.form.typedConnectionIDs, []string{"conn-a"}) {
 		t.Fatalf("connection action did not scope custom model to selected account: %#v", model.form)
 	}
@@ -2119,7 +2128,7 @@ func TestConnectionInferenceProbeFormPinsExactConnectionAndModel(t *testing.T) {
 	model.activePanel = int(dashboardConnections)
 	selected := connection{ID: "conn-probe", ProviderNodeID: "node", Name: "probe account", CredentialType: "api_key", Enabled: true}
 	model.setPaneItems(model.activeContextIndex(), []entry{{key: selected.ID, title: selected.Name, payload: selected}})
-	_, _ = model.updateDashboardAction(tea.KeyPressMsg{Code: 'T', Text: "T"})
+	_, _ = model.updateFocusedAction(tea.KeyPressMsg{Code: 'T', Text: "T"})
 	if model.form == nil || model.form.method != "connections.test_inference" {
 		t.Fatalf("T did not open the inference probe form: %#v", model.form)
 	}

@@ -24,6 +24,8 @@ type networkProfile struct {
 }
 
 type networkPickerState struct {
+	workspace      *mainWorkspace
+	owner          entry
 	connectionID   string
 	connectionName string
 	pane           int
@@ -56,12 +58,20 @@ func (m *app) openNetworkPicker() tea.Cmd {
 		m.status = "select a connection to assign a network profile"
 		return nil
 	}
+	return m.openNetworkPickerFor(value)
+}
+
+func (m *app) openNetworkPickerFor(value connection) tea.Cmd {
 	m.networkEpoch++
 	m.network = &networkPickerState{
+		owner:        entry{key: value.ID, title: value.Name, payload: value},
 		connectionID: value.ID, connectionName: value.Name,
 		pane: m.activeContextIndex(), parentFocus: m.focus, pending: true,
 	}
-	m.mode, m.focus, m.pickerTarget = modeNetworkPicker, focusInspector, "network"
+	if m.focus == focusMain {
+		m.network.workspace = m.workspace
+	}
+	m.mode, m.focus, m.pickerTarget = modeNetworkPicker, focusMain, "network"
 	clear(m.pickerSelected)
 	m.picker.ResetFilter()
 	_ = setSearchItems(&m.picker, nil)
@@ -100,10 +110,24 @@ func (m *app) openNetworkPicker() tea.Cmd {
 }
 
 func (m *app) networkContextCurrent() bool {
-	if m.network == nil || m.network.pane != m.activeContextIndex() || m.active().definition.view != "connections" {
+	if m.network == nil || m.network.pane != m.activeContextIndex() {
 		return false
 	}
-	selected := m.selectedEntry()
+	if m.network.workspace != nil {
+		if m.workspace != m.network.workspace {
+			return false
+		}
+		if value, ok := m.workspace.owner.payload.(connection); ok {
+			return value.ID == m.network.connectionID
+		}
+		selected := m.workspace.selectedEntry()
+		if selected == nil {
+			return false
+		}
+		value, ok := selected.payload.(connection)
+		return ok && value.ID == m.network.connectionID
+	}
+	selected := m.dashboardEntry()
 	if selected == nil {
 		return false
 	}

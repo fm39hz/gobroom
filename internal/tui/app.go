@@ -135,7 +135,7 @@ type focusPane uint8
 
 const (
 	focusDashboard focusPane = iota
-	focusInspector
+	focusMain
 )
 
 type dashboardPanel struct {
@@ -202,6 +202,9 @@ type setupPollTick struct {
 type keyHelp struct{ app *app }
 
 func (h keyHelp) shortHelp() []key.Binding {
+	if h.app != nil && h.app.focus == focusMain && h.app.workspace != nil {
+		return h.app.workspaceHelp()
+	}
 	bindings := []key.Binding{
 		key.NewBinding(key.WithKeys("h/l"), key.WithHelp("h/l", "previous/next block")),
 		key.NewBinding(key.WithKeys("j/k"), key.WithHelp("j/k", "move in pane")),
@@ -210,7 +213,7 @@ func (h keyHelp) shortHelp() []key.Binding {
 	if h.app == nil {
 		return bindings
 	}
-	if h.app.focus == focusInspector {
+	if h.app.focus == focusMain {
 		bindings := []key.Binding{
 			key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "return")),
 		}
@@ -284,12 +287,12 @@ type app struct {
 	activeTabs            []int
 	screenMode            int
 	focus                 focusPane
+	workspace             *mainWorkspace
 	mode                  appMode
 	dashboard             viewport.Model
 	detail                viewport.Model
 	help                  help.Model
 	picker                list.Model
-	memberPicker          list.Model
 	strategyPicker        list.Model
 	importPicker          list.Model
 	pendingStrategyPicker bool
@@ -308,15 +311,8 @@ type app struct {
 	importBaselineKnown bool
 	raw                 map[sectionID]json.RawMessage
 	pickerSelected      map[string]bool
-	pickerMemberOrder   []modelReference
-	pickerOrderPos      map[string]int
-	memberItems         []entry
-	pickerFocus         int // 0 = ordered members, 1 = candidates
-	pickerPreview       string
 	sourceItems         []entry
 	pickerTarget        string
-	pickerModel         any
-	pickerSourceRefs    map[string]routeReference
 
 	status             string
 	previewExtra       string
@@ -372,46 +368,35 @@ func newApp(ipcPath string) *app {
 		}
 	}
 	pickerSelected := map[string]bool{}
-	pickerSourceRefs := map[string]routeReference{}
-	pickerOrderPos := map[string]int{}
 	strategySelected := map[string]bool{}
 	importSelected := map[string]bool{}
 	importExisting := map[string]bool{}
 	importAssigned := map[string]bool{}
-	picker := list.New([]list.Item{}, itemDelegate{selected: pickerSelected, ordered: pickerOrderPos}, 60, 12)
-	memberPicker := list.New([]list.Item{}, itemDelegate{selected: pickerSelected, ordered: pickerOrderPos}, 30, 12)
+	picker := list.New([]list.Item{}, itemDelegate{selected: pickerSelected}, 60, 12)
 	strategyPicker := list.New([]list.Item{}, itemDelegate{selected: strategySelected}, 60, 12)
 	importPicker := list.New([]list.Item{}, itemDelegate{selected: importSelected}, 60, 12)
 	picker.Filter = contextFilter
-	memberPicker.Filter = contextFilter
 	strategyPicker.Filter = contextFilter
 	importPicker.Filter = contextFilter
 	picker.SetShowTitle(false)
-	memberPicker.SetShowTitle(false)
 	strategyPicker.SetShowTitle(false)
 	importPicker.SetShowTitle(false)
 	picker.SetShowFilter(true)
-	memberPicker.SetShowFilter(true)
 	strategyPicker.SetShowFilter(true)
 	importPicker.SetShowFilter(true)
 	picker.SetShowStatusBar(false)
-	memberPicker.SetShowStatusBar(false)
 	strategyPicker.SetShowStatusBar(false)
 	importPicker.SetShowStatusBar(false)
 	picker.SetShowPagination(false)
-	memberPicker.SetShowPagination(false)
 	strategyPicker.SetShowPagination(false)
 	importPicker.SetShowPagination(false)
 	picker.SetShowHelp(false)
-	memberPicker.SetShowHelp(false)
 	strategyPicker.SetShowHelp(false)
 	importPicker.SetShowHelp(false)
 	picker.DisableQuitKeybindings()
-	memberPicker.DisableQuitKeybindings()
 	strategyPicker.DisableQuitKeybindings()
 	importPicker.DisableQuitKeybindings()
 	picker.Styles = list.DefaultStyles(true)
-	memberPicker.Styles = list.DefaultStyles(true)
 	strategyPicker.Styles = list.DefaultStyles(true)
 	importPicker.Styles = list.DefaultStyles(true)
 	command := textinput.New()
@@ -421,28 +406,25 @@ func newApp(ipcPath string) *app {
 	activeTabs := make([]int, len(dashboardPanes))
 	activeTabs[dashboardConnections] = 1
 	model := &app{
-		ipcPath:          ipcPath,
-		panels:           panels,
-		activePanel:      int(dashboardConnections),
-		activeTabs:       activeTabs,
-		focus:            focusDashboard,
-		dashboard:        viewport.New(),
-		detail:           viewport.New(),
-		help:             help.New(),
-		picker:           picker,
-		memberPicker:     memberPicker,
-		strategyPicker:   strategyPicker,
-		importPicker:     importPicker,
-		command:          command,
-		raw:              map[sectionID]json.RawMessage{},
-		pickerSelected:   pickerSelected,
-		pickerSourceRefs: pickerSourceRefs,
-		pickerOrderPos:   pickerOrderPos,
-		importSelected:   importSelected,
-		importExisting:   importExisting,
-		importAssigned:   importAssigned,
-		status:           "connecting to daemon…",
-		loading:          true,
+		ipcPath:        ipcPath,
+		panels:         panels,
+		activePanel:    int(dashboardConnections),
+		activeTabs:     activeTabs,
+		focus:          focusDashboard,
+		dashboard:      viewport.New(),
+		detail:         viewport.New(),
+		help:           help.New(),
+		picker:         picker,
+		strategyPicker: strategyPicker,
+		importPicker:   importPicker,
+		command:        command,
+		raw:            map[sectionID]json.RawMessage{},
+		pickerSelected: pickerSelected,
+		importSelected: importSelected,
+		importExisting: importExisting,
+		importAssigned: importAssigned,
+		status:         "connecting to daemon…",
+		loading:        true,
 	}
 	return model
 }
@@ -695,6 +677,13 @@ func (m *app) updateModelImportKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 
 func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch message := msg.(type) {
+	case workspaceActionMsg:
+		return m, m.handleWorkspaceAction(message)
+	case workspaceCommandMsg:
+		if message.workspace != m.workspace || message.mode != m.mode || message.form != m.form {
+			return m, m.refreshAfter(message.result.method)
+		}
+		return m.Update(message.result)
 	case networkResultMsg:
 		return m, m.handleNetworkResult(message)
 	case setupResultMsg:
@@ -963,7 +952,7 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.form = updated
 		return m, cmd
 	}
-	if m.focus == focusInspector {
+	if m.focus == focusMain {
 		updated, cmd := m.detail.Update(msg)
 		m.detail = updated
 		return m, cmd
@@ -1070,7 +1059,7 @@ func (m *app) updateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.mode = modeBrowse
 			m.loading = true
 			m.status = "saving…"
-			return m, m.invoke(m.form.method, params)
+			return m, m.scopeWorkspaceCommand(m.invoke(m.form.method, params), m.workspace)
 		}
 		return m, cmd
 	}
@@ -1118,6 +1107,11 @@ func (m *app) updateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	if m.focus == focusMain && m.workspace != nil {
+		owner := m.workspace
+		model, cmd := m.updateWorkspaceKey(msg)
+		return model, m.scopeWorkspaceCommand(cmd, owner)
+	}
 	current := m.active()
 	if current.list.FilterState() == list.Filtering {
 		updated, cmd := updateSearchList(current.list, msg)
@@ -1133,8 +1127,7 @@ func (m *app) updateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if keyText == "0" {
-		m.focus = focusInspector
-		m.syncDetail()
+		m.focusWorkspace()
 		return m, nil
 	}
 	if keyText == "+" || keyText == "_" {
@@ -1153,7 +1146,7 @@ func (m *app) updateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if keyText == "esc" {
-		if m.focus == focusInspector {
+		if m.focus == focusMain {
 			m.focus = focusDashboard
 			m.syncDetail()
 			return m, nil
@@ -1207,29 +1200,7 @@ func (m *app) updateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if keyText == "N" && current.definition.view == "connections" {
 		return m, m.openNetworkPicker()
 	}
-	if m.focus == focusInspector {
-		switch keyText {
-		case "e", "p", "d", "t", "T", "P", "c", "f", "a", "m", "r", "o", "O":
-			m.focus = focusDashboard
-			model, cmd := m.updateDashboardAction(msg)
-			if m.mode != modeBrowse {
-				m.focus = focusInspector
-			} else if m.focus == focusDashboard {
-				m.focus = focusInspector
-			}
-			return model, cmd
-		case "n":
-			if current.definition.view == "transform-catalog" {
-				m.focus = focusDashboard
-				model, cmd := m.updateDashboardAction(msg)
-				if m.mode != modeBrowse {
-					m.focus = focusInspector
-				} else if m.focus == focusDashboard {
-					m.focus = focusInspector
-				}
-				return model, cmd
-			}
-		}
+	if m.focus == focusMain {
 		if keyText == "H" {
 			m.detail.ScrollLeft(6)
 			return m, nil
@@ -1253,28 +1224,15 @@ func (m *app) updateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
-	return m.updateDashboardAction(msg)
+	return m.updateFocusedAction(msg)
 }
 
-func (m *app) updateDashboardAction(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+func (m *app) updateFocusedAction(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	keyText := msg.String()
 	current := m.active()
 	switch keyText {
 	case "enter":
-		if selected := m.selectedEntry(); selected != nil {
-			switch selected.payload.(type) {
-			case physicalModel, comboModel:
-				m.form = newResourceForm(0, selected, "")
-				if m.form != nil {
-					m.mode = modeForm
-					m.focus = focusInspector
-					m.resize()
-					return m, nil
-				}
-			}
-		}
-		m.focus = focusInspector
-		m.syncDetail()
+		m.focusWorkspace()
 		return m, nil
 	case "r":
 		return m, m.refreshPane(m.activePanel)
@@ -1295,7 +1253,7 @@ func (m *app) updateDashboardAction(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.resize()
 			return m, nil
 		}
-		return m, m.openTypedMemberPicker()
+		return m, m.openModelWorkspace()
 	case "T":
 		if current.definition.id != dashboardConnections {
 			return m, nil
@@ -1636,6 +1594,19 @@ func (m *app) changeTab(delta int) {
 }
 
 func (m *app) selectedEntry() *entry {
+	if m.network != nil {
+		return &m.network.owner
+	}
+	if m.focus == focusMain {
+		if m.workspace == nil {
+			return nil
+		}
+		return m.workspace.selectedEntry()
+	}
+	return m.dashboardEntry()
+}
+
+func (m *app) dashboardEntry() *entry {
 	selected, ok := m.active().list.SelectedItem().(entry)
 	if !ok {
 		return nil
@@ -1643,7 +1614,12 @@ func (m *app) selectedEntry() *entry {
 	return &selected
 }
 
-func (m *app) selectedCount() int { return len(m.active().selected) }
+func (m *app) selectedCount() int {
+	if m.focus == focusMain && m.workspace != nil {
+		return len(m.workspace.selected)
+	}
+	return len(m.active().selected)
+}
 
 func (m *app) selectedModelRefs() []string {
 	selected := m.active().selected
@@ -1864,6 +1840,7 @@ func (m *app) syncDetail() {
 	if m.mode == modeForm || m.mode == modeConfirm || m.mode == modeHelp || m.mode == modeSourcePicker || m.mode == modeNetworkPicker {
 		return
 	}
+	m.syncWorkspace()
 	selected := m.selectedEntry()
 	if selected != nil {
 		m.detail.SetContent(m.mainPreview(*selected))
@@ -1929,6 +1906,12 @@ func (m *app) resize() {
 	if m.width < 90 {
 		leftWidth, rightWidth = m.width, m.width
 	}
+	if (m.mode != modeBrowse && m.network == nil) || m.screenMode == 2 {
+		rightWidth = m.width
+	} else if m.screenMode == 1 && m.width >= 90 {
+		leftWidth = max(30, m.width/2)
+		rightWidth = m.width - leftWidth
+	}
 	m.dashboard.SetWidth(max(1, leftWidth))
 	m.dashboard.SetHeight(bodyHeight)
 	m.detail.SetWidth(max(1, rightWidth-4))
@@ -1940,13 +1923,7 @@ func (m *app) resize() {
 	}
 	pickerWidth := max(20, rightWidth-6)
 	pickerHeight := max(4, bodyHeight-6)
-	if m.pickerTarget == "combo" {
-		memberWidth := max(16, pickerWidth*36/100)
-		candidateWidth := max(16, pickerWidth-memberWidth-3)
-		listHeight := max(3, m.comboPickerPaneHeight()-3)
-		m.memberPicker.SetSize(max(10, memberWidth-4), listHeight)
-		m.picker.SetSize(max(10, candidateWidth-4), listHeight)
-	} else if m.network != nil {
+	if m.network != nil {
 		m.picker.SetSize(pickerWidth, max(3, bodyHeight-11))
 	} else {
 		m.picker.SetSize(pickerWidth, pickerHeight)
@@ -1969,9 +1946,6 @@ func (m *app) openSourcePicker() tea.Cmd {
 		return nil
 	}
 	clear(m.pickerSelected)
-	clear(m.pickerSourceRefs)
-	m.pickerMemberOrder = nil
-	m.syncPickerOrderPositions()
 	m.mode = modeSourcePicker
 	m.picker.GoToStart()
 	m.resize()
@@ -2017,83 +1991,24 @@ func (m *app) openCustomConnectionPicker() tea.Cmd {
 	return nil
 }
 
-func (m *app) openTypedMemberPicker() tea.Cmd {
-	selected := m.selectedEntry()
+func (m *app) openModelWorkspace() tea.Cmd {
+	selected := m.dashboardEntry()
 	if selected == nil {
-		m.status = "focus a Physical or Combo first"
 		return nil
 	}
-	workspace, err := (modelWorkspaceClient{providers: m.providers}).Build(m.raw[sectionDiscovered], m.raw[sectionPhysical], m.raw[sectionComboModels])
-	if err != nil {
-		m.status = err.Error()
-		return nil
-	}
-	clear(m.pickerSelected)
-	clear(m.pickerSourceRefs)
-	m.pickerMemberOrder = nil
-	m.syncPickerOrderPositions()
-	switch value := selected.payload.(type) {
-	case physicalModel:
-		m.pickerTarget, m.pickerModel = "physical", value
-		m.sourceItems = make([]entry, 0, len(workspace.Discovered))
-		for _, item := range workspace.Discovered {
-			if route, ok := item.payload.(discoveredRoute); ok {
-				for _, source := range value.Sources {
-					if source.RouteID == route.ID {
-						m.pickerSelected[item.key] = true
-						m.pickerSourceRefs[item.key] = source
-					}
-				}
-				m.sourceItems = append(m.sourceItems, item)
-			}
-		}
-	case comboModel:
-		m.pickerTarget, m.pickerModel = "combo", value
-		m.pickerMemberOrder = append(m.pickerMemberOrder, value.Members...)
-		m.sourceItems = append(append([]entry(nil), workspace.Physical...), workspace.Combos...)
-		for index := range m.sourceItems {
-			item := &m.sourceItems[index]
-			item.key = modelReferenceKey(modelReference{Kind: item.modelKind, ID: item.modelRef})
-			for _, member := range m.pickerMemberOrder {
-				if member.ID == item.modelRef && member.Kind == item.modelKind {
-					m.pickerSelected[item.key] = true
-					break
-				}
-			}
-		}
-		m.syncPickerOrderPositions()
+	switch selected.payload.(type) {
+	case physicalModel, comboModel:
 	default:
-		m.status = "focus a typed Physical or Combo first"
 		return nil
 	}
-	m.mode = modeSourcePicker
-	m.picker.GoToStart()
-	converted := make([]list.Item, 0, len(m.sourceItems))
-	for _, item := range m.sourceItems {
-		converted = append(converted, item)
-	}
-	pickerFilterState := m.picker.FilterState()
-	pickerFilterText := m.picker.FilterInput.Value()
-	_ = setSearchItems(&m.picker, converted)
-	if pickerFilterState != list.Unfiltered {
-		m.picker.SetFilterText(pickerFilterText)
-		if pickerFilterState == list.Filtering {
-			m.picker.SetFilterState(list.Filtering)
-		}
-	}
-	if m.pickerTarget == "combo" {
-		m.rebuildComboMemberItems(modelReference{})
-		m.pickerFocus = 1
-	}
-	m.pickerPreview = ""
+	m.workspace = m.newWorkspace(*selected, nil)
+	m.workspace.column = 1
+	m.focus = focusMain
 	m.resize()
 	return nil
 }
 
 func (m *app) updateSourcePickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	if m.pickerTarget == "combo" {
-		return m.updateComboPickerKey(msg)
-	}
 	keyText := msg.String()
 	if m.picker.FilterState() == list.Filtering {
 		updated, cmd := updateSearchList(m.picker, msg)
@@ -2134,28 +2049,6 @@ func (m *app) updateSourcePickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.resize()
 			return m, nil
 		}
-		if m.pickerTarget == "physical" {
-			value := m.pickerModel.(physicalModel)
-			sources := make([]routeReference, 0)
-			for _, item := range m.sourceItems {
-				if m.pickerSelected[item.key] {
-					if route, ok := item.payload.(discoveredRoute); ok {
-						source := m.pickerSourceRefs[item.key]
-						source.RouteID = route.ID
-						if source.Fidelity == "" {
-							source = userAssertedAlias(route.ID)
-						}
-						sources = append(sources, source)
-					}
-				}
-			}
-			if len(sources) == 0 {
-				m.status = "select at least one source"
-				return m, nil
-			}
-			m.mode, m.pickerTarget, m.loading = modeBrowse, "", true
-			return m, m.invoke("physical_models.upsert", map[string]any{"name": value.Name, "identity": value.Identity, "sources": sources, "policy": value.Policy, "lossPolicy": value.LossPolicy, "profile": value.Profile, "limits": value.Limits, "reasoning": value.Reasoning, "allowCompatibleSources": value.AllowCompatibleSources, "allowDynamicSources": value.AllowDynamicSources, "discoverable": value.Discoverable, "enabled": value.Enabled})
-		}
 		refs := make([]string, 0, len(m.pickerSelected))
 		for _, source := range m.sourceItems {
 			if m.pickerSelected[source.key] && source.routeRef != "" {
@@ -2178,37 +2071,13 @@ func (m *app) updateSourcePickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.pickerSelected[source.key] = selected
 			if !selected {
 				delete(m.pickerSelected, source.key)
-				delete(m.pickerSourceRefs, source.key)
-			} else if route, ok := source.payload.(discoveredRoute); ok && m.pickerTarget == "physical" {
-				m.pickerSourceRefs[source.key] = userAssertedAlias(route.ID)
 			}
-		}
-		return m, nil
-	}
-	if keyText == "f" && m.pickerTarget == "physical" {
-		if source, ok := m.picker.SelectedItem().(entry); ok && m.pickerSelected[source.key] {
-			item := m.pickerSourceRefs[source.key]
-			cycle := map[string]string{"alias": "exact", "exact": "compatible", "compatible": "dynamic", "dynamic": "unknown", "unknown": "alias", "": "exact"}
-			item.Fidelity = cycle[item.Fidelity]
-			if item.Fidelity == "alias" && len(item.Evidence) == 0 {
-				item.Evidence = userAssertedAlias(item.RouteID).Evidence
-			}
-			m.pickerSourceRefs[source.key] = item
-			m.status = "source fidelity: " + item.Fidelity
 		}
 		return m, nil
 	}
 	updated, cmd := updateSearchList(m.picker, msg)
 	m.picker = updated
 	return m, cmd
-}
-
-func (m *app) comboPickerPaneHeight() int {
-	bodyHeight := max(5, m.height-7)
-	if m.pickerPreview != "" {
-		return max(6, bodyHeight-11)
-	}
-	return max(7, bodyHeight-6)
 }
 
 func (m *app) selectedDiscoveredRoutes() []discoveredRoute {
@@ -2333,237 +2202,12 @@ func selectedRouteRefsFromEntries(items []entry, selected map[string]bool) []rou
 
 func modelReferenceKey(value modelReference) string { return value.Kind + "\x00" + value.ID }
 
-func (m *app) comboMembersFromPicker() []modelReference {
-	return append([]modelReference(nil), m.pickerMemberOrder...)
-}
-
-func (m *app) rebuildComboMemberItems(target modelReference) {
-	selectedKey := ""
-	if target.ID != "" {
-		selectedKey = modelReferenceKey(target)
-	} else if selected, ok := m.memberPicker.SelectedItem().(entry); ok {
-		selectedKey = modelReferenceKey(modelReference{Kind: selected.modelKind, ID: selected.modelRef})
-	}
-	byReference := make(map[string]entry, len(m.sourceItems))
-	for _, item := range m.sourceItems {
-		byReference[modelReferenceKey(modelReference{Kind: item.modelKind, ID: item.modelRef})] = item
-	}
-	m.memberItems = make([]entry, 0, len(m.pickerMemberOrder))
-	for _, member := range m.pickerMemberOrder {
-		key := modelReferenceKey(member)
-		item, ok := byReference[key]
-		if !ok {
-			item = entry{key: key, title: member.Kind + ":" + member.ID, summary: "not in the current model catalog", modelRef: member.ID, modelKind: member.Kind}
-		}
-		if comboUsesWeights(m.pickerModel) {
-			weight := member.Weight
-			if weight < 1 {
-				weight = 1
-			}
-			item.title += fmt.Sprintf(" [w=%d]", weight)
-		}
-		m.memberItems = append(m.memberItems, item)
-	}
-	converted := make([]list.Item, 0, len(m.memberItems))
-	for _, item := range m.memberItems {
-		converted = append(converted, item)
-	}
-	filterState := m.memberPicker.FilterState()
-	filterText := m.memberPicker.FilterInput.Value()
-	_ = setSearchItems(&m.memberPicker, converted)
-	if filterState != list.Unfiltered {
-		m.memberPicker.SetFilterText(filterText)
-		if filterState == list.Filtering {
-			m.memberPicker.SetFilterState(list.Filtering)
-		}
-	}
-	visible := m.memberPicker.VisibleItems()
-	if selectedKey != "" {
-		for index, raw := range visible {
-			item, ok := raw.(entry)
-			if ok && modelReferenceKey(modelReference{Kind: item.modelKind, ID: item.modelRef}) == selectedKey {
-				m.memberPicker.Select(index)
-				return
-			}
-		}
-	}
-	if len(visible) > 0 {
-		m.memberPicker.Select(min(m.memberPicker.Index(), len(visible)-1))
-	}
-}
-
-func (m *app) updateComboPickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
-	keyText := msg.String()
-	focused := &m.picker
-	if m.pickerFocus == 0 {
-		focused = &m.memberPicker
-	}
-	if focused.FilterState() == list.Filtering {
-		updated, cmd := updateSearchList(*focused, msg)
-		*focused = updated
-		return m, cmd
-	}
-	if msg.Key().Code == tea.KeySpace {
-		if m.pickerFocus == 0 {
-			item, ok := m.memberPicker.SelectedItem().(entry)
-			if !ok {
-				return m, nil
-			}
-			ref := modelReference{Kind: item.modelKind, ID: item.modelRef}
-			m.removePickerMember(ref)
-			delete(m.pickerSelected, modelReferenceKey(ref))
-			m.syncPickerOrderPositions()
-			m.rebuildComboMemberItems(modelReference{})
-			return m, nil
-		}
-		item, ok := m.picker.SelectedItem().(entry)
-		if !ok {
-			return m, nil
-		}
-		ref := modelReference{Kind: item.modelKind, ID: item.modelRef}
-		if m.pickerSelected[item.key] {
-			delete(m.pickerSelected, item.key)
-			m.removePickerMember(ref)
-		} else {
-			if comboUsesWeights(m.pickerModel) {
-				ref.Weight = 1
-			}
-			m.pickerSelected[item.key] = true
-			m.pickerMemberOrder = append(m.pickerMemberOrder, ref)
-		}
-		m.syncPickerOrderPositions()
-		m.rebuildComboMemberItems(modelReference{})
-		return m, nil
-	}
-	switch keyText {
-	case "ctrl+c":
-		return m, tea.Quit
-	case "esc", "q":
-		if m.pickerPreview != "" {
-			m.pickerPreview = ""
-			m.resize()
-			return m, nil
-		}
-		m.mode, m.pickerTarget = modeBrowse, ""
-		m.status = "Combo edit cancelled"
-		m.resize()
-		return m, nil
-	case "h", "left":
-		m.pickerFocus = 0
-		return m, nil
-	case "l", "right":
-		m.pickerFocus = 1
-		return m, nil
-	case "enter":
-		if item, ok := focused.SelectedItem().(entry); ok {
-			m.pickerPreview = item.detail
-			m.resize()
-		}
-		return m, nil
-	case "ctrl+s":
-		value := m.pickerModel.(comboModel)
-		members := m.comboMembersFromPicker()
-		if len(members) == 0 {
-			m.status = "select at least one member"
-			return m, nil
-		}
-		m.mode, m.pickerTarget, m.loading = modeBrowse, "", true
-		m.status = "saving Combo member order…"
-		m.resize()
-		return m, m.invoke("combo_models.upsert", map[string]any{"name": value.Name, "members": members, "strategy": value.Strategy, "lossPolicy": value.LossPolicy, "reasoning": value.Reasoning, "discoverable": value.Discoverable, "enabled": value.Enabled})
-	case "+", "=", "-":
-		if m.pickerFocus != 0 {
-			return m, nil
-		}
-		if !comboUsesWeights(m.pickerModel) {
-			m.status = "member weights are used by weighted-fallback"
-			return m, nil
-		}
-		delta := 1
-		if keyText == "-" {
-			delta = -1
-		}
-		if item, ok := m.memberPicker.SelectedItem().(entry); ok {
-			m.changePickerMemberWeight(modelReference{Kind: item.modelKind, ID: item.modelRef}, delta)
-		}
-		return m, nil
-	case "K", "shift+k", "J", "shift+j":
-		if m.pickerFocus == 0 {
-			if item, ok := m.memberPicker.SelectedItem().(entry); ok {
-				delta := -1
-				if keyText == "J" || keyText == "shift+j" {
-					delta = 1
-				}
-				ref := modelReference{Kind: item.modelKind, ID: item.modelRef}
-				m.movePickerMember(ref, delta)
-				m.rebuildComboMemberItems(ref)
-			}
-			return m, nil
-		}
-	}
-	updated, cmd := updateSearchList(*focused, msg)
-	*focused = updated
-	return m, cmd
-}
-
 func comboUsesWeights(model any) bool {
 	value, ok := model.(comboModel)
 	if !ok {
 		return false
 	}
 	return value.Strategy.Ref.ID == "weighted-fallback"
-}
-
-func (m *app) changePickerMemberWeight(target modelReference, delta int) {
-	key := modelReferenceKey(target)
-	for index, member := range m.pickerMemberOrder {
-		if modelReferenceKey(member) != key {
-			continue
-		}
-		weight := member.Weight
-		if weight < 1 {
-			weight = 1
-		}
-		member.Weight = max(1, weight+delta)
-		m.pickerMemberOrder[index] = member
-		m.syncPickerOrderPositions()
-		m.rebuildComboMemberItems(target)
-		m.status = fmt.Sprintf("member weight: %d", member.Weight)
-		return
-	}
-}
-
-func (m *app) syncPickerOrderPositions() {
-	clear(m.pickerOrderPos)
-	for index, member := range m.pickerMemberOrder {
-		m.pickerOrderPos[modelReferenceKey(member)] = index + 1
-	}
-}
-
-func (m *app) removePickerMember(target modelReference) {
-	key := modelReferenceKey(target)
-	for index, member := range m.pickerMemberOrder {
-		if modelReferenceKey(member) == key {
-			m.pickerMemberOrder = append(m.pickerMemberOrder[:index], m.pickerMemberOrder[index+1:]...)
-			return
-		}
-	}
-}
-
-func (m *app) movePickerMember(target modelReference, delta int) {
-	key := modelReferenceKey(target)
-	for index, member := range m.pickerMemberOrder {
-		if modelReferenceKey(member) != key {
-			continue
-		}
-		to := index + delta
-		if to < 0 || to >= len(m.pickerMemberOrder) {
-			return
-		}
-		m.pickerMemberOrder[index], m.pickerMemberOrder[to] = m.pickerMemberOrder[to], m.pickerMemberOrder[index]
-		m.syncPickerOrderPositions()
-		return
-	}
 }
 
 func (m *app) toggleExposure() tea.Cmd {
@@ -2806,10 +2450,10 @@ func (m *app) render() string {
 	bodyHeight := max(5, m.height-7)
 	var body string
 	if m.mode != modeBrowse && m.network == nil {
-		body = panel("[0] Main · "+m.active().definition.label, m.renderMainView(), width, bodyHeight, true)
+		body = panel(m.mainViewTitle(), m.renderMainView(), width, bodyHeight, true)
 	} else if m.screenMode == 2 {
-		if m.focus == focusInspector {
-			body = panel("[0] Main · "+m.active().definition.label, m.renderMainView(), width, bodyHeight, true)
+		if m.focus == focusMain {
+			body = panel(m.mainViewTitle(), m.renderMainView(), width, bodyHeight, true)
 		} else {
 			body = m.renderActiveBlock(width, bodyHeight)
 		}
@@ -2817,19 +2461,19 @@ func (m *app) render() string {
 		leftWidth := max(30, width/2)
 		rightWidth := max(24, width-leftWidth)
 		left := m.renderActiveBlock(leftWidth, bodyHeight)
-		right := panel("[0] Main · "+m.active().definition.label, m.renderMainView(), rightWidth, bodyHeight, m.focus == focusInspector)
+		right := panel(m.mainViewTitle(), m.renderMainView(), rightWidth, bodyHeight, m.focus == focusMain)
 		body = lipgloss.JoinHorizontal(lipgloss.Top, left, right)
 	} else if width < 90 {
 		if m.focus == focusDashboard {
 			body = m.renderDashboard(width, bodyHeight)
 		} else {
-			body = panel("[0] Main · "+m.active().definition.label, m.renderMainView(), width, bodyHeight, true)
+			body = panel(m.mainViewTitle(), m.renderMainView(), width, bodyHeight, true)
 		}
 	} else {
 		leftWidth := max(34, width*36/100)
 		rightWidth := max(24, width-leftWidth)
 		left := m.renderDashboard(leftWidth, bodyHeight)
-		right := panel("[0] Main · "+m.active().definition.label, m.renderMainView(), rightWidth, bodyHeight, m.focus == focusInspector)
+		right := panel(m.mainViewTitle(), m.renderMainView(), rightWidth, bodyHeight, m.focus == focusMain)
 		body = lipgloss.JoinHorizontal(lipgloss.Top, left, right)
 	}
 	return lipgloss.JoinVertical(lipgloss.Left, header, body, m.renderFooter(width))
@@ -2974,25 +2618,6 @@ func (m *app) renderMainView() string {
 			panel("Primitive contract", selectedDetail, m.strategyPicker.Width()+4, 8, false),
 		)
 	case modeSourcePicker:
-		if m.pickerTarget == "combo" {
-			value := m.pickerModel.(comboModel)
-			paneHeight := m.comboPickerPaneHeight()
-			memberPane := panel("Ordered members", m.memberPicker.View(), m.memberPicker.Width()+4, paneHeight, m.pickerFocus == 0)
-			candidatePane := panel("Physical / Combo candidates", m.picker.View(), m.picker.Width()+4, paneHeight, m.pickerFocus == 1)
-			content := []string{
-				lipgloss.NewStyle().Bold(true).Render("Edit Combo · " + value.Name),
-				muted.Render("h/l switch pane · j/k move · Space add/remove · K/J reorder · +/- weighted member weight · Enter inspect · ctrl+s save · Esc cancel"),
-				lipgloss.JoinHorizontal(lipgloss.Top, memberPane, candidatePane),
-			}
-			if m.pickerPreview != "" {
-				lines := strings.Split(m.pickerPreview, "\n")
-				if len(lines) > 3 {
-					lines = append(lines[:3], "…")
-				}
-				content = append(content, panel("Model details · Esc closes details", strings.Join(lines, "\n"), memberPaneWidth(m)+candidatePaneWidth(m), 6, false))
-			}
-			return lipgloss.JoinVertical(lipgloss.Left, content...)
-		}
 		if m.pickerTarget == "custom-connections" {
 			return lipgloss.JoinVertical(lipgloss.Left,
 				lipgloss.NewStyle().Bold(true).Render("Assign custom model to connections"),
@@ -3003,7 +2628,7 @@ func (m *app) renderMainView() string {
 		}
 		return lipgloss.JoinVertical(lipgloss.Left,
 			lipgloss.NewStyle().Bold(true).Render("Choose provider model variants"),
-			muted.Render("Search with / · Space toggles · K/J reorders selected Combo member · f cycles source fidelity · Enter saves"),
+			muted.Render("Search with / · Space selects · Enter reviews Physical grouping · Esc cancels"),
 			m.picker.View(),
 			m.pickerOrderSummary(),
 			muted.Render(fmt.Sprintf("%d candidates selected · alias is a manual identity assertion; compatible/dynamic require policy opt-in", len(m.pickerSelected))),
@@ -3023,12 +2648,9 @@ func (m *app) renderMainView() string {
 		if m.lastError != "" {
 			return lipgloss.JoinVertical(lipgloss.Left, errorStyle.Bold(true).Render("Request error"), "", errorStyle.Render(m.lastError))
 		}
-		return m.detail.View()
+		return m.renderWorkspace()
 	}
 }
-
-func memberPaneWidth(m *app) int    { return m.memberPicker.Width() + 4 }
-func candidatePaneWidth(m *app) int { return m.picker.Width() + 4 }
 
 func (m *app) renderForm() string {
 	if m.form == nil {
@@ -3117,13 +2739,6 @@ func (m *app) renderFooter(width int) string {
 	if m.mode == modeModelImport {
 		return lipgloss.NewStyle().Width(width).Render(muted.Render("j/k move  ·  / filter  ·  Space toggle  ·  a select visible  ·  A clear  ·  Enter apply/import  ·  Esc cancel"))
 	}
-	if m.mode == modeSourcePicker && m.pickerTarget == "combo" {
-		pane := "candidates"
-		if m.pickerFocus == 0 {
-			pane = "ordered members"
-		}
-		return lipgloss.NewStyle().Width(width).Render(muted.Render("Focus: " + pane + "  ·  h/l pane  ·  j/k move  ·  Space add/remove  ·  K/J reorder  ·  +/- weight  ·  Enter inspect  ·  ctrl+s save  ·  Esc cancel"))
-	}
 	if m.mode == modeForm || m.mode == modeSourcePicker {
 		return lipgloss.NewStyle().Width(width).Render(muted.Render("tab/shift+tab move  ·  Space toggles  ·  K/J reorder Combo members  ·  ctrl+s save  ·  esc cancel"))
 	}
@@ -3166,17 +2781,7 @@ func (d itemDelegate) Render(writer io.Writer, model list.Model, index int, item
 }
 
 func (m *app) pickerOrderSummary() string {
-	if m.pickerTarget != "combo" {
-		return muted.Render("Selected candidates retain their selection while filtered")
-	}
-	if len(m.pickerMemberOrder) == 0 {
-		return muted.Render("Ordered Combo members: none")
-	}
-	labels := make([]string, 0, len(m.pickerMemberOrder))
-	for index, member := range m.pickerMemberOrder {
-		labels = append(labels, fmt.Sprintf("%d %s:%s", index+1, member.Kind, member.ID))
-	}
-	return lipgloss.NewStyle().Width(max(1, m.picker.Width())).Render("Order: " + strings.Join(labels, "  →  "))
+	return muted.Render("Selected candidates retain their selection while filtered")
 }
 
 func panel(title, content string, width, height int, focused bool) string {

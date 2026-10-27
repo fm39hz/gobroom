@@ -52,7 +52,7 @@ func TestUsageDetailRequiresDAndSubmitsOnlyChosenClasses(t *testing.T) {
 	}
 	updated, command = model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	model = updated.(*app)
-	if command != nil || model.focus != focusInspector || model.mode != modeBrowse {
+	if command != nil || model.focus != focusMain || model.mode != modeBrowse {
 		t.Fatalf("Enter should only focus the inspector: mode=%v focus=%v command=%v", model.mode, model.focus, command)
 	}
 	if len(requests) != 0 {
