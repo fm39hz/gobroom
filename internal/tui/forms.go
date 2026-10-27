@@ -222,6 +222,7 @@ func newResourceForm(section int, selected *entry, providerID string) *formState
 			f.extra["strategyRef"] = value.Policy.Ref
 			f.extra["name"] = value.Name
 			f.extra["profile"] = value.Profile
+			f.extra["lossPolicy"] = value.LossPolicy
 			f.extra["identity"] = value.Identity
 			f.extra["limits"] = value.Limits
 			f.extra["reasoning"] = value.Reasoning
@@ -237,6 +238,8 @@ func newResourceForm(section int, selected *entry, providerID string) *formState
 			}
 			f := buildForm("Edit combo model", "combo_models.upsert", comboModelEditFields(), map[string]string{"strategy": value.Strategy.Ref.ID, "strategyOptions": options, "discoverable": strconv.FormatBool(value.Discoverable)})
 			f.extra["strategyRef"] = value.Strategy.Ref
+			f.extra["lossPolicy"] = value.LossPolicy
+			f.extra["reasoning"] = value.Reasoning
 			f.extra["name"] = value.Name
 			f.extra["enabled"] = value.Enabled
 			f.typedMembers = append([]modelReference(nil), value.Members...)

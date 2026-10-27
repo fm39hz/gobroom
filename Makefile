@@ -41,7 +41,7 @@ test: test-external-provider-module ## unit and integration tests, including the
 
 .PHONY: test-provider-e2e test-live-providers
 test-provider-e2e: ## actionable TUI -> daemon -> JSON/SSE -> restart (fake upstream)
-	go test ./internal/tui -run '^Test(TUICatalogSearchFiltersActualVisibleRows|ConnectionModelListToPublicComboOnboardingEndToEnd|ProviderTUIWorkflowReachesDaemonInferenceAndRestart)$$' -count=1
+	go test ./internal/tui -run '^Test(TUICatalogSearch|TUIModelEditorsPreserveSemanticPolicies|ConnectionModelListToPublicComboOnboardingEndToEnd|ProviderTUIWorkflowReachesDaemonInferenceAndRestart)' -count=1
 
 test-live-providers: ## opt-in real provider TUI workflow (mutates test models; incurs upstream usage)
 	@test -n "$(GOBROOM_LIVE_IPC)" && test -n "$(GOBROOM_LIVE_CASES_FILE)" || { echo 'Set GOBROOM_LIVE_IPC and GOBROOM_LIVE_CASES_FILE explicitly' >&2; exit 1; }

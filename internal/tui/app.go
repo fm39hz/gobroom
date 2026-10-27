@@ -2154,7 +2154,7 @@ func (m *app) updateSourcePickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			m.mode, m.pickerTarget, m.loading = modeBrowse, "", true
-			return m, m.invoke("physical_models.upsert", map[string]any{"name": value.Name, "identity": value.Identity, "sources": sources, "policy": value.Policy, "profile": value.Profile, "limits": value.Limits, "reasoning": value.Reasoning, "allowCompatibleSources": value.AllowCompatibleSources, "allowDynamicSources": value.AllowDynamicSources, "discoverable": value.Discoverable, "enabled": value.Enabled})
+			return m, m.invoke("physical_models.upsert", map[string]any{"name": value.Name, "identity": value.Identity, "sources": sources, "policy": value.Policy, "lossPolicy": value.LossPolicy, "profile": value.Profile, "limits": value.Limits, "reasoning": value.Reasoning, "allowCompatibleSources": value.AllowCompatibleSources, "allowDynamicSources": value.AllowDynamicSources, "discoverable": value.Discoverable, "enabled": value.Enabled})
 		}
 		refs := make([]string, 0, len(m.pickerSelected))
 		for _, source := range m.sourceItems {
@@ -2470,7 +2470,7 @@ func (m *app) updateComboPickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.mode, m.pickerTarget, m.loading = modeBrowse, "", true
 		m.status = "saving Combo member order…"
 		m.resize()
-		return m, m.invoke("combo_models.upsert", map[string]any{"name": value.Name, "members": members, "strategy": value.Strategy, "reasoning": value.Reasoning, "discoverable": value.Discoverable, "enabled": value.Enabled})
+		return m, m.invoke("combo_models.upsert", map[string]any{"name": value.Name, "members": members, "strategy": value.Strategy, "lossPolicy": value.LossPolicy, "reasoning": value.Reasoning, "discoverable": value.Discoverable, "enabled": value.Enabled})
 	case "+", "=", "-":
 		if m.pickerFocus != 0 {
 			return m, nil
@@ -2577,12 +2577,12 @@ func (m *app) toggleExposure() tea.Cmd {
 		value.Discoverable = !value.Discoverable
 		m.loading = true
 		m.status = "updating physical model exposure…"
-		return m.invoke("physical_models.upsert", map[string]any{"name": value.Name, "identity": value.Identity, "sources": value.Sources, "policy": value.Policy, "profile": value.Profile, "limits": value.Limits, "reasoning": value.Reasoning, "allowCompatibleSources": value.AllowCompatibleSources, "allowDynamicSources": value.AllowDynamicSources, "discoverable": value.Discoverable, "enabled": value.Enabled})
+		return m.invoke("physical_models.upsert", map[string]any{"name": value.Name, "identity": value.Identity, "sources": value.Sources, "policy": value.Policy, "lossPolicy": value.LossPolicy, "profile": value.Profile, "limits": value.Limits, "reasoning": value.Reasoning, "allowCompatibleSources": value.AllowCompatibleSources, "allowDynamicSources": value.AllowDynamicSources, "discoverable": value.Discoverable, "enabled": value.Enabled})
 	case comboModel:
 		value.Discoverable = !value.Discoverable
 		m.loading = true
 		m.status = "updating combo model exposure…"
-		return m.invoke("combo_models.upsert", map[string]any{"name": value.Name, "members": value.Members, "strategy": value.Strategy, "reasoning": value.Reasoning, "discoverable": value.Discoverable, "enabled": value.Enabled})
+		return m.invoke("combo_models.upsert", map[string]any{"name": value.Name, "members": value.Members, "strategy": value.Strategy, "lossPolicy": value.LossPolicy, "reasoning": value.Reasoning, "discoverable": value.Discoverable, "enabled": value.Enabled})
 	}
 	m.status = "focus a typed Physical or Combo model to toggle discoverable"
 	return nil

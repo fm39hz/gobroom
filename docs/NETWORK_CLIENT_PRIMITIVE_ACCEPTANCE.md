@@ -2,8 +2,12 @@
 
 Scope: [design](superpowers/specs/2026-10-26-network-client-primitive-design.md)
 and [plan](superpowers/plans/2026-10-26-network-client-primitive.md).
-This is the runtime primitive checkpoint, not completed per-connection network
-configuration. Existing persisted transport/proxy rows are still unconsumed.
+This document records the historical runtime foundation checkpoint. Stored
+versioned profiles/assignments and daemon consumers were subsequently integrated
+at `5f46f7e`, review-corrected at `0225222` and installed alongside the actionable
+TUI checkpoint. See [current acceptance](PROVIDER_E2E_ACCEPTANCE.md). Old
+transport/proxy row types are not a compatibility path; no legacy DB tables
+were dropped during this acceptance run.
 
 Verified checkpoint `a38307e` on 2026-10-26: fresh complete root/independent
 tests, both vet runs and literal conformance passed after the two Important
@@ -102,6 +106,10 @@ is not equal to itself, so cache lookup can miss repeatedly until the 64-entry
 budget rejects it. Normal pointer transports are unaffected; the map remains
 bounded. Non-reflexive cache-key rejection is tracked for the next integration
 cleanup and is not claimed fixed here.
+
+Subsequent integration cleanup: `554d778` rejects non-reflexive keys before
+pool allocation, with observed RED, race/count20 and full regression/vet.
+Inherited transports needing no cache remain supported. The minor is resolved.
 
 Primary library references:
 [httpproxy](https://pkg.go.dev/golang.org/x/net/http/httpproxy),

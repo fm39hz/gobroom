@@ -29,26 +29,31 @@
 
 ## Task 1: Deploy blockers
 
-- [ ] Add regression tests for provider deletion cleanup, post-commit cancellation publication, and safe network failures; observe RED.
-- [ ] Fix using transactional storage and prevalidated network publication; observe GREEN and focused race tests.
-- [ ] Commit verified fixes separately.
+- [x] Add regression tests for provider deletion cleanup, post-commit cancellation publication, and safe network failures; observe RED.
+- [x] Fix using transactional storage and prevalidated network publication; observe GREEN and focused race tests.
+- [x] Commit verified fixes separately (`0225222`).
 
 ## Task 2: Actionable TUI journey
 
 **Files:** `internal/tui/app_test.go`, focused new TUI tests and production files only when a concrete interaction gap is reproduced.
 
-- [ ] Extend onboarding acceptance to consume the exposed role through JSON and SSE, checking actual upstream model/key selection.
-- [ ] Exercise keyboard/form actions, member/source filtering, save/cancel and role exposure; no test-only management shortcuts for the user actions being asserted.
-- [ ] Reproduce and fix concrete usability gaps with RED/GREEN; retain vi navigation and explicit mutation semantics.
-- [ ] Add a rerunnable acceptance target using existing tooling.
+- [x] Extend onboarding acceptance to consume the exposed role through JSON and SSE, checking actual upstream model/key selection.
+- [x] Exercise keyboard/form actions, member/source filtering, save/cancel and role exposure; no test-only management shortcuts for the user actions being asserted.
+- [x] Reproduce and fix concrete usability gaps with RED/GREEN; retain vi navigation and explicit mutation semantics.
+- [x] Add a rerunnable acceptance target using existing tooling.
 
 ## Task 3: Installed and live cohort
 
 **Interfaces:** Existing CLI controls, daemon Unix IPC and public HTTP API; no new routing primitive.
 
-- [ ] Run root/module tests, vet, conformance and focused race; independent review before deployment.
-- [ ] Run `make install-all` and installed CLI acceptance for affected features.
-- [ ] Test selected connection discovery; choose currently returned upstream IDs or explicit known custom IDs.
-- [ ] Configure bounded test Physical/role models through public management controls, preserving existing configuration; verify `/v1/models`, JSON and SSE per viable provider.
-- [ ] Inspect usage/logs and report exact upstream failure categories without secret payloads.
-- [ ] Record dated acceptance evidence, TUI gaps and remaining tools/harness/restart acceptance honestly. Do not claim whole architecture closure.
+- [x] Run root/module tests, vet, conformance and focused race; independent review before deployment.
+- [x] Run `make install-all` and installed CLI acceptance for affected features.
+- [x] Test selected connection discovery; choose currently returned upstream IDs or explicit known custom IDs.
+- [x] Configure bounded test Physical/role models through public management controls, preserving existing configuration; verify `/v1/models`, JSON and SSE per viable provider (Orca passed; OpenRouter upstream-blocked).
+- [x] Inspect usage/logs and report exact upstream failure categories without secret payloads.
+- [x] Record dated acceptance evidence, TUI gaps and remaining tools/harness/restart acceptance honestly. Do not claim whole architecture closure.
+
+OpenRouter inference acceptance remains blocked by upstream rate limits; the
+completed diagnostic/test work above does not mark that provider live-compatible.
+Keep both test roles configured for follow-up and do not spend credits or add
+further provider scope to turn a blocked case into an artificial success.

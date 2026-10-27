@@ -1,9 +1,19 @@
 # Product progress
 
-Snapshot: 2026-10-26. This is a use-case-level review, not a completion
+Snapshot: 2026-10-27. This is a use-case-level review, not a completion
 percentage or a parity claim. The [roadmap](IMPLEMENTATION_PLAN.md) owns
 milestone status, [use cases](USE_CASES.md) own product acceptance, and
 [M15 conformance](M15_CONFORMANCE.md) records architecture evidence.
+
+Latest installed checkpoint: stored versioned network profiles/assignments now
+reach daemon consumers and CLI/TUI controls. Review fixes close provider-cascade
+cleanup, post-commit network publication under frontend cancellation and private
+proxy error text. See [provider E2E acceptance](PROVIDER_E2E_ACCEPTANCE.md): Orca
+passed the TUI/IPC-managed graph and live JSON/SSE path; OpenRouter management
+passed but inference hit upstream shared-pool rate limiting. Catalog search now
+actually filters Bubbles lists/pickers instead of dropping their async replies.
+This supersedes the historical foundation-only networking checkpoint below;
+it does not establish full provider, harness or architecture parity.
 
 Registered operation errors now have a required safe precommit client boundary
 (provider host contract 14), independently exercised with a non-stock wire

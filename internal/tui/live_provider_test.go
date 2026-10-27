@@ -27,7 +27,7 @@ func TestProviderTUIWorkflowReachesDaemonInferenceAndRestart(t *testing.T) {
 		}
 		if r.URL.Path == "/v1/models" {
 			w.Header().Set("Content-Type", "application/json")
-			io.WriteString(w, `{"data":[{"id":"fixture-model"},{"id":"other-model"}]}`)
+			io.WriteString(w, `{"data":[{"id":"fixture-model"},{"id":"vendor/fixture-model:free"},{"id":"other-model"}]}`)
 			return
 		}
 		var input struct {
@@ -83,9 +83,24 @@ func TestProviderTUIWorkflowReachesDaemonInferenceAndRestart(t *testing.T) {
 	}
 	nodeID := create("providers.create", map[string]any{"name": "Fixture provider", "prefix": "fixture", "definitionID": "openai-compatible-chat", "protocol": "openai_chat", "baseURL": upstream.URL + "/v1"})
 	connectionID := create("connections.create", map[string]any{"providerNodeID": nodeID, "name": "Fixture account", "credentialType": "api_key", "secret": "fixture-key"})
-	item := liveProviderCase{NodeID: nodeID, ConnectionID: connectionID, UpstreamID: "fixture-model", PhysicalName: "e2e-fixture-model", ComboName: "e2e-junior", Label: "deterministic"}
+	if _, err := daemon.CallIPC(t.Context(), d.Addresses().IPC, daemon.IPCRequest{Method: "providers.refresh_models", Params: map[string]any{"nodeID": nodeID, "connectionID": connectionID, "modelIDs": []string{"vendor/fixture-model:free"}}}); err != nil {
+		t.Fatal(err)
+	}
+	item := liveProviderCase{NodeID: nodeID, ConnectionID: connectionID, UpstreamID: "fixture-model", PhysicalName: "fixture-model", ComboName: "e2e-junior", Label: "deterministic"}
 	client := &http.Client{Timeout: 5 * time.Second}
 	runLiveProviderCase(t, d.Addresses().IPC, "http://"+d.Addresses().HTTP, client, item)
+	response, err := daemon.CallIPC(t.Context(), d.Addresses().IPC, daemon.IPCRequest{Method: "physical_models.list"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, _ := json.Marshal(response.Result)
+	var physicals []physicalModel
+	if err := json.Unmarshal(encoded, &physicals); err != nil {
+		t.Fatal(err)
+	}
+	if len(physicals) != 1 || len(physicals[0].Sources) != 1 {
+		t.Fatal("provider acceptance silently included additional suggested upstream variants")
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := d.Stop(ctx); err != nil {
@@ -97,6 +112,7 @@ func TestProviderTUIWorkflowReachesDaemonInferenceAndRestart(t *testing.T) {
 	if err := livePublicChat(t, client, "http://"+d.Addresses().HTTP, item.ComboName, item.ConnectionID); err != nil {
 		t.Fatalf("TUI-managed role failed after restart: %v", err)
 	}
+	runLiveProviderCase(t, d.Addresses().IPC, "http://"+d.Addresses().HTTP, client, item)
 }
 
 type liveProviderCase struct {
@@ -201,6 +217,7 @@ func runLiveProviderCase(t *testing.T, ipcPath, baseURL string, client *http.Cli
 	if routeIndex < 0 {
 		t.Fatal("imported upstream route was not available in the TUI Discovered pane")
 	}
+	selectedRouteID := model.active().items[routeIndex].payload.(discoveredRoute).ID
 	model = liveFilterSelect(t, model, item.UpstreamID, func(row entry) bool {
 		route, ok := row.payload.(discoveredRoute)
 		return ok && route.ID == model.active().items[routeIndex].key && route.ExternalID == item.UpstreamID && route.ProviderNodeID == item.NodeID
@@ -209,7 +226,11 @@ func runLiveProviderCase(t *testing.T, ipcPath, baseURL string, client *http.Cli
 	if command != nil || model.form == nil || model.form.method != "physical_models.upsert" {
 		t.Fatal("TUI did not open the Physical source review")
 	}
-	model = liveReplaceActiveField(t, model, item.PhysicalName)
+	if model.form.fields[0].key == "name" {
+		model = liveReplaceActiveField(t, model, item.PhysicalName)
+	} else if model.form.extra["name"] != item.PhysicalName {
+		t.Fatal("Physical suggestion matched a different existing identity; review it manually")
+	}
 	if item.AllowDynamic {
 		for range 5 {
 			model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: tea.KeyTab})
@@ -227,6 +248,33 @@ func runLiveProviderCase(t *testing.T, ipcPath, baseURL string, client *http.Cli
 	model = liveFilterSelect(t, model, item.PhysicalName, func(row entry) bool {
 		return row.modelRef == item.PhysicalName && row.modelKind == "physical"
 	})
+	// Identity suggestions intentionally include equivalent catalog sources.
+	// A per-provider acceptance must explicitly review that set and retain only
+	// its chosen upstream, so paid/free aliases cannot mask each other's result.
+	model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: 'm', Text: "m"})
+	if model.mode != modeSourcePicker || model.pickerTarget != "physical" {
+		t.Fatal("TUI did not open Physical source editing")
+	}
+	model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: tea.KeyHome})
+	foundSource := false
+	for range model.sourceItems {
+		row, ok := model.picker.SelectedItem().(entry)
+		if !ok {
+			t.Fatal("source editor has no current row")
+		}
+		route, ok := row.payload.(discoveredRoute)
+		want := ok && route.ID == selectedRouteID
+		foundSource = foundSource || want
+		if model.pickerSelected[row.key] != want {
+			model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: tea.KeySpace})
+		}
+		model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: tea.KeyDown})
+	}
+	if !foundSource {
+		t.Fatal("selected upstream disappeared from source editor")
+	}
+	model, command = liveTUIKey(t, model, tea.KeyPressMsg{Code: tea.KeyEnter})
+	model = liveTUICommand(t, model, command)
 	model, command = liveTUIKey(t, model, tea.KeyPressMsg{Code: 'c', Text: "c"})
 	if model.form == nil || model.form.method != "combo_models.upsert" {
 		t.Fatal("TUI did not open Combo creation from the selected Physical model")

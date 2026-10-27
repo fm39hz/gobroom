@@ -32,7 +32,15 @@ scope admission and preparation privacy. M15 remains partial; provider breadth,
 expiring-state contracts, UX and whole-product performance acceptance are not
 inferred from this proof.
 
-## Current checkpoint — 2026-10-26
+## Current checkpoint — 2026-10-27
+
+The next product axis is a small maintained live-provider cohort alongside core
+conformance, not deferred until M15 closes. [Provider E2E acceptance](PROVIDER_E2E_ACCEPTANCE.md)
+records actionable TUI/IPC model setup, an Orca JSON/SSE success, OpenRouter's
+upstream rate-limit blocker, exact-source review and installed CLI evidence.
+Versioned stored networking is now integrated and installed; the foundation-only
+scope descriptions in older dated checkpoints below are historical. M2/M6/M15
+remain partial: one live provider plus fixtures does not establish broad parity.
 
 Network client foundation `a38307e` is verified/installed for its stated scope:
 [acceptance](NETWORK_CLIENT_PRIMITIVE_ACCEPTANCE.md). It supplies typed selection,

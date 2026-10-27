@@ -77,6 +77,7 @@ type physicalModel struct {
 	Identity               map[string]any        `json:"identity,omitempty"`
 	Sources                []routeReference      `json:"sources"`
 	Policy                 strategySpec          `json:"policy"`
+	LossPolicy             kernel.LossPolicy     `json:"lossPolicy"`
 	Profile                map[string]capability `json:"profile,omitempty"`
 	Limits                 map[string]any        `json:"limits,omitempty"`
 	Projection             map[string]any        `json:"projection,omitempty"`
@@ -88,12 +89,13 @@ type physicalModel struct {
 }
 
 type comboModel struct {
-	Name         string           `json:"name"`
-	Members      []modelReference `json:"members"`
-	Strategy     strategySpec     `json:"strategy"`
-	Discoverable bool             `json:"discoverable"`
-	Enabled      bool             `json:"enabled"`
-	Reasoning    map[string]any   `json:"reasoning,omitempty"`
+	Name         string            `json:"name"`
+	Members      []modelReference  `json:"members"`
+	Strategy     strategySpec      `json:"strategy"`
+	LossPolicy   kernel.LossPolicy `json:"lossPolicy"`
+	Discoverable bool              `json:"discoverable"`
+	Enabled      bool              `json:"enabled"`
+	Reasoning    map[string]any    `json:"reasoning,omitempty"`
 }
 
 type routeHealth struct {
