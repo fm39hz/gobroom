@@ -105,6 +105,14 @@ matched. Existing `free` and `middle` roles were preserved. The test roles and
 two new Physicals intentionally remain configured. No real credential was
 replaced and no legacy database tables were dropped.
 
+Final production checkpoint `9be10c0` was installed with `make install-all`.
+After that restart, the exact-source Orca TUI workflow passed again in 10.61s,
+including typed JSON decoding of streamed content and terminal markers. Final
+installed CLI status was `ok`, control=serving=547; bundle v10 validated,
+usage persistence received=persisted=2 with zero failures/drops, and the
+account/provider/credential fingerprint still matched. Both test Physicals
+had exactly one source. No further OpenRouter inference was sent.
+
 Tools, multi-turn harness sessions, reasoning/vision compatibility, broad live
 OAuth/provider coverage and performance under production traffic remain separate
 acceptance work. This slice does not close M2, M6 or M15 as a whole.

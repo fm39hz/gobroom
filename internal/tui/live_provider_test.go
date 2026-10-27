@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -436,8 +437,37 @@ func livePublicChat(t *testing.T, client *http.Client, baseURL, model, connectio
 			return fmt.Errorf("HTTP request was unsuccessful")
 		}
 		if requestCase.stream {
-			text := string(body)
-			if !strings.Contains(text, `"content":"`) || strings.Count(text, "data: [DONE]") != 1 || !strings.Contains(text, `"finish_reason":"stop"`) {
+			var output strings.Builder
+			done, terminal := 0, false
+			scanner := bufio.NewScanner(bytes.NewReader(body))
+			scanner.Buffer(make([]byte, 4096), 1<<20)
+			for scanner.Scan() {
+				data, ok := strings.CutPrefix(scanner.Text(), "data:")
+				if !ok {
+					continue
+				}
+				data = strings.TrimSpace(data)
+				if data == "[DONE]" {
+					done++
+					continue
+				}
+				var chunk struct {
+					Choices []struct {
+						Delta struct {
+							Content string `json:"content"`
+						} `json:"delta"`
+						FinishReason *string `json:"finish_reason"`
+					} `json:"choices"`
+				}
+				if json.Unmarshal([]byte(data), &chunk) != nil {
+					return fmt.Errorf("SSE contained an invalid JSON chunk")
+				}
+				for _, choice := range chunk.Choices {
+					output.WriteString(choice.Delta.Content)
+					terminal = terminal || (choice.FinishReason != nil && *choice.FinishReason == "stop")
+				}
+			}
+			if scanner.Err() != nil || strings.TrimSpace(output.String()) == "" || done != 1 || !terminal {
 				return fmt.Errorf("SSE response lacked output or terminal markers")
 			}
 			continue
