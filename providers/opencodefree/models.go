@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"mime"
 	"strings"
 
 	"github.com/fm39hz/gobroom/pkg/provider"
@@ -52,6 +53,15 @@ func bindProfile(model *provider.ModelDescriptor) error {
 		Tools struct {
 			Supported *bool `json:"supported"`
 		} `json:"tools"`
+		Reasoning struct {
+			Supported *bool    `json:"supported"`
+			Effort    []string `json:"effort,omitempty"`
+			Toggle    *bool    `json:"toggle,omitempty"`
+		} `json:"reasoning"`
+	}
+	var modalities struct {
+		Input  []string `json:"input"`
+		Output []string `json:"output"`
 	}
 	var limits struct {
 		Context int64 `json:"context"`
@@ -74,12 +84,49 @@ func bindProfile(model *provider.ModelDescriptor) error {
 	if err := bind("nativeLimit", &limits); err != nil || limits.Context < 0 || limits.Output < 0 {
 		return fmt.Errorf("invalid catalog limit schema")
 	}
+	if err := bind("nativeModalities", &modalities); err != nil {
+		return fmt.Errorf("invalid catalog modality schema")
+	}
+	profile := provider.CapabilityProfile{}
 	if caps.Tools.Supported != nil {
 		state := provider.SupportUnsupported
 		if *caps.Tools.Supported {
 			state = provider.SupportNative
 		}
-		model.Profile = provider.CapabilityProfile{"tools.function": {State: state}}
+		profile["tools.function"] = provider.Capability{State: state}
+	}
+	if caps.Reasoning.Supported != nil {
+		state := provider.SupportUnsupported
+		if *caps.Reasoning.Supported {
+			state = provider.SupportNative
+		}
+		constraints, _ := json.Marshal(caps.Reasoning)
+		profile["reasoning"] = provider.Capability{State: state, Constraints: constraints}
+	}
+	for _, format := range modalities.Input {
+		media, _, err := mime.ParseMediaType(format)
+		if err != nil {
+			continue
+		}
+		major, _, _ := strings.Cut(media, "/")
+		key := ""
+		switch major {
+		case "image":
+			key = "input.image"
+		case "audio":
+			key = "input.audio"
+		case "video":
+			key = "input.video"
+		}
+		if key != "" {
+			capability := profile[key]
+			capability.State = provider.SupportNative
+			capability.Formats = append(capability.Formats, format)
+			profile[key] = capability
+		}
+	}
+	if len(profile) > 0 {
+		model.Profile = profile
 	}
 	model.Limits = provider.TokenLimits{MaxTotalTokens: limits.Context, MaxOutputTokens: limits.Output}
 	return nil

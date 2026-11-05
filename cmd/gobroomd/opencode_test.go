@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -8,6 +9,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,6 +17,8 @@ import (
 )
 
 func TestStockOpenCodeWorkflow(t *testing.T) {
+	var continuation atomic.Bool
+	upstreamSessions := make(chan string, 4)
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/zen/v1/models" {
 			w.Header().Set("Content-Type", "application/json")
@@ -29,8 +33,11 @@ func TestStockOpenCodeWorkflow(t *testing.T) {
 		var body struct {
 			Model    string
 			Stream   bool
-			Messages []struct{ Content json.RawMessage }
-			Tools    []json.RawMessage
+			Messages []struct {
+				Role    string
+				Content json.RawMessage
+			}
+			Tools []json.RawMessage
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Error(err)
@@ -38,6 +45,18 @@ func TestStockOpenCodeWorkflow(t *testing.T) {
 		if body.Model != "glm-5.3-flash-free" || !body.Stream || len(body.Tools) != 2 {
 			t.Error("missing explicit wire profile")
 		}
+		if continuation.Load() {
+			found := false
+			for _, message := range body.Messages {
+				if message.Role == "assistant" && string(message.Content) == `"provider-ok"` {
+					found = true
+				}
+			}
+			if !found {
+				t.Error("continuation after restart lost caller assistant history")
+			}
+		}
+		upstreamSessions <- r.Header.Get("X-Opencode-Session")
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"provider-ok\"}}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
 	}))
@@ -99,8 +118,21 @@ func TestStockOpenCodeWorkflow(t *testing.T) {
 	call("combo_models.upsert", map[string]any{"name": "e2e-opencode-fixture", "members": []any{map[string]any{"kind": "physical", "id": "glm-fixture"}}, "enabled": true, "discoverable": true, "strategy": map[string]any{"ref": map[string]any{"kind": "strategy", "id": "ordered-fallback", "contractVersion": 1}}})
 	check := func(stream bool) {
 		t.Helper()
-		payload := `{"model":"e2e-opencode-fixture","messages":[{"role":"user","content":"hi"}],"stream":` + map[bool]string{false: "false", true: "true"}[stream] + `}`
-		response, err := http.Post("http://"+d.Addresses().HTTP+"/v1/chat/completions", "application/json", strings.NewReader(payload))
+		messages := []map[string]any{{"role": "user", "content": "hi"}}
+		if continuation.Load() {
+			messages = append(messages, map[string]any{"role": "assistant", "content": "provider-ok"}, map[string]any{"role": "user", "content": "continue"})
+		}
+		payload, err := json.Marshal(map[string]any{"model": "e2e-opencode-fixture", "messages": messages, "stream": stream})
+		if err != nil {
+			t.Fatal(err)
+		}
+		request, err := http.NewRequest(http.MethodPost, "http://"+d.Addresses().HTTP+"/v1/chat/completions", bytes.NewReader(payload))
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("X-Session-Id", "fixture-conversation")
+		response, err := http.DefaultClient.Do(request)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -118,7 +150,11 @@ func TestStockOpenCodeWorkflow(t *testing.T) {
 		}
 	}
 	check(false)
+	firstSession := <-upstreamSessions
 	check(true)
+	if next := <-upstreamSessions; next != firstSession {
+		t.Fatal("conversation affinity changed without restart")
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := d.Stop(ctx); err != nil {
@@ -127,5 +163,9 @@ func TestStockOpenCodeWorkflow(t *testing.T) {
 	if err := d.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}
+	continuation.Store(true)
 	check(false)
+	if next := <-upstreamSessions; next == firstSession {
+		t.Fatal("fixture unexpectedly claimed durable provider cache affinity")
+	}
 }

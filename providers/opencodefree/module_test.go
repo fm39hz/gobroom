@@ -23,7 +23,7 @@ func TestOpenCodeNoAuthSetupAndModelImport(t *testing.T) {
 		if r.URL.Path != "/zen/v1/models" {
 			t.Errorf("path=%s", r.URL.Path)
 		}
-		_, _ = io.WriteString(w, `{"data":[{"id":"glm-5.3-flash-free","capabilities":{"tools":{"supported":true}},"limit":{"context":200000,"output":32000}},{"id":"paid-model"},{"id":"big-pickle"}]}`)
+		_, _ = io.WriteString(w, `{"data":[{"id":"glm-5.3-flash-free","capabilities":{"tools":{"supported":true},"reasoning":{"supported":true,"effort":["low","high","max"]}},"modalities":{"input":["text","image/png"],"output":["text"]},"limit":{"context":200000,"output":32000}},{"id":"paid-model"},{"id":"big-pickle"}]}`)
 	}))
 	defer server.Close()
 	source, err := newModelsSource()
@@ -42,6 +42,9 @@ func TestOpenCodeNoAuthSetupAndModelImport(t *testing.T) {
 	}
 	if len(models[1].Profile) != 0 || models[1].Limits.MaxTotalTokens != 0 {
 		t.Fatal("unknown route facts fabricated")
+	}
+	if models[0].Profile["reasoning"].State != provider.SupportNative || models[0].Profile["input.image"].State != provider.SupportNative {
+		t.Fatal("advertised reasoning/image evidence discarded")
 	}
 }
 

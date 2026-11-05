@@ -23,8 +23,8 @@ func newSessions() *sessions { return &sessions{entries: make(map[[32]byte]sessi
 
 // Session IDs follow the upstream v2 descending timestamp contract. Cache keys
 // include the source and principal; raw credentials never become cache keys.
-// Anonymous traffic without a conversation hint shares a source-local session,
-// as the public upstream lane does. Explicit conversations remain independent.
+// Anonymous calls get independent sessions. Explicit conversation affinity is
+// ephemeral: restart renews its upstream cache identity, never its transcript.
 func (s *sessions) resolve(r provider.NormalizedRequest, route provider.Route, credential provider.Credential) (string, error) {
 	conversation := r.Session.ID
 	if conversation == "" {
@@ -36,10 +36,13 @@ func (s *sessions) resolve(r provider.NormalizedRequest, route provider.Route, c
 	if conversation == "" {
 		conversation, _ = r.Raw["session_id"].(string)
 	}
+	if conversation == "" {
+		return mintSession(time.Now()), nil
+	}
 	key := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%s\x00%s\x00%s\x00%s\x00%s", route.NodeID, route.ExternalModel, credential.ConnectionID, credential.Generation, r.Session.Client, conversation)))
-	now := time.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	now := time.Now()
 	if entry, ok := s.entries[key]; ok && !entry.used.After(now) && now.Sub(entry.used) < 2*time.Hour {
 		entry.used = now
 		s.entries[key] = entry
@@ -55,8 +58,12 @@ func (s *sessions) resolve(r provider.NormalizedRequest, route provider.Route, c
 		}
 		delete(s.entries, oldestKey)
 	}
-	stamp := (^(uint64(now.UnixMilli())*4096 + 1)) & ((1 << 48) - 1)
-	id := fmt.Sprintf("ses_%012x%s", stamp, rand.Text()[:14])
+	id := mintSession(now)
 	s.entries[key] = sessionEntry{id: id, used: now}
 	return id, nil
+}
+
+func mintSession(now time.Time) string {
+	stamp := (^(uint64(now.UnixMilli())*4096 + 1)) & ((1 << 48) - 1)
+	return fmt.Sprintf("ses_%012x%s", stamp, rand.Text()[:14])
 }

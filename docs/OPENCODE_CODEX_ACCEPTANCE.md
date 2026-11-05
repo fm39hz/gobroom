@@ -57,6 +57,30 @@ Its forked HTTP types require a typed bridge, not serialized header rewriting.
 
 ## Remaining gates
 
+### OpenCode session and capability boundary
+
+The required wire profile is explicit through the named
+`opencode.required-wire-profile` model-path grant, approved by the user on
+2026-11-05. Original prompt messages/tool schemas are not replaced. Reserved
+`read`/`shell` collisions fail rather than adopting another schema. Synthetic
+tool responses, including fragmented names, are blocked before tool events
+escape; a bounded tool segment is held until terminal validation.
+
+Session affinity is source/account/model/conversation scoped and bounded at
+1024 entries with a two-hour idle lifetime. Anonymous requests without a
+conversation hint get independent session IDs, never a shared public bucket.
+The cache is intentionally ephemeral: restart renews the upstream cache/session
+ID. Clients must supply the complete conversation/tool history; response-ID-only
+continuation is not claimed for this Chat lane. The stock fixture verifies stable
+identity before restart and continuation with the full transcript after restart,
+without pretending the provider cache survived. Live continuation remains a gate.
+
+Per-model tools, reasoning and input modalities come from the native catalog;
+definition capabilities describe the module's upper bound, not per-model proof.
+Absent facts stay unknown. Native context/output limits survive import/readback.
+On 2026-11-05 the live catalog advertised GLM Flash context 200000/output 32000;
+no static larger limit from a reference project is substituted.
+
 - [ ] Owned fingerprint transport, streaming/proxy/privacy/resource tests.
 - [ ] OpenCode module and explicit required-wire behavior.
 - [ ] Installed CLI and actual bundled TUI workflows.
