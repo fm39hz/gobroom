@@ -17,7 +17,7 @@ func TestDaemonConfigPreservesIPCAndSpoolPaths(t *testing.T) {
 	}
 }
 
-func TestStockDaemonRegistersOpenCodeWithoutTUI(t *testing.T) {
+func TestStockDaemonRegistersProviderModulesWithoutTUI(t *testing.T) {
 	root := t.TempDir()
 	config := daemon.Config{DBPath: filepath.Join(root, "state.db"), IPCPath: filepath.Join(root, "run.sock"), HTTPEnabled: false}
 	d := newDaemon(config)
@@ -45,10 +45,15 @@ func TestStockDaemonRegistersOpenCodeWithoutTUI(t *testing.T) {
 	if err = json.Unmarshal(data, &definitions); err != nil {
 		t.Fatal(err)
 	}
+	want := map[string]bool{"opencode": false, "codex": false}
 	for _, definition := range definitions {
-		if definition.ID == "opencode" {
-			return
+		if _, ok := want[definition.ID]; ok {
+			want[definition.ID] = true
 		}
 	}
-	t.Fatal("stock daemon omitted OpenCode module")
+	for id, found := range want {
+		if !found {
+			t.Errorf("stock daemon omitted provider module %s", id)
+		}
+	}
 }

@@ -1,0 +1,43 @@
+{
+  "id": "codex",
+  "contractVersion": 1,
+  "version": "oauth-candidates-v1",
+  "displayName": "OpenAI Codex — independent OAuth and model candidates",
+  "aliases": ["cx"],
+  "defaults": {
+    "baseUrl": "https://chatgpt.com/backend-api/codex",
+    "format": "openai-responses"
+  },
+  "defaultCredentialType": "oauth2",
+  "authModes": [
+    {
+      "credentialType": "oauth2",
+      "recovery": "refresh",
+      "auth": {"kind": "auth", "id": "codex-oauth", "contractVersion": 1},
+      "presentation": {"header": "Authorization", "prefix": "Bearer "}
+    }
+  ],
+  "operations": {
+    "chat": {
+      "protocol": "openai_responses",
+      "providerFormat": "openai-responses",
+      "task": {"kind": "operation", "id": "chat.generate", "contractVersion": 1},
+      "endpoint": {"kind": "endpoint", "id": "http-json", "contractVersion": 1},
+      "transport": {"kind": "transport", "id": "http", "contractVersion": 1},
+      "requestCodec": {"kind": "request_codec", "id": "codex-responses-json", "contractVersion": 1},
+      "responseDecoder": {"kind": "response_decoder", "id": "codex-responses-sse", "contractVersion": 1},
+      "usageSource": {"kind": "usage_source", "id": "http-header-usage", "contractVersion": 1},
+      "errorClassifier": {"kind": "error_classifier", "id": "http-json", "contractVersion": 1}
+    },
+    "models": {
+      "modelSource": {"kind": "model_source", "id": "codex-static-candidates", "contractVersion": 1}
+    }
+  },
+  "capabilities": {
+    "chat": true,
+    "responses": true,
+    "tools": true,
+    "thinking": true,
+    "streaming": true
+  }
+}

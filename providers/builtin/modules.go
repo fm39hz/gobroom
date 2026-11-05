@@ -3,9 +3,10 @@ package builtin
 
 import (
 	"github.com/fm39hz/gobroom/pkg/provider"
+	"github.com/fm39hz/gobroom/providers/codex"
 	"github.com/fm39hz/gobroom/providers/opencodefree"
 )
 
 func Modules() []provider.RuntimeModule {
-	return []provider.RuntimeModule{opencodefree.Module{}}
+	return []provider.RuntimeModule{opencodefree.Module{}, codex.Module{}}
 }

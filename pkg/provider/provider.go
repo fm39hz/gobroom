@@ -254,6 +254,7 @@ const (
 type Endpoint = kernel.Endpoint
 type Transport = kernel.Transport
 type RequestCodec = kernel.RequestCodec
+type PlannedRequestCodec = kernel.PlannedRequestCodec
 type ResponseDecoder = kernel.ResponseDecoder
 type ResponseRenderer = kernel.ResponseRenderer
 type ResponseRenderContext = kernel.ResponseRenderContext
