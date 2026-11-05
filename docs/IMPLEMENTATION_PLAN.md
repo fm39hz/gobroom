@@ -32,6 +32,17 @@ scope admission and preparation privacy. M15 remains partial; provider breadth,
 expiring-state contracts, UX and whole-product performance acceptance are not
 inferred from this proof.
 
+## Priority provider cohort — 2026-11-05 (planned)
+
+The user prioritizes **OpenCode Free, then Codex**, based on their actual setup
+and current source availability. G4f and OpenCode Go are excluded from this
+cohort, not deleted from user configuration. The [source-backed cohort plan](superpowers/plans/2026-11-05-opencode-free-codex.md)
+orders owned TLS/session integration, installed OpenCode E2E, Codex authorization
+and Responses integration, installed Codex E2E, then combined routing/resource
+acceptance. It reuses the existing provider contracts and requires explicit
+evidence for any generic host gap. This is planning only: no new provider,
+credential migration, live call or milestone completion is claimed.
+
 ## Current checkpoint — 2026-10-27
 
 The next product axis is a small maintained live-provider cohort alongside core
