@@ -102,7 +102,7 @@ func TestNativePassthroughProjectsTerminalErrorOnce(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			options := kernel.ResponseRenderContext{Status: 200, ClientFormat: tt.format, ProviderFormat: tt.format, Streaming: true, ProviderStreaming: true}
+			options := kernel.ResponseRenderContext{Status: 200, ClientFormat: tt.format, ProviderFormat: tt.format, Streaming: true, ProviderStreaming: true, ProviderEvents: []kernel.ResponseEventKind{kernel.EventRawFrame, kernel.EventResponseError}}
 			writer := httptest.NewRecorder()
 			session, err := tt.renderer.Begin(context.Background(), options, writer)
 			if err != nil {

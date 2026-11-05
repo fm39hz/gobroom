@@ -23,10 +23,7 @@ func (OpenAIResponses) SupportsResponse(options kernel.ResponseRenderContext) ke
 	if options.ClientFormat != normalize.FormatOpenAIResponses {
 		return unsupportedResponsePlan(options, "OpenAI Responses renderer cannot render this client format")
 	}
-	passthrough := options.ProviderFormat == normalize.FormatOpenAIResponses && options.ProviderStreaming == options.Streaming && !options.SemanticTransformActive
-	if passthrough && !containsEvent(options.ProviderEvents, kernel.EventRawFrame) {
-		return unsupportedResponsePlan(options, "native Responses passthrough requires a decoder that exposes raw frames")
-	}
+	passthrough := options.ProviderFormat == normalize.FormatOpenAIResponses && options.ProviderStreaming == options.Streaming && !options.SemanticTransformActive && containsEvent(options.ProviderEvents, kernel.EventRawFrame)
 	supported := map[kernel.ResponseEventKind]bool{
 		kernel.EventResponseStarted: true, kernel.EventContentBlockStart: true,
 		kernel.EventContentBlockEnd: true, kernel.EventTextDelta: true,
@@ -40,7 +37,7 @@ func (OpenAIResponses) Begin(_ context.Context, options kernel.ResponseRenderCon
 	if options.ClientFormat != normalize.FormatOpenAIResponses {
 		return nil, fmt.Errorf("OpenAI Responses renderer cannot render %q", options.ClientFormat)
 	}
-	passthrough := options.ProviderFormat == normalize.FormatOpenAIResponses && options.ProviderStreaming == options.Streaming && !options.SemanticTransformActive
+	passthrough := options.ProviderFormat == normalize.FormatOpenAIResponses && options.ProviderStreaming == options.Streaming && !options.SemanticTransformActive && containsEvent(options.ProviderEvents, kernel.EventRawFrame)
 	if passthrough {
 		copyHeaders(writer.Header(), options.Headers, true)
 		if options.Streaming {

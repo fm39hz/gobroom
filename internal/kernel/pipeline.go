@@ -310,7 +310,7 @@ func (a ComposedAdapter) RenderResponse(ctx context.Context, response UpstreamRe
 	session, err := renderer.Begin(rendererCtx, ResponseRenderContext{
 		Status: response.Status, Headers: response.Headers, ClientFormat: source, ProviderFormat: a.ProviderFormat,
 		Streaming: hooks.Streaming, ProviderStreaming: providerStreaming, SemanticTransformActive: hooks.TransformResponse != nil, Model: hooks.Model,
-		IncludeUsage: hooks.IncludeUsage,
+		IncludeUsage: hooks.IncludeUsage, ProviderEvents: a.Response.PossibleEvents(),
 	}, writer)
 	if err != nil {
 		return fail(ResponseFailureRenderer, err)

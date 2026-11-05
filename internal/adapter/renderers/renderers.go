@@ -21,17 +21,14 @@ func (OpenAIChat) SupportsResponse(options kernel.ResponseRenderContext) kernel.
 	if options.ClientFormat != normalize.FormatOpenAIChat {
 		return unsupportedResponsePlan(options, "OpenAI Chat renderer cannot render this client format")
 	}
-	passthrough := options.ProviderFormat == options.ClientFormat && options.ProviderStreaming == options.Streaming && !options.SemanticTransformActive
-	if passthrough && !containsEvent(options.ProviderEvents, kernel.EventRawFrame) {
-		return unsupportedResponsePlan(options, "native wire response requires a decoder that exposes raw frames")
-	}
+	passthrough := options.ProviderFormat == options.ClientFormat && options.ProviderStreaming == options.Streaming && !options.SemanticTransformActive && containsEvent(options.ProviderEvents, kernel.EventRawFrame)
 	return responseEventPlan(options, passthrough, openAIChatEvents(), "OpenAI Chat")
 }
 func (OpenAIChat) Begin(_ context.Context, options kernel.ResponseRenderContext, writer http.ResponseWriter) (kernel.ResponseRenderSession, error) {
 	if options.ClientFormat != normalize.FormatOpenAIChat {
 		return nil, fmt.Errorf("OpenAI Chat renderer cannot render %q", options.ClientFormat)
 	}
-	passthrough := options.ProviderFormat == options.ClientFormat && options.ProviderStreaming == options.Streaming && !options.SemanticTransformActive
+	passthrough := options.ProviderFormat == options.ClientFormat && options.ProviderStreaming == options.Streaming && !options.SemanticTransformActive && containsEvent(options.ProviderEvents, kernel.EventRawFrame)
 	if passthrough {
 		copyHeaders(writer.Header(), options.Headers, true)
 		if options.Streaming {

@@ -30,6 +30,37 @@ func TestOpenAIChatRendererPlansRequiredSemanticEvents(t *testing.T) {
 	}
 }
 
+// A native-format decoder may intentionally expose semantic IR only, e.g. to
+// validate private wire fields before any bytes reach the client. The renderer
+// must not force an unsafe raw bypass merely because format names match.
+func TestNativeFormatSemanticOnlyDecoder(t *testing.T) {
+	for _, renderer := range []kernel.ResponseRenderer{OpenAIChat{}, OpenAIResponses{}, AnthropicMessages{}} {
+		t.Run(string(renderer.ID()), func(t *testing.T) {
+			options := kernel.ResponseRenderContext{Status: 200, ClientFormat: renderer.ID(), ProviderFormat: renderer.ID(), Streaming: true, ProviderStreaming: true, ProviderEvents: []kernel.ResponseEventKind{kernel.EventTextDelta, kernel.EventResponseComplete}, RequiredEvents: []kernel.ResponseEventKind{kernel.EventTextDelta, kernel.EventResponseComplete}}
+			plan := renderer.SupportsResponse(options)
+			if !plan.Supported || plan.Fidelity != kernel.FidelityTranslated {
+				t.Fatalf("semantic-only decoder rejected: %#v", plan)
+			}
+			writer := httptest.NewRecorder()
+			session, err := renderer.Begin(t.Context(), options, writer)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, event := range []kernel.ResponseEvent{{Kind: kernel.EventTextDelta, Text: "semantic-only"}, {Kind: kernel.EventResponseComplete, StopReason: "stop"}} {
+				if err := session.Emit(t.Context(), event); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := session.Finish(t.Context(), nil); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(writer.Body.String(), "semantic-only") {
+				t.Fatal("semantic text was discarded by raw passthrough")
+			}
+		})
+	}
+}
+
 func TestAnthropicMessagesRendererProjectsCanonicalTextAndTools(t *testing.T) {
 	renderer := AnthropicMessages{}
 	options := kernel.ResponseRenderContext{

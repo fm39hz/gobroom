@@ -23,10 +23,7 @@ func (AnthropicMessages) SupportsResponse(options kernel.ResponseRenderContext) 
 	if options.ClientFormat != normalize.FormatAnthropic {
 		return unsupportedResponsePlan(options, "Anthropic Messages renderer cannot render this client format")
 	}
-	passthrough := options.ProviderFormat == normalize.FormatAnthropic && options.ProviderStreaming == options.Streaming && !options.SemanticTransformActive
-	if passthrough && !containsEvent(options.ProviderEvents, kernel.EventRawFrame) {
-		return unsupportedResponsePlan(options, "native Anthropic response requires a decoder that exposes raw frames")
-	}
+	passthrough := options.ProviderFormat == normalize.FormatAnthropic && options.ProviderStreaming == options.Streaming && !options.SemanticTransformActive && containsEvent(options.ProviderEvents, kernel.EventRawFrame)
 	supported := map[kernel.ResponseEventKind]bool{
 		kernel.EventResponseStarted:   true,
 		kernel.EventContentBlockStart: true,
@@ -54,7 +51,7 @@ func (AnthropicMessages) Begin(_ context.Context, options kernel.ResponseRenderC
 	if options.ClientFormat != normalize.FormatAnthropic {
 		return nil, fmt.Errorf("Anthropic Messages renderer cannot render %q", options.ClientFormat)
 	}
-	passthrough := options.ProviderFormat == normalize.FormatAnthropic && options.ProviderStreaming == options.Streaming && !options.SemanticTransformActive
+	passthrough := options.ProviderFormat == normalize.FormatAnthropic && options.ProviderStreaming == options.Streaming && !options.SemanticTransformActive && containsEvent(options.ProviderEvents, kernel.EventRawFrame)
 	if passthrough {
 		copyHeaders(writer.Header(), options.Headers, false)
 	} else if options.Streaming {

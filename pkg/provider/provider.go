@@ -294,6 +294,7 @@ type NormalizedRequest = kernel.NormalizedRequest
 type CompatibilityContext = kernel.CompatibilityContext
 type CompatibilityPlan = kernel.CompatibilityPlan
 type FacetMapping = kernel.FacetMapping
+type LossRecord = kernel.LossRecord
 type FacetDisposition = kernel.FacetDisposition
 type ResponseEvent = kernel.ResponseEvent
 type ResponseEventKind = kernel.ResponseEventKind
