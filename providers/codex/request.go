@@ -244,11 +244,19 @@ func (c *requestCodec) prepare(ctx context.Context, request provider.NormalizedR
 	body["store"] = json.RawMessage(`false`)
 	body["stream"] = json.RawMessage(`true`)
 	session := codexSession(request, route, account)
-	if _, ok := body["prompt_cache_key"]; !ok {
-		body["prompt_cache_key"], err = json.Marshal(session)
-		if err != nil {
-			return provider.UpstreamRequest{}, err
+	cacheIdentity := session
+	if raw, ok := body["prompt_cache_key"]; ok {
+		var supplied *string
+		if json.Unmarshal(raw, &supplied) != nil || (supplied != nil && *supplied == "") {
+			return provider.UpstreamRequest{}, errors.New("Codex cache identity must be a nonempty string or null")
 		}
+		if supplied != nil {
+			cacheIdentity = codexScopedIdentity(route, account, *supplied)
+		}
+	}
+	body["prompt_cache_key"], err = json.Marshal(cacheIdentity)
+	if err != nil {
+		return provider.UpstreamRequest{}, err
 	}
 	encoded, err := json.Marshal(body)
 	if err != nil {
@@ -313,6 +321,10 @@ func codexSession(request provider.NormalizedRequest, route provider.Route, acco
 	if identity == "" {
 		identity = rand.Text()
 	}
+	return codexScopedIdentity(route, account, identity)
+}
+
+func codexScopedIdentity(route provider.Route, account, identity string) string {
 	scope, _ := json.Marshal(struct{ Node, Endpoint, Account, Conversation string }{route.NodeID, route.BaseURL, account, identity})
 	digest := sha256.Sum256(scope)
 	return hex.EncodeToString(digest[:16])

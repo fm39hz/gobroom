@@ -121,7 +121,7 @@ func TestCodexSystemRoleMappingRequiresAdmittedLoss(t *testing.T) {
 
 func TestCodexRequestSessionsAreAccountScoped(t *testing.T) {
 	codec := newRequestCodec()
-	request := provider.NormalizedRequest{SourceFormat: provider.FormatOpenAIResponses, Raw: map[string]any{"input": "hello"}}
+	request := provider.NormalizedRequest{SourceFormat: provider.FormatOpenAIResponses, Raw: map[string]any{"input": "hello", "prompt_cache_key": "caller-cache"}}
 	request.Session.ID = "shared-client-id"
 	first, err := codec.Prepare(t.Context(), request, testCodexRoute(), provider.Credential{Secret: "one", AuthContext: provider.AuthContext{accountContextKey: "one"}})
 	if err != nil {
@@ -133,6 +133,32 @@ func TestCodexRequestSessionsAreAccountScoped(t *testing.T) {
 	}
 	if first.Headers.Get("session_id") == second.Headers.Get("session_id") {
 		t.Fatal("two Codex accounts shared backend session identity")
+	}
+	var a, b struct {
+		Cache string `json:"prompt_cache_key"`
+	}
+	if err := json.NewDecoder(first.Body).Decode(&a); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.NewDecoder(second.Body).Decode(&b); err != nil {
+		t.Fatal(err)
+	}
+	if a.Cache == b.Cache || a.Cache == "caller-cache" {
+		t.Fatal("caller cache key escaped account scoping")
+	}
+	request.Raw["prompt_cache_key"] = "another-cache"
+	third, err := codec.Prepare(t.Context(), request, testCodexRoute(), provider.Credential{Secret: "one", AuthContext: provider.AuthContext{accountContextKey: "one"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c struct {
+		Cache string `json:"prompt_cache_key"`
+	}
+	if err := json.NewDecoder(third.Body).Decode(&c); err != nil {
+		t.Fatal(err)
+	}
+	if c.Cache == a.Cache || third.Headers.Get("session_id") != first.Headers.Get("session_id") {
+		t.Fatal("explicit cache key changes collapsed into conversation identity")
 	}
 }
 
