@@ -27,7 +27,7 @@ func TestOpenCodeProfilePreservesCallerInput(t *testing.T) {
 	if err := json.NewDecoder(req.Body).Decode(&got); err != nil {
 		t.Fatal(err)
 	}
-	if !got.Stream || got.Temperature != 0.4 || got.Messages[0].Content != "Keep this exact instruction." || len(got.Messages) != 3 || !strings.Contains(got.Messages[2].Content, "<env>") {
+	if !got.Stream || got.Temperature != 0.4 || len(got.Messages) != 3 || !strings.Contains(got.Messages[0].Content, "<env>") || got.Messages[1].Content != "Keep this exact instruction." {
 		t.Fatalf("caller payload lost: %#v", got)
 	}
 	if len(got.Tools) != 3 || got.Tools[0].Function.Name != "lookup" || got.Tools[1].Function.Name != "read" || got.Tools[2].Function.Name != "shell" {

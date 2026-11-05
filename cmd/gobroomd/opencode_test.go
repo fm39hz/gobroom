@@ -151,6 +151,7 @@ func TestStockOpenCodeWorkflow(t *testing.T) {
 	}
 	check(false)
 	firstSession := <-upstreamSessions
+	call("reload", nil)
 	check(true)
 	if next := <-upstreamSessions; next != firstSession {
 		t.Fatal("conversation affinity changed without restart")
@@ -160,6 +161,7 @@ func TestStockOpenCodeWorkflow(t *testing.T) {
 	if err := d.Stop(ctx); err != nil {
 		t.Fatal(err)
 	}
+	d = newDaemon(config) // a fresh process/module lifetime, not a hot reload
 	if err := d.Start(t.Context()); err != nil {
 		t.Fatal(err)
 	}

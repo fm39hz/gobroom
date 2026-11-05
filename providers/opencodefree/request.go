@@ -106,7 +106,7 @@ func (c *chatCodec) Prepare(ctx context.Context, request provider.NormalizedRequ
 	// value. An additional provider layer never replaces system/developer input.
 	content, _ := json.Marshal(profilePrompt)
 	profile, _ := json.Marshal(chatMessage{Role: "system", Content: content})
-	body["messages"], err = json.Marshal(append(messages, profile))
+	body["messages"], err = json.Marshal(append([]json.RawMessage{profile}, messages...))
 	if err != nil {
 		return provider.UpstreamRequest{}, err
 	}
