@@ -40,8 +40,17 @@ cohort, not deleted from user configuration. The [source-backed cohort plan](sup
 orders owned TLS/session integration, installed OpenCode E2E, Codex authorization
 and Responses integration, installed Codex E2E, then combined routing/resource
 acceptance. It reuses the existing provider contracts and requires explicit
-evidence for any generic host gap. This is planning only: no new provider,
-credential migration, live call or milestone completion is claimed.
+evidence for any generic host gap.
+
+Execution checkpoint: both provider modules are implemented and installed;
+root/vet, separate-module and bounded stock-daemon OAuth/JSON/SSE/refresh/restart
+fixtures pass. Peer-review fixes cover session/cache isolation and source-backed
+capabilities. The [cohort evidence](OPENCODE_CODEX_ACCEPTANCE.md) distinguishes
+these gates from live usability: OpenCode's actual catalog/import works but the
+first inference returned a free-usage error; Codex awaits independent user login.
+Existing roles and the original database are preserved. Full live/harness,
+TUI-authoring and matched resource gates remain open; this does not close M15
+or establish drop-in parity.
 
 ## Current checkpoint — 2026-10-27
 

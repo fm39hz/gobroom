@@ -81,13 +81,93 @@ Absent facts stay unknown. Native context/output limits survive import/readback.
 On 2026-11-05 the live catalog advertised GLM Flash context 200000/output 32000;
 no static larger limit from a reference project is substituted.
 
-- [ ] Owned fingerprint transport, streaming/proxy/privacy/resource tests.
-- [ ] OpenCode module and explicit required-wire behavior.
-- [ ] Installed CLI and actual bundled TUI workflows.
+- [x] Owned fingerprint transport and local streaming/proxy/privacy tests.
+- [x] OpenCode module and explicit required-wire behavior.
+- [x] Installed CLI setup/catalog/model/exposure controls.
+- [x] Installed bundled TUI search, provider drill-down, help and clean quit.
+- [ ] Full TUI authoring/setup acceptance for both providers.
 - [ ] Source-isolated OpenCode live text/tools/reasoning/multi-turn.
-- [ ] Codex independent authorization and refresh lifecycle.
-- [ ] Codex HTTP Responses module and error/fidelity behavior.
+- [x] Codex authorization/refresh lifecycle with synthetic issuer and host CAS.
+- [x] Codex HTTP Responses module with bounded, explicitly scoped fixtures.
+- [ ] Actual independent Codex login and account verification.
 - [ ] Source-isolated Codex live text/tools/reasoning/multi-turn.
 - [ ] Combined fallback/reload/control responsiveness and resource comparison.
 
-Current status: implementation in progress; no cohort live pass claimed.
+## Integrated checkpoint — 2026-11-05
+
+Provider modules are linked at the stock binary's composition root. Shared
+codecs, schema identity binding and planned compatibility contracts are public
+SDK exports; provider behavior does not branch inside kernel scheduling.
+The core fixes needed by the source-backed workflow were generic: semantic-only
+decoders may render without raw bypass, the runtime receives their event
+contract, and discovery retains typed token limits.
+
+### Deterministic and installed evidence
+
+- Root tests and vet passed after integration; separate-module regression passed
+  in 19.344s. Codex/stock-daemon race/count3 passed; OpenCode session race/count10
+  passed after moving the session clock read under its mutex.
+- Successful CONNECT, exact locally observed ClientHello, trusted certificates,
+  pool bounds/ownership, streaming/cancellation and credential privacy have
+  local transport fixtures. Public modules compose without internal imports.
+- Stock OpenCode E2E creates provider/account/network profile, imports exact
+  sources, creates a Physical/role, serves JSON/SSE and repeats after restart.
+  Hot reload preserves active-process affinity; a fresh daemon lifetime renews
+  upstream session identity while retaining the caller's full history.
+- Stock Codex E2E uses a synthetic issuer through the normal coordinator:
+  callback login, explicit static model assignment, Physical/role publication,
+  Responses JSON/SSE, one HTTP401-triggered token refresh, then a fresh daemon
+  restart. This is not an actual OpenAI account acceptance.
+- Codex wire options bind version/User-Agent/originator through JSON Schema.
+  Caller instructions/tools are retained. Two changes require model-path grants:
+  `codex.output-limit-unavailable` (no backend token cap) and
+  `codex.system-role-demotion` (system message roles become developer roles).
+  Sampling/stop options without a declared mapping remain unsupported. An
+  admitted loss never upgrades an unsupported base translation.
+- The bounded Codex prelude holds metadata/error-only streams before output;
+  once output or unknown native wire data is released, ordinary host commit
+  rules apply. Empty completion, errors inside HTTP200 and post-output failure
+  have deterministic tests; no transparent post-commit retry is introduced.
+
+### Actual account/provider evidence
+
+| Source | Management | Actual inference |
+|---|---|---|
+| OpenCode Free | Installed CLI tested a live catalog with 10 free entries and imported exactly GLM Flash, MiMo2.6 Flash and DeepSeek4.1 Flash. Dedicated single-source `e2e-opencode-free` is exposed; existing roles are unchanged. | First GLM attempt reached upstream `FreeUsageLimitError`. The route's runtime cooldown was recorded for 2026-11-06 around 07:00 +07; deadline authority is not independently established here. Public response was HTTP503 `no_route`, while route-explain retained the actual quota cause. Not a live pass. |
+| Codex | OAuth and data-plane implementation/fixture gates pass. No real account token was copied from another application. | Independent real login and source-isolated inference are still required. |
+
+The 9router OpenCode proxy pool was read only. Its configured loopback endpoint
+refused TCP connections, and strict proxy was false. The new Gobroom profile
+was explicitly changed to direct; no implicit transport fallback or proxy URL
+disclosure occurred. The original database was never written.
+
+After the failed OpenCode attempt, provider-layer ordering was aligned with the
+reference wire sequence offline. No repeated inference, identity rotation or
+manual cooldown reset was used to turn a blocked provider into a claimed pass.
+The error can also signal upstream wire/client gating, so current account quota
+exhaustion is not independently proven by its name alone.
+
+The OpenCode-linked daemon binary measured 22,839,559 bytes versus 17,219,847
+bytes before linking; these are on-disk sizes, not idle RSS or latency results.
+With Codex linked, the binary measured 22,929,671 bytes. One installed-process
+sample while awaiting OAuth reported RSS 38,544 KiB, high-water RSS 58,044 KiB,
+13 threads and 0.4% lifetime-average CPU after 101 seconds. This is not a matched
+idle baseline, load test, saturation test or comparative performance pass.
+
+Installed checkpoint `e4d5df4`: `make install-all` completed; CLI catalog exposes
+both modules; control=serving snapshot 566, status ok, persistence faults zero.
+A real Codex provider and pending independent OAuth connection were created
+through CLI. Setup is awaiting user interaction; no credential was copied from
+9router and no real Codex inference was sent.
+
+The installed PTY verified Providers search for Codex, Enter drill-down into its
+connection workspace, keyboard help, closing help and clean `q` exit. The daemon
+and CLI-owned pending OAuth flow remained active after the TUI closed. This is
+a keyboard/read-only smoke, not full TUI onboarding acceptance.
+
+Whole-cohort resource comparisons, live tools/reasoning/multi-turn/media cells,
+full installed TUI authoring acceptance and combined routing fault tests remain
+open.
+
+Current status: implementation and local verticals verified, live acceptance
+incomplete. Do not mark the eight-task cohort or overall milestones complete.
