@@ -1,0 +1,27 @@
+{
+  "id":"opencode","contractVersion":1,"version":"free-v2-1",
+  "displayName":"OpenCode Free — explicit wire profile",
+  "aliases":["oc"],
+  "defaults":{"baseUrl":"https://opencode.ai","modelsPath":"/zen/v1/models","format":"openai"},
+  "defaultCredentialType":"none",
+  "authModes":[{"credentialType":"none","auth":{"kind":"auth","id":"none","contractVersion":1},"presentation":{}}],
+  "capabilities":{"chat":true,"streaming":true,"tools":true,"thinking":true},
+  "operations":{
+    "chat":{
+      "protocol":"openai_chat","providerFormat":"openai",
+      "task":{"kind":"operation","id":"chat.generate","contractVersion":1},
+      "endpoint":{"kind":"endpoint","id":"http-json","contractVersion":1},
+      "transport":{"kind":"transport","id":"http","contractVersion":1},
+      "requestCodec":{"kind":"request_codec","id":"opencode-free-chat","contractVersion":1},
+      "responseDecoder":{"kind":"response_decoder","id":"opencode-free-sse","contractVersion":1},
+      "usageSource":{"kind":"usage_source","id":"http-header-usage","contractVersion":1},
+      "errorClassifier":{"kind":"error_classifier","id":"http-json","contractVersion":1}
+    },
+    "models":{
+      "endpoint":{"kind":"endpoint","id":"http-json","contractVersion":1},
+      "endpointOptions":{"path":"/zen/v1/models"},
+      "transport":{"kind":"transport","id":"http","contractVersion":1},
+      "modelSource":{"kind":"model_source","id":"opencode-free-models","contractVersion":1}
+    }
+  }
+}

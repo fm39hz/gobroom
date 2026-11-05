@@ -4,7 +4,10 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
+	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -165,6 +168,118 @@ func TestFingerprintProxyPolicy(t *testing.T) {
 		if strings.Contains(err.Error(), secret) {
 			t.Fatalf("transport error exposed proxy configuration: %v", err)
 		}
+	}
+}
+
+func TestFingerprintSuccessfulHTTPConnectRoundTrip(t *testing.T) {
+	upstreamAuth := make(chan string, 1)
+	upstreamProxyAuth := make(chan string, 1)
+	upstream := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		upstreamAuth <- r.Header.Get("Authorization")
+		upstreamProxyAuth <- r.Header.Get("Proxy-Authorization")
+		w.Header().Set("Connection", "close")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, "connected through proxy")
+	}))
+	upstream.StartTLS()
+	defer upstream.Close()
+
+	proxyAuth := make(chan string, 1)
+	proxyErr := make(chan error, 1)
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodConnect {
+			proxyErr <- errors.New("proxy received a non-CONNECT request")
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		proxyAuth <- r.Header.Get("Proxy-Authorization")
+		upstreamConn, err := net.DialTimeout("tcp", r.Host, time.Second)
+		if err != nil {
+			proxyErr <- errors.New("proxy could not connect to local TLS server")
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		clientConn, buffered, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			upstreamConn.Close()
+			proxyErr <- errors.New("proxy could not establish CONNECT tunnel")
+			return
+		}
+		defer clientConn.Close()
+		defer upstreamConn.Close()
+		if _, err := buffered.WriteString("HTTP/1.1 200 Connection Established\r\n\r\n"); err != nil {
+			proxyErr <- errors.New("proxy could not acknowledge CONNECT")
+			return
+		}
+		if err := buffered.Flush(); err != nil {
+			proxyErr <- errors.New("proxy could not flush CONNECT response")
+			return
+		}
+		go func() { _, _ = io.Copy(upstreamConn, buffered.Reader); _ = upstreamConn.Close() }()
+		_, _ = io.Copy(clientConn, upstreamConn)
+	}))
+	defer proxy.Close()
+	proxyURL, err := url.Parse(proxy.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxyURL.User = url.UserPassword("proxy-user", "proxy-password")
+
+	options := testOptions()
+	options.RootCAs = x509.NewCertPool()
+	options.RootCAs.AddCert(upstream.Certificate())
+	base, err := NewRoundTripper(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer base.CloseIdleConnections()
+	bound, err := base.(provider.ProxyConfigurer).RebindProxy(func(*http.Request) (*url.URL, error) {
+		return proxyURL, nil
+	})
+	if err != nil {
+		t.Fatal("proxy rebind failed:", err)
+	}
+	defer bound.CloseIdleConnections()
+
+	request := mustRequest(t, upstream.URL)
+	request.Close = true
+	request.Header.Set("Authorization", "Bearer upstream-secret")
+	response, err := bound.RoundTrip(request)
+	if err != nil {
+		t.Fatal("proxied TLS request failed:", err)
+	}
+	body, err := io.ReadAll(response.Body)
+	response.Body.Close()
+	if err != nil || string(body) != "connected through proxy" || response.StatusCode != http.StatusOK {
+		t.Fatalf("proxied response status=%d body=%q err=%v", response.StatusCode, body, err)
+	}
+
+	wantProxyAuth := "Basic " + base64.StdEncoding.EncodeToString([]byte("proxy-user:proxy-password"))
+	select {
+	case got := <-proxyAuth:
+		if got != wantProxyAuth {
+			t.Fatalf("CONNECT proxy authorization = %q, want configured Basic auth", got)
+		}
+	case err := <-proxyErr:
+		t.Fatal("CONNECT proxy failed:", err)
+	case <-time.After(time.Second):
+		t.Fatal("proxy did not observe CONNECT authentication")
+	}
+	select {
+	case got := <-upstreamAuth:
+		if got != "Bearer upstream-secret" {
+			t.Fatalf("upstream authorization = %q, want request authorization", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("TLS upstream did not receive request")
+	}
+	select {
+	case got := <-upstreamProxyAuth:
+		if got != "" {
+			t.Fatalf("upstream received proxy authorization %q", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("TLS upstream proxy-auth check was not observed")
 	}
 }
 

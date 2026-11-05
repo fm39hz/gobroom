@@ -10,6 +10,7 @@ import (
 	"syscall"
 
 	"github.com/fm39hz/gobroom/internal/daemon"
+	"github.com/fm39hz/gobroom/providers/builtin"
 )
 
 var version = "dev"
@@ -79,7 +80,7 @@ func main() {
 	config.ArtifactStoreDir = *artifactStoreDir
 	config.ArtifactStoreMaxBytes = *artifactStoreMaxBytes
 	config.ArtifactStoreMaxBodyBytes = *artifactStoreMaxBodyBytes
-	d := daemon.New(config)
+	d := newDaemon(config)
 	if err := d.Start(ctx); err != nil {
 		log.Fatal(err)
 	}
@@ -88,6 +89,10 @@ func main() {
 	if err := d.Wait(ctx); err != nil {
 		log.Fatal(err)
 	}
+}
+
+func newDaemon(config daemon.Config) *daemon.Daemon {
+	return daemon.NewWithProviderModules(config, builtin.Modules()...)
 }
 
 func daemonConfig(defaults daemon.Config, dbPath, runtimeSpoolPath, ipcPath, callbackOrigin, callbackAddr string) daemon.Config {

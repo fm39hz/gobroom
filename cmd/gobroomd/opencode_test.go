@@ -1,0 +1,131 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/fm39hz/gobroom/internal/daemon"
+)
+
+func TestStockOpenCodeWorkflow(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/zen/v1/models" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"data":[{"id":"glm-5.3-flash-free","capabilities":{"tools":{"supported":true}},"limit":{"context":200000,"output":32000}}]}`)
+			return
+		}
+		if r.URL.Path != "/inference/v1/chat/completions" || r.Header.Get("Authorization") != "Bearer public" || r.Header.Get("X-Opencode-Session") == "" {
+			t.Error("wrong provider binding")
+			http.Error(w, "bad binding", 400)
+			return
+		}
+		var body struct {
+			Model    string
+			Stream   bool
+			Messages []struct{ Content json.RawMessage }
+			Tools    []json.RawMessage
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		if body.Model != "glm-5.3-flash-free" || !body.Stream || len(body.Tools) != 2 {
+			t.Error("missing explicit wire profile")
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"provider-ok\"}}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+	}))
+	defer upstream.Close()
+	root := t.TempDir()
+	config := daemon.Config{DBPath: filepath.Join(root, "state.db"), IPCPath: filepath.Join(root, "run.sock"), HTTPEnabled: true, HTTPAddr: "127.0.0.1:0"}
+	d := newDaemon(config)
+	if err := d.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := d.Stop(ctx); err != nil {
+			t.Error(err)
+		}
+	})
+	call := func(method string, params map[string]any) json.RawMessage {
+		t.Helper()
+		response, err := daemon.CallIPC(t.Context(), config.IPCPath, daemon.IPCRequest{Method: method, Params: params})
+		if err != nil || !response.OK {
+			t.Fatalf("%s: %v %s", method, err, response.Error)
+		}
+		raw, err := json.Marshal(response.Result)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	var node, account struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(call("providers.create", map[string]any{"name": "OpenCode fixture", "prefix": "oc", "definitionID": "opencode", "baseUrl": upstream.URL, "protocol": "openai_chat", "modelsPath": "/zen/v1/models"}), &node); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(call("connections.create", map[string]any{"providerNodeID": node.ID, "name": "Public fixture", "credentialType": "none"}), &account); err != nil {
+		t.Fatal(err)
+	}
+	call("network_profiles.upsert", map[string]any{"id": "fingerprint", "name": "Fingerprint", "transport": map[string]any{"kind": "network_transport", "id": "fingerprint-http", "contractVersion": 1}, "options": map[string]any{"mode": "direct"}, "enabled": true})
+	call("network_assignments.set", map[string]any{"connectionID": account.ID, "profileID": "fingerprint"})
+	call("providers.refresh_models", map[string]any{"nodeID": node.ID, "connectionID": account.ID})
+	var models []struct {
+		ID     string `json:"id"`
+		Limits struct {
+			MaxTotalTokens  int64 `json:"maxTotalTokens"`
+			MaxOutputTokens int64 `json:"maxOutputTokens"`
+		} `json:"limits"`
+	}
+	if err := json.Unmarshal(call("models.list", nil), &models); err != nil {
+		t.Fatal(err)
+	}
+	if len(models) != 1 {
+		t.Fatalf("imported %d models", len(models))
+	}
+	if models[0].Limits.MaxTotalTokens != 200000 || models[0].Limits.MaxOutputTokens != 32000 {
+		t.Fatalf("discovery lost native limits before storage: %#v", models[0].Limits)
+	}
+	call("physical_models.upsert", map[string]any{"name": "glm-fixture", "sources": []any{map[string]any{"routeId": models[0].ID, "fidelity": "exact"}}, "enabled": true, "policy": map[string]any{"ref": map[string]any{"kind": "strategy", "id": "ordered-fallback", "contractVersion": 1}}, "lossPolicy": map[string]any{"allow": []string{"opencode.required-wire-profile"}}})
+	call("combo_models.upsert", map[string]any{"name": "e2e-opencode-fixture", "members": []any{map[string]any{"kind": "physical", "id": "glm-fixture"}}, "enabled": true, "discoverable": true, "strategy": map[string]any{"ref": map[string]any{"kind": "strategy", "id": "ordered-fallback", "contractVersion": 1}}})
+	check := func(stream bool) {
+		t.Helper()
+		payload := `{"model":"e2e-opencode-fixture","messages":[{"role":"user","content":"hi"}],"stream":` + map[bool]string{false: "false", true: "true"}[stream] + `}`
+		response, err := http.Post("http://"+d.Addresses().HTTP+"/v1/chat/completions", "application/json", strings.NewReader(payload))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		body, err := io.ReadAll(response.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if response.StatusCode != 200 || !strings.Contains(string(body), "provider-ok") {
+			t.Logf("route explanation: %s", call("routes.explain", map[string]any{"model": "e2e-opencode-fixture", "request": map[string]any{"messages": []any{map[string]any{"role": "user", "content": "hi"}}}}))
+			t.Fatalf("stream=%t status=%d body=%s", stream, response.StatusCode, body)
+		}
+		if stream && !strings.Contains(string(body), "[DONE]") {
+			t.Fatal("missing stream terminal")
+		}
+	}
+	check(false)
+	check(true)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := d.Stop(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	check(false)
+}

@@ -1,0 +1,86 @@
+package opencodefree
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/fm39hz/gobroom/pkg/provider"
+)
+
+type modelsSource struct{ base *provider.HTTPJSONModelSource }
+
+func newModelsSource() (*modelsSource, error) {
+	base, err := provider.NewHTTPJSONModelSource(provider.HTTPJSONModelSourceOptions{ItemsPath: "/data", IDPath: "/id", MetadataPaths: map[string]string{"nativeCapabilities": "/capabilities", "nativeLimit": "/limit", "nativeModalities": "/modalities"}, Completeness: provider.HTTPJSONModelCompleteness{Mode: "single-page"}, MaxModels: 4096})
+	if err != nil {
+		return nil, err
+	}
+	return &modelsSource{base: base}, nil
+}
+func (*modelsSource) ID() string { return "opencode-free-models" }
+func (s *modelsSource) List(ctx context.Context, input provider.ModelSourceInput) ([]provider.ModelDescriptor, error) {
+	result, err := s.ListSnapshot(ctx, input)
+	return result.Models, err
+}
+func (s *modelsSource) Test(ctx context.Context, input provider.ModelSourceInput) ([]provider.ModelDescriptor, error) {
+	return s.List(ctx, input)
+}
+func (s *modelsSource) TestSnapshot(ctx context.Context, input provider.ModelSourceInput) (provider.ModelCatalogSnapshot, error) {
+	return s.ListSnapshot(ctx, input)
+}
+func (s *modelsSource) ListSnapshot(ctx context.Context, input provider.ModelSourceInput) (provider.ModelCatalogSnapshot, error) {
+	snapshot, err := s.base.ListSnapshot(ctx, input)
+	if err != nil {
+		return snapshot, err
+	}
+	free := make([]provider.ModelDescriptor, 0, len(snapshot.Models))
+	for _, model := range snapshot.Models {
+		if strings.HasSuffix(model.ID, "-free") || model.ID == "big-pickle" {
+			if err := bindProfile(&model); err != nil {
+				return provider.ModelCatalogSnapshot{}, err
+			}
+			free = append(free, model)
+		}
+	}
+	snapshot.Models = free
+	return snapshot, nil
+}
+
+func bindProfile(model *provider.ModelDescriptor) error {
+	var caps struct {
+		Tools struct {
+			Supported *bool `json:"supported"`
+		} `json:"tools"`
+	}
+	var limits struct {
+		Context int64 `json:"context"`
+		Output  int64 `json:"output"`
+	}
+	bind := func(key string, target any) error {
+		raw, ok := model.Metadata[key]
+		if !ok {
+			return nil
+		}
+		data, err := json.Marshal(raw)
+		if err != nil {
+			return err
+		}
+		return json.Unmarshal(data, target)
+	}
+	if err := bind("nativeCapabilities", &caps); err != nil {
+		return fmt.Errorf("invalid catalog capability schema")
+	}
+	if err := bind("nativeLimit", &limits); err != nil || limits.Context < 0 || limits.Output < 0 {
+		return fmt.Errorf("invalid catalog limit schema")
+	}
+	if caps.Tools.Supported != nil {
+		state := provider.SupportUnsupported
+		if *caps.Tools.Supported {
+			state = provider.SupportNative
+		}
+		model.Profile = provider.CapabilityProfile{"tools.function": {State: state}}
+	}
+	model.Limits = provider.TokenLimits{MaxTotalTokens: limits.Context, MaxOutputTokens: limits.Output}
+	return nil
+}
