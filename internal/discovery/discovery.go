@@ -777,7 +777,7 @@ func (s Service) ImportConnectionModels(ctx context.Context, nodeID, connectionI
 			raw[key] = value
 		}
 		raw["source"] = evidenceSource
-		modelInputs = append(modelInputs, store.UpsertCatalogModelInput{ID: routeID, ProviderNodeID: nodeID, Kind: "discovered", ExternalID: id, DisplayName: model.DisplayName, Profile: model.Profile, Raw: raw})
+		modelInputs = append(modelInputs, store.UpsertCatalogModelInput{ID: routeID, ProviderNodeID: nodeID, Kind: "discovered", ExternalID: id, DisplayName: model.DisplayName, Profile: model.Profile, Limits: model.Limits, Raw: raw})
 		selectedModelIDs = append(selectedModelIDs, id)
 	}
 	externalIDs := make([]string, 0, len(catalog.Models))

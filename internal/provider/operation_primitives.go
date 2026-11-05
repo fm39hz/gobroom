@@ -25,6 +25,7 @@ type ModelDescriptor struct {
 	ID            string                           `json:"id"`
 	DisplayName   string                           `json:"displayName,omitempty"`
 	Profile       kernel.CapabilityProfile         `json:"profile,omitempty"`
+	Limits        kernel.TokenLimits               `json:"limits,omitempty"`
 	Metadata      map[string]any                   `json:"metadata,omitempty"`
 	ExecutionData []extensions.ModelExecutionValue `json:"executionData,omitempty"`
 }
