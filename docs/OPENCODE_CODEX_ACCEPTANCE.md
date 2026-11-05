@@ -171,3 +171,19 @@ open.
 
 Current status: implementation and local verticals verified, live acceptance
 incomplete. Do not mark the eight-task cohort or overall milestones complete.
+
+## Reference-provider follow-up — planning only
+
+The [reference-provider plan](superpowers/plans/2026-11-05-opencode-reference-provider.md)
+continues the remaining OpenCode vertical and shared-quota proof. Public Console
+`v2` source distinguishes anonymous IP request counters, IP trial-token usage,
+API-key rate limits and session affinity. That source is not proof that current
+hosted inference runs the same pipeline or that a stored retry deadline came
+from its daily limiter. Local executor comments about session-sensitive behavior
+must not be promoted into an authoritative quota ownership contract.
+
+Remaining work includes preserving refusal/reset provenance, independently
+admitted shared-budget subjects, useful public/control explanations, full
+keyboard authoring, finite source-isolated live acceptance and matched resource
+measurements. No additional live request, configuration change, implementation
+or service restart is implied by this documentation update.

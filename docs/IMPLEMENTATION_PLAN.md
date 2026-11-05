@@ -34,6 +34,14 @@ inferred from this proof.
 
 ## Priority provider cohort — 2026-11-05 (planned)
 
+The follow-up [OpenCode reference-provider plan](superpowers/plans/2026-11-05-opencode-reference-provider.md)
+orders evidence provenance, host-bound shared-quota subjects, conservative refusal
+classification, passive runtime/persistence, actionable CLI/TUI and deterministic
+then finite live acceptance. It continues the existing modules rather than
+reimplementing them. An unrelated external-module fixture must prove reuse;
+Codex remains the second live-provider target. This is planned work, not a new
+completion claim or permission to bypass upstream restrictions.
+
 The user prioritizes **OpenCode Free, then Codex**, based on their actual setup
 and current source availability. G4f and OpenCode Go are excluded from this
 cohort, not deleted from user configuration. The [source-backed cohort plan](superpowers/plans/2026-11-05-opencode-free-codex.md)
