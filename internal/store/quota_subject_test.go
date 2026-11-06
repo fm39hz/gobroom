@@ -149,3 +149,86 @@ func TestQuotaUpsertsDoNotResurrectExpiredResetAfterReopen(t *testing.T) {
 		}
 	}
 }
+
+func TestQuotaMetadataPartialMergeIsConsistentAcrossScopesAndReopen(t *testing.T) {
+	zero, positive := 0.0, 5.0
+	at := time.Now().UTC()
+	future := at.Add(time.Hour)
+	local := at.Add(time.Minute)
+	cases := []struct {
+		name       string
+		current    quota.Snapshot
+		incoming   quota.Snapshot
+		wantEffect quota.RoutingEffect
+		wantLocal  *time.Time
+		wantUsable bool
+	}{
+		{"enforce to observe", quota.Snapshot{Remaining: &zero, ResetAt: &future}, quota.Snapshot{RoutingEffect: quota.RoutingEffectObserve}, quota.RoutingEffectObserve, nil, true},
+		{"observe to default enforce", quota.Snapshot{Remaining: &zero, ResetAt: &future, RoutingEffect: quota.RoutingEffectObserve}, quota.Snapshot{}, quota.RoutingEffect(""), nil, false},
+		{"explicit local deadline", quota.Snapshot{Remaining: &positive}, quota.Snapshot{LocalRetryAt: &local}, quota.RoutingEffect(""), &local, true},
+		{"absent local deadline preserves old", quota.Snapshot{Remaining: &zero, LocalRetryAt: &local}, quota.Snapshot{}, quota.RoutingEffect(""), &local, false},
+		{"positive measurement clears local exhaustion", quota.Snapshot{Remaining: &zero, LocalRetryAt: &local}, quota.Snapshot{Remaining: &positive}, quota.RoutingEffect(""), nil, true},
+	}
+	scopes := []struct {
+		name string
+		init func(quota.Snapshot) quota.Snapshot
+	}{
+		{"origin", func(s quota.Snapshot) quota.Snapshot { return s }},
+		{"operation", func(s quota.Snapshot) quota.Snapshot {
+			s.OperationRef = extensions.Ref{Kind: "operation", ID: "chat.generate", ContractVersion: 1}
+			return s
+		}},
+		{"shared", func(s quota.Snapshot) quota.Snapshot {
+			subject, _ := quota.NewSubject(quota.SubjectNetwork, "test/partial", "v1")
+			constraint := quota.ConstraintRef{Subject: subject, Group: "daily"}
+			s.Constraint, s.OriginRouteID, s.Generation = &constraint, "route-a", subject.Generation
+			return s
+		}},
+	}
+	for _, scope := range scopes {
+		for _, tc := range cases {
+			t.Run(scope.name+"/"+tc.name, func(t *testing.T) {
+				path := t.TempDir() + "/quota.db"
+				s, err := Open(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				current := scope.init(tc.current)
+				current.ProviderNodeID, current.ConnectionID, current.ModelRef, current.WindowName = "node", "connection", "model", "daily"
+				current.ObservedAt = at
+				incoming := scope.init(tc.incoming)
+				incoming.ProviderNodeID, incoming.ConnectionID, incoming.ModelRef, incoming.WindowName = "node", "connection", "model", "daily"
+				incoming.ObservedAt = at.Add(time.Second)
+				if err := s.SaveQuotaSnapshot(current); err != nil {
+					t.Fatal(err)
+				}
+				memory := quota.MergeSnapshot(current, incoming)
+				if err := s.SaveQuotaSnapshot(incoming); err != nil {
+					t.Fatal(err)
+				}
+				if err := s.Close(); err != nil {
+					t.Fatal(err)
+				}
+				s, err = Open(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer s.Close()
+				rows, err := s.QuotaSnapshots()
+				if err != nil || len(rows) != 1 {
+					t.Fatalf("rows=%#v err=%v", rows, err)
+				}
+				got := rows[0]
+				if got.RoutingEffect != tc.wantEffect || got.Usable(at) != tc.wantUsable || memory.Usable(at) != tc.wantUsable {
+					t.Fatalf("memory=%#v stored=%#v", memory, got)
+				}
+				if tc.wantLocal == nil && got.LocalRetryAt != nil {
+					t.Fatalf("unexpected local retry=%v", got.LocalRetryAt)
+				}
+				if tc.wantLocal != nil && (got.LocalRetryAt == nil || !got.LocalRetryAt.Equal(*tc.wantLocal)) {
+					t.Fatalf("local retry=%v want=%v", got.LocalRetryAt, *tc.wantLocal)
+				}
+			})
+		}
+	}
+}

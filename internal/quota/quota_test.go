@@ -173,3 +173,38 @@ func TestMergeSnapshotPreservesFieldPresenceAndLocalDeadline(t *testing.T) {
 		})
 	}
 }
+
+func TestMergeSnapshotPreservesPartialPolicyFieldsIndependently(t *testing.T) {
+	zero, positive := 0.0, 5.0
+	at := time.Now()
+	future := at.Add(time.Hour)
+	local := at.Add(time.Minute)
+	cases := []struct {
+		name       string
+		current    Snapshot
+		incoming   Snapshot
+		wantEffect RoutingEffect
+		wantLocal  *time.Time
+		wantUsable bool
+	}{
+		{"enforce to observe", Snapshot{Remaining: &zero, ResetAt: &future}, Snapshot{ObservedAt: at, RoutingEffect: RoutingEffectObserve}, RoutingEffectObserve, nil, true},
+		{"observe to default enforce", Snapshot{Remaining: &zero, ResetAt: &future, RoutingEffect: RoutingEffectObserve}, Snapshot{ObservedAt: at}, RoutingEffect(""), nil, false},
+		{"explicit local deadline", Snapshot{Remaining: &positive}, Snapshot{ObservedAt: at, LocalRetryAt: &local}, RoutingEffect(""), &local, true},
+		{"absent local deadline preserves old", Snapshot{Remaining: &zero, LocalRetryAt: &local}, Snapshot{ObservedAt: at}, RoutingEffect(""), &local, false},
+		{"positive measurement clears local exhaustion", Snapshot{Remaining: &zero, LocalRetryAt: &local}, Snapshot{ObservedAt: at, Remaining: &positive}, RoutingEffect(""), nil, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := MergeSnapshot(tc.current, tc.incoming)
+			if got.RoutingEffect != tc.wantEffect || got.Usable(at) != tc.wantUsable {
+				t.Fatalf("effect=%q usable=%v snapshot=%#v", got.RoutingEffect, got.Usable(at), got)
+			}
+			if tc.wantLocal == nil && got.LocalRetryAt != nil {
+				t.Fatalf("unexpected local retry=%v", got.LocalRetryAt)
+			}
+			if tc.wantLocal != nil && (got.LocalRetryAt == nil || !got.LocalRetryAt.Equal(*tc.wantLocal)) {
+				t.Fatalf("local retry=%v want=%v", got.LocalRetryAt, *tc.wantLocal)
+			}
+		})
+	}
+}
