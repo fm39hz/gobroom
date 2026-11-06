@@ -27,6 +27,7 @@ import (
 	"github.com/fm39hz/gobroom/internal/discovery"
 	"github.com/fm39hz/gobroom/internal/extensions"
 	"github.com/fm39hz/gobroom/internal/kernel"
+	"github.com/fm39hz/gobroom/internal/netpolicy"
 	"github.com/fm39hz/gobroom/internal/normalize"
 	"github.com/fm39hz/gobroom/internal/operations"
 	"github.com/fm39hz/gobroom/internal/provider"
@@ -1975,7 +1976,30 @@ func TestDaemonPersistsManifestClassifiedQuotaEvidenceAcrossRestart(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := state.UpsertCatalogModel(store.UpsertCatalogModelInput{ID: "quota-route", ProviderNodeID: node.ID, Kind: "custom", ExternalID: "quota-model", DisplayName: "Quota model", ConnectionIDs: []string{connection.ID}}); err != nil {
+	secondConnection, err := state.CreateConnection(store.CreateConnectionInput{ProviderNodeID: node.ID, Name: "sibling", CredentialType: "api_key", Secret: "test-key-2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherNode, err := state.CreateProviderNode(store.CreateProviderNodeInput{Name: "Unrelated fixture", Prefix: "unrelated-fixture", BaseURL: upstream.URL + "/v1", Protocol: "openai_chat", DefinitionID: definition.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherConnection, err := state.CreateConnection(store.CreateConnectionInput{ProviderNodeID: otherNode.ID, Name: "unrelated", CredentialType: "api_key", Secret: "other-key"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := state.UpsertCatalogModel(store.UpsertCatalogModelInput{ID: "quota-route", ProviderNodeID: node.ID, Kind: "custom", ExternalID: "quota-model", DisplayName: "Quota model", ConnectionIDs: []string{connection.ID, secondConnection.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.UpsertCatalogModel(store.UpsertCatalogModelInput{ID: "unrelated-route", ProviderNodeID: otherNode.ID, Kind: "custom", ExternalID: "unrelated-model", DisplayName: "Unrelated model", ConnectionIDs: []string{otherConnection.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	networkConfig, err := state.NetworkConfig(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	networkConfig.QuotaGroups = []netpolicy.QuotaGroup{{ID: "shared-office", Generation: "v1", Budget: "request-burst", Connections: []string{connection.ID, secondConnection.ID}}}
+	if _, err := state.CompareAndSwapNetworkConfig(context.Background(), networkConfig.Revision, networkConfig); err != nil {
 		t.Fatal(err)
 	}
 	if err := state.UpsertPhysicalModel(store.PhysicalModel{Name: "quota-physical", Sources: []store.RouteReference{{RouteID: "quota-route", Fidelity: kernel.FidelityExact}}, Enabled: true}); err != nil {
@@ -2024,7 +2048,7 @@ func TestDaemonPersistsManifestClassifiedQuotaEvidenceAcrossRestart(t *testing.T
 		t.Fatalf("full connection preview=%#v", modelPreview.Result)
 	}
 	catalog, err := first.store.Models()
-	if err != nil || len(catalog) != 1 {
+	if err != nil || len(catalog) != 2 {
 		t.Fatalf("read-only connection test changed catalog: models=%#v err=%v", catalog, err)
 	}
 	importResult := first.handleIPC(context.Background(), IPCRequest{ID: "refresh-connection", Method: "providers.refresh_models", Params: map[string]any{"nodeID": node.ID, "connectionID": connection.ID}})
@@ -2032,7 +2056,7 @@ func TestDaemonPersistsManifestClassifiedQuotaEvidenceAcrossRestart(t *testing.T
 		t.Fatalf("selected-connection model refresh failed: %s", importResult.Error)
 	}
 	catalog, err = first.store.Models()
-	if err != nil || len(catalog) != 2 {
+	if err != nil || len(catalog) != 3 {
 		t.Fatalf("selected-connection refresh did not import model catalog: models=%#v err=%v", catalog, err)
 	}
 	request, err := normalize.Map("/v1/chat/completions", http.Header{}, map[string]any{
@@ -2077,6 +2101,19 @@ func TestDaemonPersistsManifestClassifiedQuotaEvidenceAcrossRestart(t *testing.T
 	if savedConfiguredHeader.Remaining == nil || *savedConfiguredHeader.Remaining != 0 || savedConfiguredHeader.ResetAt == nil || !savedConfiguredHeader.ResetAt.Equal(reset) {
 		t.Fatalf("daemon did not persist configured response-header window: %#v", savedConfiguredHeader)
 	}
+	var sharedEvidence int
+	storedSnapshots, err := first.store.QuotaSnapshots()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, snapshot := range storedSnapshots {
+		if snapshot.Constraint != nil && snapshot.Constraint.Group == "request-burst" {
+			sharedEvidence++
+		}
+	}
+	if sharedEvidence != 1 {
+		t.Fatalf("shared evidence was not persisted as one typed budget: %d", sharedEvidence)
+	}
 	if err := first.Stop(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -2086,24 +2123,35 @@ func TestDaemonPersistsManifestClassifiedQuotaEvidenceAcrossRestart(t *testing.T
 		t.Fatal(err)
 	}
 	defer second.Stop(context.Background())
-	var route kernel.Route
+	var routes []kernel.Route
 	for _, candidate := range second.kernel.Snapshots.Load().Routes {
-		if candidate.ExternalModel == "quota-model" && candidate.CredentialID == connection.ID {
-			route = candidate
+		if candidate.ExternalModel == "quota-model" && (candidate.CredentialID == connection.ID || candidate.CredentialID == secondConnection.ID) {
+			routes = append(routes, candidate)
+		}
+	}
+	if len(routes) != 2 {
+		t.Fatalf("restart did not rebuild both shared provider routes: %#v", routes)
+	}
+	for index, route := range routes {
+		healthState := second.policy.Health.Snapshot()[route.ID]
+		if index == 0 && (healthState.LastCause != kernel.CauseQuotaExhausted || healthState.LastScope != kernel.ScopeConnection) {
+			t.Fatalf("passive health cause/scope was not restored: %#v", healthState)
+		}
+		if second.policy.Usable(route, time.Now()) {
+			t.Fatalf("persisted shared budget did not block sibling route %s", route.ID)
+		}
+	}
+	var unrelated kernel.Route
+	for _, candidate := range second.kernel.Snapshots.Load().Routes {
+		if candidate.ExternalModel == "unrelated-model" {
+			unrelated = candidate
 			break
 		}
 	}
-	if route.ID == "" {
-		t.Fatal("restart did not rebuild the provider route")
+	if unrelated.ID == "" || !second.policy.Usable(unrelated, time.Now()) {
+		t.Fatalf("unrelated source was not eligible after shared restart restore: %#v", unrelated)
 	}
-	healthState := second.policy.Health.Snapshot()[route.ID]
-	if healthState.LastCause != kernel.CauseQuotaExhausted || healthState.LastScope != kernel.ScopeConnection {
-		t.Fatalf("passive health cause/scope was not restored: %#v", healthState)
-	}
-	if second.policy.Usable(route, time.Now()) {
-		t.Fatal("persisted exhausted configured response-header window should block the route after daemon restart")
-	}
-	if !second.policy.Usable(route, reset.Add(time.Second)) {
+	if !second.policy.Usable(routes[0], reset.Add(time.Second)) {
 		t.Fatal("persisted route should become eligible after reset without health polling")
 	}
 }

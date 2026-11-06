@@ -120,3 +120,27 @@ func TestMergeSnapshotPreservesKnownFieldsWhenNewerEvidenceOmitsThem(t *testing.
 		t.Fatalf("newer partial evidence erased a known blocking field: %#v", merged)
 	}
 }
+
+func TestMergeSnapshotClearsExpiredResetForMeasuredUnknownExhaustion(t *testing.T) {
+	zero := 0.0
+	observedAt := time.Now()
+	expired := observedAt.Add(-time.Minute)
+	current := Snapshot{Remaining: &zero, ResetAt: &expired, ObservedAt: observedAt.Add(-time.Second), Authority: AuthorityResponseHeader}
+	incoming := Snapshot{Remaining: &zero, ObservedAt: observedAt, Authority: AuthorityResponseHeader}
+	merged := MergeSnapshot(current, incoming)
+	if merged.ResetAt != nil || merged.LocalRetryAt == nil || !merged.LocalRetryAt.After(observedAt) || !merged.Exhausted(observedAt) {
+		t.Fatalf("expired upstream reset was retained or local retry missing: %#v", merged)
+	}
+}
+
+func TestMergeSnapshotPreservesFutureResetForPartialEvidence(t *testing.T) {
+	observedAt := time.Now()
+	future := observedAt.Add(time.Hour)
+	zero := 0.0
+	current := Snapshot{Remaining: &zero, ResetAt: &future, ObservedAt: observedAt.Add(-time.Second), Authority: AuthorityResponseHeader}
+	incoming := Snapshot{ObservedAt: observedAt, Authority: AuthorityResponseHeader}
+	merged := MergeSnapshot(current, incoming)
+	if merged.ResetAt == nil || !merged.ResetAt.Equal(future) || merged.LocalRetryAt != nil {
+		t.Fatalf("future authoritative reset was shortened by partial evidence: %#v", merged)
+	}
+}

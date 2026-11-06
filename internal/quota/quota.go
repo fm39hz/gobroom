@@ -12,6 +12,14 @@ type EvidenceAuthority uint8
 
 const localRetryDelay = time.Minute
 
+func LocalRetryAtFor(observedAt time.Time) *time.Time {
+	if observedAt.IsZero() {
+		observedAt = time.Now()
+	}
+	deadline := observedAt.Add(localRetryDelay)
+	return &deadline
+}
+
 type RoutingEffect string
 
 const (
@@ -207,13 +215,16 @@ func mergeKnownWindowFields(current, incoming Snapshot) Snapshot {
 		incoming.Remaining = current.Remaining
 	}
 	if incoming.ResetAt == nil {
-		incoming.ResetAt = current.ResetAt
+		if incoming.Remaining == nil {
+			incoming.ResetAt = current.ResetAt
+		} else if current.ResetAt != nil && current.ResetAt.After(incoming.ObservedAt) {
+			incoming.ResetAt = current.ResetAt
+		}
 	}
 	if incoming.LocalRetryAt == nil {
 		switch {
 		case incoming.Remaining != nil && *incoming.Remaining <= 0 && incoming.ResetAt == nil:
-			localRetry := incoming.ObservedAt.Add(localRetryDelay)
-			incoming.LocalRetryAt = &localRetry
+			incoming.LocalRetryAt = LocalRetryAtFor(incoming.ObservedAt)
 		case incoming.Remaining == nil && incoming.ResetAt == nil:
 			incoming.LocalRetryAt = current.LocalRetryAt
 		}

@@ -31,8 +31,6 @@ type QuotaPolicyState struct {
 	Quotas   map[quota.Identity]quota.Snapshot
 }
 
-const localQuotaRetryDelay = time.Minute
-
 type affinityKey struct {
 	session   string
 	operation extensions.Ref
@@ -183,8 +181,7 @@ func (g *PolicyGate) ObserveOutcome(route kernel.Route, outcome kernel.Classifie
 			snapshot.Used = *limit.Used
 		}
 		if limit.Remaining != nil && *limit.Remaining <= 0 && limit.ResetAt == nil {
-			localRetry := snapshot.ObservedAt.Add(localQuotaRetryDelay)
-			snapshot.LocalRetryAt = &localRetry
+			snapshot.LocalRetryAt = quota.LocalRetryAtFor(snapshot.ObservedAt)
 		}
 		constraints := g.quotaSubjects.Constraints(route)
 		matching := make([]quota.ConstraintRef, 0, len(constraints))

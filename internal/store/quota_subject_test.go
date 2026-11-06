@@ -50,3 +50,61 @@ func TestSharedQuotaPersistenceUsesTypedOwnership(t *testing.T) {
 		t.Fatalf("shared snapshot did not survive reopen: %#v err=%v", got, err)
 	}
 }
+
+func TestQuotaUpsertsDoNotResurrectExpiredResetAfterReopen(t *testing.T) {
+	path := t.TempDir() + "/quota-reset.db"
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zero := 0.0
+	observedAt := time.Now()
+	expired := observedAt.Add(-time.Minute)
+	first := quota.Snapshot{ProviderNodeID: "node", ConnectionID: "connection", ModelRef: "model", WindowName: "daily", Generation: "g", Remaining: &zero, ResetAt: &expired, ObservedAt: observedAt.Add(-time.Second), Authority: quota.AuthorityResponseHeader, Source: "response_header"}
+	if err := s.SaveQuotaSnapshot(first); err != nil {
+		t.Fatal(err)
+	}
+	second := first
+	second.ObservedAt = observedAt
+	second.ResetAt = nil
+	second.LocalRetryAt = quota.LocalRetryAtFor(observedAt)
+	if err := s.SaveQuotaSnapshot(second); err != nil {
+		t.Fatal(err)
+	}
+	sharedSubject, _ := quota.NewSubject(quota.SubjectNetwork, "test/reset", "v1")
+	constraint := quota.ConstraintRef{Subject: sharedSubject, Group: "daily"}
+	sharedFirst := first
+	sharedFirst.ProviderNodeID, sharedFirst.ConnectionID, sharedFirst.ModelRef = "shared-node", "one", "m"
+	sharedFirst.Constraint, sharedFirst.OriginRouteID, sharedFirst.Generation = &constraint, "route-a", sharedSubject.Generation
+	if err := s.SaveQuotaSnapshot(sharedFirst); err != nil {
+		t.Fatal(err)
+	}
+	sharedSecond := sharedFirst
+	sharedSecond.ObservedAt = observedAt
+	sharedSecond.ResetAt = nil
+	sharedSecond.LocalRetryAt = quota.LocalRetryAtFor(observedAt)
+	sharedSecond.OriginRouteID = "route-b"
+	if err := s.SaveQuotaSnapshot(sharedSecond); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	rows, err := s.QuotaSnapshots()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("quota rows=%#v", rows)
+	}
+	for _, row := range rows {
+		if row.ResetAt != nil || row.LocalRetryAt == nil || !row.Exhausted(observedAt) {
+			t.Fatalf("stale reset/local retry persistence=%#v", row)
+		}
+	}
+}
