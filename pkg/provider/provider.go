@@ -203,6 +203,14 @@ const (
 	ContinuityRecoveryNone       = kernel.ContinuityRecoveryNone
 	ContinuityRecoveryInvalidate = kernel.ContinuityRecoveryInvalidate
 	CauseContinuityInvalid       = kernel.CauseContinuityInvalid
+	CauseUnknown                 = kernel.CauseUnknown
+	CauseSuccess                 = kernel.CauseSuccess
+	CauseRateLimited             = kernel.CauseRateLimited
+	CausePermission              = kernel.CausePermission
+	QuotaSubjectRoute            = quota.SubjectRoute
+	QuotaSubjectCredential       = quota.SubjectCredential
+	QuotaSubjectWorkspace        = quota.SubjectWorkspace
+	QuotaSubjectNetwork          = quota.SubjectNetwork
 )
 
 type HTTPHeaderLimitSignal = core.HTTPHeaderLimitSignal

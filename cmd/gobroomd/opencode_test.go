@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -17,7 +19,21 @@ import (
 )
 
 func TestStockOpenCodeWorkflow(t *testing.T) {
+	runStockOpenCodeWorkflow(t, false)
+}
+
+func TestInstalledCLIOpenCodeRefusal(t *testing.T) {
+	if os.Getenv("GOBROOM_TEST_CLI") == "" {
+		t.Skip("requires absolute installed CLI path")
+	}
+	runStockOpenCodeWorkflow(t, true)
+}
+
+func runStockOpenCodeWorkflow(t *testing.T, exerciseRefusal bool) {
+	t.Helper()
 	var continuation atomic.Bool
+	var refusal atomic.Bool
+	var inferenceCalls atomic.Int32
 	upstreamSessions := make(chan string, 4)
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/zen/v1/models" {
@@ -28,6 +44,13 @@ func TestStockOpenCodeWorkflow(t *testing.T) {
 		if r.URL.Path != "/inference/v1/chat/completions" || r.Header.Get("Authorization") != "Bearer public" || r.Header.Get("X-Opencode-Session") == "" {
 			t.Error("wrong provider binding")
 			http.Error(w, "bad binding", 400)
+			return
+		}
+		inferenceCalls.Add(1)
+		if refusal.Load() {
+			w.Header().Set("Retry-After", "60")
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = io.WriteString(w, `{"error":{"type":"FreeUsageLimitError","message":"Free usage limit reached"}}`)
 			return
 		}
 		var body struct {
@@ -169,5 +192,45 @@ func TestStockOpenCodeWorkflow(t *testing.T) {
 	check(false)
 	if next := <-upstreamSessions; next == firstSession {
 		t.Fatal("fixture unexpectedly claimed durable provider cache affinity")
+	}
+	if exerciseRefusal {
+		refusal.Store(true)
+		before := inferenceCalls.Load()
+		response, err := http.Post("http://"+d.Addresses().HTTP+"/v1/chat/completions", "application/json", strings.NewReader(`{"model":"e2e-opencode-fixture","messages":[{"role":"user","content":"fixture refusal"}]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.Copy(io.Discard, response.Body)
+		response.Body.Close()
+		if response.StatusCode < 400 || inferenceCalls.Load() != before+1 {
+			t.Fatal("refusal became success or unbounded retry")
+		}
+		cli := func(args ...string) []byte {
+			t.Helper()
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			output, err := exec.CommandContext(ctx, os.Getenv("GOBROOM_TEST_CLI"), append([]string{"--ipc", config.IPCPath}, args...)...).CombinedOutput()
+			if err != nil {
+				t.Fatalf("installed CLI failed: %v %s", err, output)
+			}
+			return output
+		}
+		var explanations []struct {
+			Health struct {
+				LastCause     string
+				LastScope     string
+				CooldownUntil time.Time
+			}
+		}
+		if err := json.Unmarshal(cli("route-explain", "--model", "e2e-opencode-fixture"), &explanations); err != nil {
+			t.Fatal(err)
+		}
+		if len(explanations) != 1 || explanations[0].Health.LastCause != "unknown" || explanations[0].Health.LastScope != "route" || explanations[0].Health.CooldownUntil.Before(time.Now().Add(50*time.Second)) {
+			t.Fatalf("refusal evidence lost or widened: %+v", explanations)
+		}
+		var quotas map[string]json.RawMessage
+		if err := json.Unmarshal(cli("quota"), &quotas); err != nil || len(quotas) != 0 {
+			t.Fatalf("unmeasured refusal created numeric quota: %v %s", err, cli("quota"))
+		}
 	}
 }

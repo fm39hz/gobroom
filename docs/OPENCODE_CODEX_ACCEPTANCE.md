@@ -193,3 +193,31 @@ cases are recorded in [limit evidence](OPENCODE_LIMIT_EVIDENCE.md). The public
 `v2` backend is historical (2026-10-10); `dev` (2026-11-06) no longer contains
 that `zen/util` directory. Earlier quota descriptions must not be read as a
 verified current hosted-inference contract.
+
+### Reference execution checkpoint — 2026-11-06
+
+Tasks 1–2 added pinned historical/current source provenance, synthetic refusal
+fixtures, opaque typed quota subjects, explicit private group shape validation
+and an immutable host-admitted membership index. That index is a foundation,
+not yet shared eligibility or durable shared-budget enforcement; Task 4 owns
+that integration. Merely sharing a transport/profile creates no membership.
+
+Task 3 adds the OpenCode module's bounded typed refusal classifier using the
+public SDK's wrapper around the existing HTTP/JSON classifier. A free-limit
+name alone now retains an unknown-cause route-scoped refusal, not fabricated
+zero remaining or confirmed IP ownership. Valid Retry-After remains retry
+guidance; unverified body reset fields do not override it. Client restrictions
+do not request credential refresh. A shared parser regression rejects integer
+overflow before converting retry seconds to time.Duration.
+
+Deterministic checks cover duplicate/malformed/oversized envelopes, conflicting
+deadlines, successful envelopes,200 errors, empty/truncated streams and
+fragmented placeholder tools. An unrelated external module composes the same
+HTTP/JSON classifier with its own envelope and operation scope. The stock
+daemon fixture, through the installed CLI, verifies exactly one refusal
+dispatch, route-local unknown cause, retained retry guidance and no invented
+quota entries. No actual OpenCode inference was sent for this checkpoint.
+
+Full root tests, vet and separate-module suite passed before installation;
+provider/public-SDK and stock-daemon fixtures also passed race/count3. These
+results do not close Tasks 4–7, full TUI authoring, live acceptance or resources.

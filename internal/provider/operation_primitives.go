@@ -1046,7 +1046,7 @@ func optionalTime(value time.Time) *time.Time {
 func parseRetryAfter(value string, now time.Time) time.Time {
 	value = strings.TrimSpace(value)
 	if seconds, err := strconv.Atoi(value); err == nil {
-		if seconds > 0 {
+		if seconds > 0 && int64(seconds) <= math.MaxInt64/int64(time.Second) {
 			return now.Add(time.Duration(seconds) * time.Second)
 		}
 		return time.Time{}

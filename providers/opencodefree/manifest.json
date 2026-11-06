@@ -1,5 +1,5 @@
 {
-  "id":"opencode","contractVersion":1,"version":"free-v2-1",
+  "id":"opencode","contractVersion":1,"version":"free-v2-2",
   "displayName":"OpenCode Free — explicit wire profile",
   "aliases":["oc"],
   "defaults":{"baseUrl":"https://opencode.ai","modelsPath":"/zen/v1/models","format":"openai"},
@@ -15,7 +15,7 @@
       "requestCodec":{"kind":"request_codec","id":"opencode-free-chat","contractVersion":1},
       "responseDecoder":{"kind":"response_decoder","id":"opencode-free-sse","contractVersion":1},
       "usageSource":{"kind":"usage_source","id":"http-header-usage","contractVersion":1},
-      "errorClassifier":{"kind":"error_classifier","id":"http-json","contractVersion":1}
+      "errorClassifier":{"kind":"error_classifier","id":"opencode-free-outcome","contractVersion":1}
     },
     "models":{
       "endpoint":{"kind":"endpoint","id":"http-json","contractVersion":1},

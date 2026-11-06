@@ -28,9 +28,20 @@ func (d profileDecoder) Decode(ctx context.Context, response provider.UpstreamRe
 	var pending []provider.ResponseEvent
 	names := map[int]string{}
 	bytes := 0
+	hasOutput := false
 	return d.base.Decode(ctx, response, func(e provider.ResponseEvent) error {
 		if e.Kind == provider.EventRawFrame {
 			return nil
+		}
+		switch e.Kind {
+		case provider.EventTextDelta, provider.EventThinkingDelta:
+			hasOutput = hasOutput || len(e.Text) > 0
+		case provider.EventToolCallDelta:
+			hasOutput = true
+		case provider.EventResponseComplete:
+			if !hasOutput {
+				return errors.New("upstream completed without usable response output")
+			}
 		}
 		if e.Kind == provider.EventToolCallDelta || len(pending) > 0 {
 			bytes += len(e.Text) + len(e.ToolName) + len(e.ToolArguments) + len(e.Opaque)

@@ -17,6 +17,13 @@ func (Module) ModuleDescriptor() provider.ModuleRef {
 	return provider.ModuleRef{ID: "gobroom.providers.opencodefree", Version: "1", HostContractVersion: provider.RuntimeModuleHostContractVersion}
 }
 func (Module) Register(runtime *provider.RuntimeRegistry) error {
+	classifier, err := newOutcomeClassifier()
+	if err != nil {
+		return err
+	}
+	if err = runtime.RegisterErrorClassifier(classifier); err != nil {
+		return err
+	}
 	if err := registerNetwork(runtime); err != nil {
 		return err
 	}
