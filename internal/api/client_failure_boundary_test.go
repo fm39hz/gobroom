@@ -9,11 +9,13 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/fm39hz/gobroom/internal/ingress"
 	"github.com/fm39hz/gobroom/internal/kernel"
 	"github.com/fm39hz/gobroom/internal/normalize"
 	"github.com/fm39hz/gobroom/internal/operations"
+	runtimehealth "github.com/fm39hz/gobroom/internal/runtime"
 	"github.com/fm39hz/gobroom/internal/store"
 )
 
@@ -45,14 +47,15 @@ func (c *boundaryFailureIngress) RenderFailure(_ context.Context, input ingress.
 		return ingress.ClientFailureResponse{ContentType: "invalid media type", Body: `{}`}, nil
 	}
 	data, err := json.Marshal(struct {
-		Kind        string                   `json:"kind"`
-		Code        kernel.ClientFailureCode `json:"why"`
-		HTTP        int                      `json:"http"`
-		Effect      kernel.UpstreamEffect    `json:"effect"`
-		Retry       kernel.RetryAction       `json:"retry"`
-		Correlation string                   `json:"correlation"`
-		Operation   string                   `json:"operation"`
-	}{"client-specific-failure", input.Failure.Code, input.Status, input.Effect, input.Retry, input.RequestID, input.OperationRef.ID})
+		Kind        string                       `json:"kind"`
+		Code        kernel.ClientFailureCode     `json:"why"`
+		HTTP        int                          `json:"http"`
+		Effect      kernel.UpstreamEffect        `json:"effect"`
+		Retry       kernel.RetryAction           `json:"retry"`
+		Correlation string                       `json:"correlation"`
+		Operation   string                       `json:"operation"`
+		Refusal     *kernel.ClientFailureRefusal `json:"refusal,omitempty"`
+	}{"client-specific-failure", input.Failure.Code, input.Status, input.Effect, input.Retry, input.RequestID, input.OperationRef.ID, input.Diagnostics.Refusal})
 	return ingress.ClientFailureResponse{ContentType: "application/vnd.fixture-error+json", Body: string(data)}, err
 }
 
@@ -130,6 +133,51 @@ func TestExecutionFailureEffectPreservesReplaySuppressionAuthority(t *testing.T)
 		if got := executionFailureEffect(err); got != effect {
 			t.Fatalf("effect = %q, want authoritative %q", got, effect)
 		}
+	}
+}
+
+func TestPublicJSONFailureCarriesTypedRefusal(t *testing.T) {
+	codec := &boundaryFailureIngress{}
+	server := failureBoundaryServer(t, codec)
+	reset := time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC)
+	refusal := &kernel.ClientFailureRefusal{Cause: kernel.CauseQuotaExhausted, EffectiveScope: "route", ScopeKnown: false, ResetAuthority: "upstream", UpstreamResetAt: &reset, NextAction: "wait"}
+	server.SetExecutor(func(context.Context, normalize.Request, http.ResponseWriter) error {
+		return runtimehealth.WrapRouteRefusal(kernel.ErrNoRoute, refusal)
+	})
+	response := httptest.NewRecorder()
+	server.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/v1/client-failure", strings.NewReader(`{}`)))
+	var body struct{ Refusal kernel.ClientFailureRefusal }
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if response.Code != http.StatusServiceUnavailable || body.Refusal.Cause != kernel.CauseQuotaExhausted || body.Refusal.UpstreamResetAt == nil {
+		t.Fatalf("public endpoint lost typed refusal: status=%d body=%s", response.Code, response.Body.String())
+	}
+}
+
+func TestDefaultPublicJSONFailureCarriesTypedRefusal(t *testing.T) {
+	state, err := store.Open(t.TempDir() + "/state.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer state.Close()
+	server := NewServer(state)
+	reset := time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC)
+	refusal := &kernel.ClientFailureRefusal{Cause: kernel.CauseQuotaExhausted, EffectiveScope: "route", ResetAuthority: "response_header", UpstreamResetAt: &reset, NextAction: "wait"}
+	server.SetExecutor(func(context.Context, normalize.Request, http.ResponseWriter) error {
+		return runtimehealth.WrapRouteRefusal(kernel.ErrNoRoute, refusal)
+	})
+	request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"role","messages":[{"role":"user","content":"hello"}]}`))
+	response := httptest.NewRecorder()
+	server.Handler().ServeHTTP(response, request)
+	var body struct {
+		Error struct{ Refusal kernel.ClientFailureRefusal }
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if response.Code != http.StatusServiceUnavailable || body.Error.Refusal.Cause != kernel.CauseQuotaExhausted || body.Error.Refusal.UpstreamResetAt == nil {
+		t.Fatalf("default public JSON lost typed refusal: status=%d body=%s", response.Code, response.Body.String())
 	}
 }
 

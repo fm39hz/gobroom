@@ -129,14 +129,15 @@ func (JSONFailureEncoder) RenderFailure(_ context.Context, failure ClientFailure
 	failure = failure.Clone()
 	var body struct {
 		Error struct {
-			Code    kernel.ClientFailureCode `json:"code"`
-			Type    string                   `json:"type"`
-			Message string                   `json:"message"`
-			Model   string                   `json:"model,omitempty"`
-			Paths   []string                 `json:"paths,omitempty"`
-			Reasons []string                 `json:"reasons,omitempty"`
-			Effect  kernel.UpstreamEffect    `json:"effect"`
-			Retry   kernel.RetryAction       `json:"retry"`
+			Code    kernel.ClientFailureCode     `json:"code"`
+			Type    string                       `json:"type"`
+			Message string                       `json:"message"`
+			Model   string                       `json:"model,omitempty"`
+			Paths   []string                     `json:"paths,omitempty"`
+			Reasons []string                     `json:"reasons,omitempty"`
+			Refusal *kernel.ClientFailureRefusal `json:"refusal,omitempty"`
+			Effect  kernel.UpstreamEffect        `json:"effect"`
+			Retry   kernel.RetryAction           `json:"retry"`
 		} `json:"error"`
 		Operation string `json:"operation"`
 		RequestID string `json:"requestId,omitempty"`
@@ -147,6 +148,10 @@ func (JSONFailureEncoder) RenderFailure(_ context.Context, failure ClientFailure
 	body.Error.Model = failure.Model
 	body.Error.Paths = append([]string(nil), failure.Diagnostics.Paths...)
 	body.Error.Reasons = append([]string(nil), failure.Diagnostics.Reasons...)
+	if failure.Diagnostics.Refusal != nil {
+		copy := failure.Diagnostics.Refusal.Clone()
+		body.Error.Refusal = &copy
+	}
 	body.Error.Effect = failure.Effect
 	body.Error.Retry = failure.Retry
 	body.Operation = failure.OperationRef.Key()

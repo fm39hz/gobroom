@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fm39hz/gobroom/internal/extensions"
 	"github.com/fm39hz/gobroom/internal/kernel"
 	"github.com/fm39hz/gobroom/internal/provider"
 	"github.com/fm39hz/gobroom/internal/quota"
@@ -187,4 +188,44 @@ func TestStructuredQuotaErrorEvidenceBlocksOnlyUntilProviderReset(t *testing.T) 
 	if gate.Usable(route, reset.Add(time.Second)) != true {
 		t.Fatal("route should become eligible after the provider reset without a background healthcheck")
 	}
+}
+
+func TestPolicyRefusalProjectionUsesApplicableConstraintsAndDeterministicDeadline(t *testing.T) {
+	gate := NewPolicyGate()
+	now := time.Now().UTC().Truncate(time.Second)
+	first := kernel.Route{ID: "first", NodeID: "provider", CredentialID: "one", ExternalModel: "model", Enabled: true, SessionOperationRef: operationRef("generate")}
+	second := kernel.Route{ID: "second", NodeID: "provider", CredentialID: "two", ExternalModel: "model", Enabled: true, SessionOperationRef: operationRef("generate")}
+	gate.SetGenerations(map[string]kernel.Route{first.ID: first, second.ID: second})
+	zero := float64(0)
+	firstReset := now.Add(2 * time.Hour)
+	secondReset := now.Add(time.Hour)
+	if !gate.TrySetQuota(quota.Snapshot{ProviderNodeID: first.NodeID, ConnectionID: first.CredentialID, ModelRef: first.ExternalModel, WindowName: "daily", Remaining: &zero, ResetAt: &firstReset, Authority: quota.AuthorityResponseHeader, Generation: first.HealthGeneration.ForQuota(first.CredentialID, first.ExternalModel)}) {
+		t.Fatal("first quota was not admitted")
+	}
+	if !gate.TrySetQuota(quota.Snapshot{ProviderNodeID: second.NodeID, ConnectionID: second.CredentialID, ModelRef: second.ExternalModel, WindowName: "daily", Remaining: &zero, ResetAt: &secondReset, Authority: quota.AuthorityResponseHeader, Generation: second.HealthGeneration.ForQuota(second.CredentialID, second.ExternalModel)}) {
+		t.Fatal("second quota was not admitted")
+	}
+	result := gate.ExplainRoutes([]kernel.Route{first, second}, now, "", "")
+	if len(result) != 2 || result[0].Refusal == nil || !result[0].Refusal.UpstreamResetAt.Equal(secondReset) {
+		t.Fatalf("route deadline did not respect all applicable blockers: %#v", result)
+	}
+	if result[0].Refusal.EffectiveScope != "route" || result[0].Refusal.ScopeKnown {
+		t.Fatalf("origin identifiers were treated as authoritative scope: %#v", result[0].Refusal)
+	}
+}
+
+func TestPolicyRefusalProjectionIncludesHealthOnlyLocalRetry(t *testing.T) {
+	gate := NewPolicyGate()
+	now := time.Now().UTC().Truncate(time.Second)
+	route := kernel.Route{ID: "health-only", Enabled: true, NodeID: "provider", ExternalModel: "model"}
+	until := now.Add(3 * time.Minute)
+	gate.Health.Restore(route, RouteHealth{CooldownUntil: until, LastCause: kernel.CauseRateLimited, LastScope: kernel.ScopeRoute})
+	result := gate.ExplainRoutes([]kernel.Route{route}, now, "", "")
+	if len(result) != 1 || result[0].Refusal == nil || result[0].Refusal.LocalRetryAt == nil || !result[0].Refusal.LocalRetryAt.Equal(until) || result[0].Refusal.UpstreamResetAt != nil {
+		t.Fatalf("health-only local retry was omitted or mislabeled: %#v", result)
+	}
+}
+
+func operationRef(id string) extensions.Ref {
+	return extensions.Ref{Kind: "operation", ID: id, ContractVersion: 1}
 }

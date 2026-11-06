@@ -73,6 +73,31 @@ type Route struct {
 	HealthGeneration       RouteHealthGeneration `json:"-"`
 }
 
+// ExecutionRouteContext freezes the exact serving snapshot and compatible
+// candidates used by one execution attempt. It is an internal handoff to
+// generic host diagnostics, not a provider or storage contract.
+type ExecutionRouteContext struct {
+	Candidates      []Route
+	OperationRef    extensions.Ref
+	SnapshotVersion uint64
+}
+
+type ExecutionFailure struct {
+	Cause   error
+	Context ExecutionRouteContext
+}
+
+func (e *ExecutionFailure) Error() string { return e.Cause.Error() }
+func (e *ExecutionFailure) Unwrap() error { return e.Cause }
+
+func ExecutionFailureForError(err error) (*ExecutionFailure, bool) {
+	var failure *ExecutionFailure
+	if !errors.As(err, &failure) || failure == nil {
+		return nil, false
+	}
+	return failure, true
+}
+
 type RouteHealthGeneration struct {
 	Provider   string
 	Connection string

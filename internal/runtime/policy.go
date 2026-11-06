@@ -47,50 +47,14 @@ type RouteExplanation struct {
 	Rank          int                                    `json:"rank"`
 	Usable        bool                                   `json:"usable"`
 	Reason        string                                 `json:"reason"`
-	Health        RouteHealthProjection                  `json:"health"`
+	Health        RouteHealth                            `json:"health"`
 	Performance   *PerformanceStats                      `json:"performance,omitempty"`
 	Compatibility []kernel.RouteCompatibilityExplanation `json:"compatibility,omitempty"`
-	Refusal       *RouteRefusalProjection                `json:"refusal,omitempty"`
+	Refusal       *kernel.ClientFailureRefusal           `json:"refusal,omitempty"`
 }
 
-// RouteHealthProjection omits retained error text. Control clients receive
-// normalized cause/scope/evidence, never provider bodies or credential data.
-type RouteHealthProjection struct {
-	Lane          HealthLane     `json:"lane,omitempty"`
-	OperationRef  extensions.Ref `json:"operationRef,omitzero"`
-	Failures      int
-	Successes     int
-	Invalid       bool
-	Generation    string `json:"-"`
-	CooldownUntil time.Time
-	LastCause     kernel.OutcomeCause
-	LastScope     kernel.OutcomeScope
-	LastEvidence  kernel.EvidenceSource
-	Confidence    float64
-	LastAttempt   time.Time
-	LastSuccess   time.Time
-}
+type RouteRefusalProjection = kernel.ClientFailureRefusal
 
-func publicRouteHealth(state RouteHealth) RouteHealthProjection {
-	return RouteHealthProjection{Lane: state.Lane, OperationRef: state.OperationRef, Failures: state.Failures, Successes: state.Successes, Invalid: state.Invalid, Generation: state.Generation, CooldownUntil: state.CooldownUntil, LastCause: state.LastCause, LastScope: state.LastScope, LastEvidence: state.LastEvidence, Confidence: state.Confidence, LastAttempt: state.LastAttempt, LastSuccess: state.LastSuccess}
-}
-
-// RouteRefusalProjection is bounded, safe control-plane evidence for a route
-// graph whose candidates are all currently suppressed. It deliberately keeps
-// authoritative reset and local scheduling separate.
-type RouteRefusalProjection struct {
-	Cause           kernel.OutcomeCause `json:"cause"`
-	EffectiveScope  string              `json:"effectiveScope"`
-	ScopeKnown      bool                `json:"scopeKnown"`
-	ResetAuthority  string              `json:"resetAuthority"`
-	UpstreamResetAt *time.Time          `json:"upstreamResetAt,omitempty"`
-	LocalRetryAt    *time.Time          `json:"localRetryAt,omitempty"`
-	NextAction      string              `json:"nextAction"`
-}
-
-// RouteRefusalError carries only normalized refusal reasons across the public
-// failure boundary while retaining ErrNoRoute identity for status/replay
-// policy. The detailed typed projection remains on routes.explain.
 type RouteRefusalError struct {
 	Cause       error
 	Diagnostics kernel.ClientFailureDiagnostics
@@ -102,22 +66,12 @@ func (e *RouteRefusalError) ClientFailureDiagnostics() kernel.ClientFailureDiagn
 	return e.Diagnostics.Clone()
 }
 
-func WrapRouteRefusal(err error, projection *RouteRefusalProjection) error {
-	if err == nil || projection == nil || !errors.Is(err, kernel.ErrNoRoute) {
+func WrapRouteRefusal(err error, refusal *kernel.ClientFailureRefusal) error {
+	if err == nil || refusal == nil || !errors.Is(err, kernel.ErrNoRoute) || !refusal.Valid() {
 		return err
 	}
-	reasons := []string{"cause_" + string(projection.Cause), "scope_" + projection.EffectiveScope, "reset_authority_" + projection.ResetAuthority, "next_action_" + projection.NextAction}
-	if projection.UpstreamResetAt != nil {
-		reasons = append(reasons, "upstream_reset_known")
-	}
-	if projection.LocalRetryAt != nil {
-		reasons = append(reasons, "local_retry_known")
-	}
-	diagnostics := kernel.ClientFailureDiagnostics{Reasons: reasons}
-	if !diagnostics.Valid() {
-		return err
-	}
-	return &RouteRefusalError{Cause: err, Diagnostics: diagnostics}
+	copy := refusal.Clone()
+	return &RouteRefusalError{Cause: err, Diagnostics: kernel.ClientFailureDiagnostics{Refusal: &copy}}
 }
 
 func NewPolicyGate() *PolicyGate {
@@ -181,17 +135,21 @@ func (g *PolicyGate) Usable(route kernel.Route, now time.Time) bool {
 	g.mu.RLock()
 	defer g.mu.RUnlock()
 	for _, snapshot := range g.quotas {
-		if snapshot.Constraint != nil {
-			if g.quotaSubjects != nil && g.quotaSubjects.Contains(*snapshot.Constraint) && g.quotaSubjects.admits(route, *snapshot.Constraint) && (snapshot.OperationRef.ID == "" || snapshot.OperationRef == route.SessionOperationRef) && snapshot.Exhausted(now) {
-				return false
-			}
-			continue
-		}
-		if snapshot.ProviderNodeID == route.NodeID && (snapshot.ModelRef == "" || snapshot.ModelRef == route.ExternalModel) && (snapshot.ConnectionID == "" || snapshot.ConnectionID == route.CredentialID) && (snapshot.OperationRef.ID == "" || snapshot.OperationRef == route.SessionOperationRef) && snapshot.Exhausted(now) {
+		if quotaSnapshotApplies(g, snapshot, route) && snapshot.Exhausted(now) {
 			return false
 		}
 	}
 	return true
+}
+
+func quotaSnapshotApplies(g *PolicyGate, snapshot quota.Snapshot, route kernel.Route) bool {
+	if snapshot.Constraint != nil {
+		return g.quotaSubjects != nil && g.quotaSubjects.Contains(*snapshot.Constraint) && g.quotaSubjects.admits(route, *snapshot.Constraint) && (snapshot.OperationRef.ID == "" || snapshot.OperationRef == route.SessionOperationRef)
+	}
+	return snapshot.ProviderNodeID == route.NodeID &&
+		(snapshot.ModelRef == "" || snapshot.ModelRef == route.ExternalModel) &&
+		(snapshot.ConnectionID == "" || snapshot.ConnectionID == route.CredentialID) &&
+		(snapshot.OperationRef.ID == "" || snapshot.OperationRef == route.SessionOperationRef)
 }
 func (g *PolicyGate) MarkFailure(route kernel.Route, class kernel.ErrorClass, err error) {
 	g.Health.MarkFailure(route, class, err)
@@ -398,98 +356,106 @@ func (g *PolicyGate) ExplainRoutes(routes []kernel.Route, now time.Time, request
 	}
 	result := make([]RouteExplanation, 0, len(ordered))
 	allSuppressed := len(ordered) > 0
-	var aggregate *RouteRefusalProjection
 	for index, route := range ordered {
 		state := g.Health.StateFor(route)
 		reason := "eligible; static order"
 		usable := g.Usable(route, now)
+		if usable {
+			allSuppressed = false
+		}
 		if !usable {
 			reason = "blocked by health/quota"
 		} else if !state.LastSuccess.IsZero() {
 			reason = "adaptive success preference"
-		}
-		if usable {
-			allSuppressed = false
 		}
 		var perf *PerformanceStats
 		if item, ok := performance[route.ID]; ok {
 			copy := item
 			perf = &copy
 		}
-		result = append(result, RouteExplanation{Route: route, Rank: index + 1, Usable: usable, Reason: reason, Health: publicRouteHealth(state), Performance: perf})
+		result = append(result, RouteExplanation{Route: route, Rank: index + 1, Usable: usable, Reason: reason, Health: state, Performance: perf})
 	}
 	if allSuppressed {
-		aggregate = g.refusalProjection(ordered, now)
+		refusal := g.refusalProjection(ordered, now)
 		for index := range result {
-			copy := *aggregate
+			copy := refusal.Clone()
 			result[index].Refusal = &copy
 		}
 	}
 	return result
 }
 
-func (g *PolicyGate) refusalProjection(routes []kernel.Route, now time.Time) *RouteRefusalProjection {
-	projection := &RouteRefusalProjection{Cause: kernel.CauseUnknown, EffectiveScope: "unknown", ResetAuthority: "unknown", NextAction: "inspect"}
-	var quotaFound bool
-	var localRetry, upstreamReset *time.Time
+func (g *PolicyGate) refusalProjection(routes []kernel.Route, now time.Time) *kernel.ClientFailureRefusal {
+	g.generationMu.RLock()
+	defer g.generationMu.RUnlock()
+	result := &kernel.ClientFailureRefusal{Cause: kernel.CauseUnknown, EffectiveScope: "unknown", ResetAuthority: "unknown", NextAction: "inspect"}
+	var earliest *time.Time
+	var earliestAuthority string
+	var hasBlocker bool
 	for _, route := range routes {
+		var routeDeadline *time.Time
+		routeAuthority := ""
 		state := g.Health.StateFor(route)
-		if state.LastCause != "" && projection.Cause == kernel.CauseUnknown {
-			projection.Cause = state.LastCause
+		if state.Invalid || state.CooldownUntil.After(now) {
+			deadline := state.CooldownUntil
+			if !deadline.IsZero() {
+				routeDeadline = &deadline
+				routeAuthority = "local"
+			}
+			hasBlocker = true
+			if state.LastCause != "" && state.LastCause != kernel.CauseUnknown {
+				result.Cause = state.LastCause
+			}
 		}
 		g.mu.RLock()
 		for _, snapshot := range g.quotas {
-			if !quotaSnapshotApplies(snapshot, route) || !snapshot.Exhausted(now) {
+			if !quotaSnapshotApplies(g, snapshot, route) || !snapshot.Exhausted(now) {
 				continue
 			}
-			quotaFound = true
-			projection.Cause = kernel.CauseQuotaExhausted
+			hasBlocker = true
+			result.Cause = kernel.CauseQuotaExhausted
 			if snapshot.Constraint != nil {
-				projection.EffectiveScope = "shared_group"
-				projection.ScopeKnown = true
-			} else if snapshot.ConnectionID != "" {
-				projection.EffectiveScope = "credential"
-				projection.ScopeKnown = true
+				result.EffectiveScope, result.ScopeKnown = "shared_group", true
+			} else if snapshot.OperationRef.ID != "" {
+				result.EffectiveScope, result.ScopeKnown = "operation", true
 			} else {
-				projection.EffectiveScope = "route"
-				projection.ScopeKnown = true
+				result.EffectiveScope = "route"
 			}
-			if snapshot.ResetAt != nil && snapshot.Authority != quota.AuthorityUnknown {
-				reset := *snapshot.ResetAt
-				upstreamReset = &reset
-				projection.ResetAuthority = snapshot.Authority.String()
+			var deadline *time.Time
+			if snapshot.ResetAt != nil && snapshot.Authority != quota.AuthorityUnknown && snapshot.Authority != quota.AuthorityInferred {
+				value := *snapshot.ResetAt
+				deadline, routeAuthority = &value, snapshot.Authority.String()
 			} else if snapshot.LocalRetryAt != nil {
-				deadline := *snapshot.LocalRetryAt
-				localRetry = &deadline
-				if projection.ResetAuthority == "unknown" {
-					projection.ResetAuthority = "local"
-				}
+				value := *snapshot.LocalRetryAt
+				deadline = &value
+				routeAuthority = "local"
+			}
+			if deadline != nil && (routeDeadline == nil || deadline.After(*routeDeadline)) {
+				routeDeadline = deadline
 			}
 		}
 		g.mu.RUnlock()
+		if routeDeadline != nil && (earliest == nil || routeDeadline.Before(*earliest)) {
+			value := *routeDeadline
+			earliest = &value
+			earliestAuthority = routeAuthority
+		}
 	}
-	if upstreamReset != nil {
-		projection.UpstreamResetAt = upstreamReset
-		projection.NextAction = "wait"
-	} else if localRetry != nil {
-		projection.LocalRetryAt = localRetry
-		projection.NextAction = "wait"
-	} else if quotaFound {
-		projection.NextAction = "inspect_or_change_admitted_source"
-	} else if projection.Cause == kernel.CauseAuth || projection.Cause == kernel.CausePermission {
-		projection.NextAction = "repair_setup"
+	if earliest != nil {
+		if earliestAuthority != "local" && earliestAuthority != "" {
+			result.UpstreamResetAt = earliest
+			result.ResetAuthority = earliestAuthority
+		} else {
+			result.LocalRetryAt = earliest
+			result.ResetAuthority = "local"
+		}
+		result.NextAction = "wait"
+	} else if hasBlocker && result.Cause == kernel.CauseUnknown {
+		result.NextAction = "inspect_or_change_admitted_source"
+	} else if result.Cause == kernel.CauseAuth || result.Cause == kernel.CausePermission {
+		result.NextAction = "repair_setup"
 	}
-	return projection
-}
-
-func quotaSnapshotApplies(snapshot quota.Snapshot, route kernel.Route) bool {
-	if snapshot.Constraint != nil {
-		return snapshot.OperationRef.ID == "" || snapshot.OperationRef == route.SessionOperationRef
-	}
-	return snapshot.ProviderNodeID == route.NodeID &&
-		(snapshot.ModelRef == "" || snapshot.ModelRef == route.ExternalModel) &&
-		(snapshot.ConnectionID == "" || snapshot.ConnectionID == route.CredentialID) &&
-		(snapshot.OperationRef.ID == "" || snapshot.OperationRef == route.SessionOperationRef)
+	return result
 }
 
 func (g *PolicyGate) expireAffinity(now time.Time, forceOne bool) {

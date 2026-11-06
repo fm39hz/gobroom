@@ -563,12 +563,10 @@ func (d *Daemon) Start(ctx context.Context) error {
 	spoolReplayDone := d.runPersistenceSpoolReplay(ctx, healthQueue, quotaPersistence)
 	d.server.SetExecutor(func(ctx context.Context, request normalize.Request, writer http.ResponseWriter) error {
 		err := d.kernel.Execute(ctx, request, kernel.Credential{}, writer)
-		if d.policy != nil && errors.Is(err, kernel.ErrNoRoute) {
-			if resolved, resolveErr := d.kernel.Resolve(request.Model); resolveErr == nil {
-				explanations := d.policy.ExplainRoutes(resolved.Candidates, time.Now(), "", request.Session.ID)
-				if len(explanations) > 0 && explanations[0].Refusal != nil {
-					err = runtimehealth.WrapRouteRefusal(err, explanations[0].Refusal)
-				}
+		if failure, ok := kernel.ExecutionFailureForError(err); ok && d.policy != nil && len(failure.Context.Candidates) > 0 {
+			explanations := d.policy.ExplainRoutes(failure.Context.Candidates, time.Now(), "", request.Session.ID)
+			if len(explanations) > 0 && explanations[0].Refusal != nil {
+				err = runtimehealth.WrapRouteRefusal(err, explanations[0].Refusal)
 			}
 		}
 		return err

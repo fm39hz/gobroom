@@ -152,6 +152,10 @@ func (k *Kernel) Execute(ctx context.Context, req NormalizedRequest, credential 
 		return fmt.Errorf("operation catalog is not initialized")
 	}
 	snapshot := k.Snapshots.Load()
+	resolved, err := ResolvePublic(snapshot, req.Model)
+	if err != nil {
+		return err
+	}
 	root, err := ResolvePublicNode(snapshot, req.Model)
 	if err != nil {
 		return err
@@ -190,7 +194,20 @@ func (k *Kernel) Execute(ctx context.Context, req NormalizedRequest, credential 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return k.executeNode(ctx, snapshot, root, req, preparedOperation.ReplaySafety, preparedOperation.ResourceBounds, externalRequirements, transformBindings, scopes, transformFailures, CompatibilityPolicy{LossCeiling: snapshot.LossCeiling}, credential, writer, started, map[string]bool{})
+	err = k.executeNode(ctx, snapshot, root, req, preparedOperation.ReplaySafety, preparedOperation.ResourceBounds, externalRequirements, transformBindings, scopes, transformFailures, CompatibilityPolicy{LossCeiling: snapshot.LossCeiling}, credential, writer, started, map[string]bool{})
+	if errors.Is(err, ErrNoRoute) {
+		candidates := make([]Route, 0, len(resolved.Candidates))
+		for _, candidate := range resolved.Candidates {
+			binding, ok := candidate.OperationBindings[req.Operation]
+			if !ok || binding.ContractVersion != req.OperationContractVersion {
+				continue
+			}
+			candidate.SessionOperationRef = operationRef
+			candidates = append(candidates, candidate)
+		}
+		err = &ExecutionFailure{Cause: err, Context: ExecutionRouteContext{Candidates: candidates, OperationRef: operationRef, SnapshotVersion: snapshot.Version}}
+	}
+	return err
 }
 
 func mergeRequirements(required, derived []normalize.FeatureRequirement) []normalize.FeatureRequirement {

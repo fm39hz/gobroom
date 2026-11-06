@@ -3,6 +3,7 @@ package kernel
 import (
 	"encoding/json"
 	"errors"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -57,14 +58,56 @@ func validFailureIdentifier(value string, max int) bool {
 // ClientFailureDiagnostics contains bounded, public semantic input locations
 // and reason codes. It must not contain raw values or error text.
 type ClientFailureDiagnostics struct {
-	Paths   []string `json:"paths,omitempty"`
-	Reasons []string `json:"reasons,omitempty"`
+	Paths   []string              `json:"paths,omitempty"`
+	Reasons []string              `json:"reasons,omitempty"`
+	Refusal *ClientFailureRefusal `json:"refusal,omitempty"`
+}
+
+// ClientFailureRefusal is bounded, provider-neutral evidence for a refusal
+// that suppressed all execution candidates. It is not permission to retry.
+type ClientFailureRefusal struct {
+	Cause           OutcomeCause `json:"cause"`
+	EffectiveScope  string       `json:"effectiveScope"`
+	ScopeKnown      bool         `json:"scopeKnown"`
+	ResetAuthority  string       `json:"resetAuthority"`
+	UpstreamResetAt *time.Time   `json:"upstreamResetAt,omitempty"`
+	LocalRetryAt    *time.Time   `json:"localRetryAt,omitempty"`
+	NextAction      string       `json:"nextAction"`
+}
+
+func (r ClientFailureRefusal) Clone() ClientFailureRefusal {
+	if r.UpstreamResetAt != nil {
+		value := *r.UpstreamResetAt
+		r.UpstreamResetAt = &value
+	}
+	if r.LocalRetryAt != nil {
+		value := *r.LocalRetryAt
+		r.LocalRetryAt = &value
+	}
+	return r
+}
+
+func (r ClientFailureRefusal) Valid() bool {
+	if !validFailureIdentifier(string(r.Cause), 64) || !validFailureIdentifier(r.EffectiveScope, 64) || !validFailureIdentifier(r.ResetAuthority, 64) || !validFailureIdentifier(r.NextAction, 96) {
+		return false
+	}
+	if r.UpstreamResetAt != nil && r.LocalRetryAt != nil {
+		return false
+	}
+	encoded, err := json.Marshal(r)
+	return err == nil && len(encoded) <= 2048
 }
 
 func (d ClientFailureDiagnostics) Clone() ClientFailureDiagnostics {
+	var refusal *ClientFailureRefusal
+	if d.Refusal != nil {
+		copy := d.Refusal.Clone()
+		refusal = &copy
+	}
 	return ClientFailureDiagnostics{
 		Paths:   append([]string(nil), d.Paths...),
 		Reasons: append([]string(nil), d.Reasons...),
+		Refusal: refusal,
 	}
 }
 
@@ -86,6 +129,9 @@ func (d ClientFailureDiagnostics) Valid() bool {
 		if !validFailureIdentifier(reason, maxClientFailureDiagnosticReasonBytes) {
 			return false
 		}
+	}
+	if d.Refusal != nil && !d.Refusal.Valid() {
+		return false
 	}
 	encoded, err := json.Marshal(d)
 	return err == nil && len(encoded) <= maxClientFailureDiagnosticsBytes
