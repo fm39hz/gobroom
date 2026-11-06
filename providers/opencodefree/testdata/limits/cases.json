@@ -1,0 +1,9 @@
+[
+  {"name":"free-refusal","status":429,"headers":{},"body":"{\"type\":\"error\",\"error\":{\"type\":\"FreeUsageLimitError\",\"message\":\"Free usage limit reached\"}}"},
+  {"name":"free-refusal-retry","status":429,"headers":{"Retry-After":["60"]},"body":"{\"error\":{\"type\":\"FreeUsageLimitError\"}}"},
+  {"name":"generic-rate","status":429,"headers":{},"body":"{\"error\":{\"type\":\"RateLimitError\"}}"},
+  {"name":"client-restriction","status":403,"headers":{},"body":"{\"error\":{\"type\":\"FreeTierError\",\"message\":\"Use the supported client\"}}"},
+  {"name":"accepted-error","status":200,"headers":{},"body":"{\"type\":\"error\",\"error\":{\"type\":\"FreeUsageLimitError\"}}"},
+  {"name":"malformed","status":429,"headers":{},"body":"{not valid JSON FreeUsageLimitError"},
+  {"name":"conflicting-reset","status":429,"headers":{"Retry-After":["60"]},"body":"{\"error\":{\"type\":\"FreeUsageLimitError\",\"reset_at\":\"2099-01-01T00:00:00Z\"}}"}
+]

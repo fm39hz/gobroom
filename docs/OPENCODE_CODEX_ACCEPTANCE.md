@@ -172,7 +172,7 @@ open.
 Current status: implementation and local verticals verified, live acceptance
 incomplete. Do not mark the eight-task cohort or overall milestones complete.
 
-## Reference-provider follow-up — planning only
+## Reference-provider follow-up — evidence phase
 
 The [reference-provider plan](superpowers/plans/2026-11-05-opencode-reference-provider.md)
 continues the remaining OpenCode vertical and shared-quota proof. Public Console
@@ -187,3 +187,9 @@ admitted shared-budget subjects, useful public/control explanations, full
 keyboard authoring, finite source-isolated live acceptance and matched resource
 measurements. No additional live request, configuration change, implementation
 or service restart is implied by this documentation update.
+
+Pinned source revisions, production-boundary caveats and synthetic refusal
+cases are recorded in [limit evidence](OPENCODE_LIMIT_EVIDENCE.md). The public
+`v2` backend is historical (2026-10-10); `dev` (2026-11-06) no longer contains
+that `zen/util` directory. Earlier quota descriptions must not be read as a
+verified current hosted-inference contract.
