@@ -144,3 +144,32 @@ func TestMergeSnapshotPreservesFutureResetForPartialEvidence(t *testing.T) {
 		t.Fatalf("future authoritative reset was shortened by partial evidence: %#v", merged)
 	}
 }
+
+func TestMergeSnapshotPreservesFieldPresenceAndLocalDeadline(t *testing.T) {
+	zero, positive := 0.0, 5.0
+	at := time.Now()
+	local := at.Add(time.Minute)
+	cases := []struct {
+		name              string
+		current, incoming Snapshot
+		wantRemaining     float64
+		wantLocal         *time.Time
+	}{
+		{name: "partial does not extend local retry", current: Snapshot{Remaining: &zero, LocalRetryAt: &local, ObservedAt: at.Add(-time.Second)}, incoming: Snapshot{ObservedAt: at}, wantRemaining: 0, wantLocal: &local},
+		{name: "positive measurement clears local exhaustion", current: Snapshot{Remaining: &zero, LocalRetryAt: &local, ObservedAt: at.Add(-time.Second)}, incoming: Snapshot{Remaining: &positive, ObservedAt: at}, wantRemaining: 5, wantLocal: nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			merged := MergeSnapshot(tc.current, tc.incoming)
+			if merged.Remaining == nil || *merged.Remaining != tc.wantRemaining {
+				t.Fatalf("remaining=%#v", merged)
+			}
+			if tc.wantLocal == nil && merged.LocalRetryAt != nil {
+				t.Fatalf("unexpected local retry=%v", merged.LocalRetryAt)
+			}
+			if tc.wantLocal != nil && (merged.LocalRetryAt == nil || !merged.LocalRetryAt.Equal(*tc.wantLocal)) {
+				t.Fatalf("local retry=%#v want=%v", merged.LocalRetryAt, *tc.wantLocal)
+			}
+		})
+	}
+}

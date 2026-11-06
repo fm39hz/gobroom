@@ -208,25 +208,28 @@ func MergeSnapshot(current, incoming Snapshot) Snapshot {
 }
 
 func mergeKnownWindowFields(current, incoming Snapshot) Snapshot {
+	hadRemaining := incoming.Remaining != nil
+	hadReset := incoming.ResetAt != nil
+	hadLocalRetry := incoming.LocalRetryAt != nil
 	if incoming.Limit == nil {
 		incoming.Limit = current.Limit
 	}
-	if incoming.Remaining == nil {
+	if !hadRemaining {
 		incoming.Remaining = current.Remaining
 	}
-	if incoming.ResetAt == nil {
-		if incoming.Remaining == nil {
+	if !hadReset {
+		if !hadRemaining {
 			incoming.ResetAt = current.ResetAt
 		} else if current.ResetAt != nil && current.ResetAt.After(incoming.ObservedAt) {
 			incoming.ResetAt = current.ResetAt
 		}
 	}
-	if incoming.LocalRetryAt == nil {
+	if !hadLocalRetry {
 		switch {
-		case incoming.Remaining != nil && *incoming.Remaining <= 0 && incoming.ResetAt == nil:
-			incoming.LocalRetryAt = LocalRetryAtFor(incoming.ObservedAt)
-		case incoming.Remaining == nil && incoming.ResetAt == nil:
+		case !hadRemaining && !hadReset:
 			incoming.LocalRetryAt = current.LocalRetryAt
+		case hadRemaining && incoming.Remaining != nil && *incoming.Remaining <= 0 && incoming.ResetAt == nil:
+			incoming.LocalRetryAt = LocalRetryAtFor(incoming.ObservedAt)
 		}
 	}
 	return incoming

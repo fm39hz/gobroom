@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fm39hz/gobroom/internal/extensions"
 	"github.com/fm39hz/gobroom/internal/quota"
 )
 
@@ -71,6 +72,35 @@ func TestQuotaUpsertsDoNotResurrectExpiredResetAfterReopen(t *testing.T) {
 	if err := s.SaveQuotaSnapshot(second); err != nil {
 		t.Fatal(err)
 	}
+	partial := second
+	partial.ObservedAt = observedAt.Add(2 * time.Second)
+	partial.Remaining = nil
+	partial.ResetAt = nil
+	partial.LocalRetryAt = nil
+	if err := s.SaveQuotaSnapshot(partial); err != nil {
+		t.Fatal(err)
+	}
+	op := extensions.Ref{Kind: "operation", ID: "chat.generate", ContractVersion: 1}
+	operation := first
+	operation.ProviderNodeID, operation.ConnectionID, operation.ModelRef, operation.OperationRef = "op-node", "op-connection", "op-model", op
+	if err := s.SaveQuotaSnapshot(operation); err != nil {
+		t.Fatal(err)
+	}
+	operationMeasured := operation
+	operationMeasured.ObservedAt = observedAt
+	operationMeasured.ResetAt = nil
+	operationMeasured.LocalRetryAt = quota.LocalRetryAtFor(observedAt)
+	if err := s.SaveQuotaSnapshot(operationMeasured); err != nil {
+		t.Fatal(err)
+	}
+	operationPartial := operationMeasured
+	operationPartial.ObservedAt = observedAt.Add(2 * time.Second)
+	operationPartial.Remaining = nil
+	operationPartial.ResetAt = nil
+	operationPartial.LocalRetryAt = nil
+	if err := s.SaveQuotaSnapshot(operationPartial); err != nil {
+		t.Fatal(err)
+	}
 	sharedSubject, _ := quota.NewSubject(quota.SubjectNetwork, "test/reset", "v1")
 	constraint := quota.ConstraintRef{Subject: sharedSubject, Group: "daily"}
 	sharedFirst := first
@@ -87,6 +117,14 @@ func TestQuotaUpsertsDoNotResurrectExpiredResetAfterReopen(t *testing.T) {
 	if err := s.SaveQuotaSnapshot(sharedSecond); err != nil {
 		t.Fatal(err)
 	}
+	sharedPartial := sharedSecond
+	sharedPartial.ObservedAt = observedAt.Add(2 * time.Second)
+	sharedPartial.Remaining = nil
+	sharedPartial.ResetAt = nil
+	sharedPartial.LocalRetryAt = nil
+	if err := s.SaveQuotaSnapshot(sharedPartial); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -99,12 +137,15 @@ func TestQuotaUpsertsDoNotResurrectExpiredResetAfterReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 2 {
+	if len(rows) != 3 {
 		t.Fatalf("quota rows=%#v", rows)
 	}
 	for _, row := range rows {
 		if row.ResetAt != nil || row.LocalRetryAt == nil || !row.Exhausted(observedAt) {
 			t.Fatalf("stale reset/local retry persistence=%#v", row)
+		}
+		if row.OperationRef != (extensions.Ref{}) && row.OperationRef != op {
+			t.Fatalf("operation identity changed: %#v", row.OperationRef)
 		}
 	}
 }
