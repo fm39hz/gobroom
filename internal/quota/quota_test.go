@@ -2,10 +2,27 @@ package quota
 
 import (
 	"encoding/json"
+	"github.com/fm39hz/gobroom/internal/extensions"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestSnapshotValidatesSharedConstraintBeforeOperationScope(t *testing.T) {
+	valid, _ := NewSubject(SubjectNetwork, "host/group", "v1")
+	zero := float64(0)
+	cases := []Snapshot{
+		{Constraint: &ConstraintRef{Group: "daily"}, OriginRouteID: "route", Remaining: &zero},
+		{Constraint: &ConstraintRef{Subject: valid, Group: "daily"}, Remaining: &zero},
+		{Constraint: &ConstraintRef{Subject: valid, Group: "daily"}, OriginRouteID: "route", Generation: "v2", Remaining: &zero},
+		{OperationRef: extensions.Ref{Kind: "wrong", ID: "op", ContractVersion: 1}, Remaining: &zero},
+	}
+	for index, snapshot := range cases {
+		if snapshot.ValidateOperation() == nil {
+			t.Fatalf("case %d bypassed snapshot validation", index)
+		}
+	}
+}
 
 func TestExpiredQuotaResetIsUsable(t *testing.T) {
 	remaining := float64(0)

@@ -10,6 +10,8 @@ import (
 
 type EvidenceAuthority uint8
 
+const localRetryDelay = time.Minute
+
 type RoutingEffect string
 
 const (
@@ -43,6 +45,7 @@ type Snapshot struct {
 	Limit          *float64
 	Remaining      *float64
 	ResetAt        *time.Time
+	LocalRetryAt   *time.Time `json:"localRetryAt,omitempty"`
 	Source         string
 	RoutingEffect  RoutingEffect `json:"routingEffect,omitempty"`
 	// Constraint is host-admitted shared ownership. It is never inferred from
@@ -76,12 +79,6 @@ func (i Identity) MarshalText() ([]byte, error) {
 }
 
 func (s Snapshot) ValidateOperation() error {
-	if s.OperationRef == (extensions.Ref{}) {
-		return nil
-	}
-	if s.OperationRef.Kind != "operation" || s.OperationRef.Validate() != nil {
-		return fmt.Errorf("quota requires an exact operation ref or an operation-independent scope")
-	}
 	if s.Constraint != nil {
 		if err := s.Constraint.Validate(); err != nil {
 			return fmt.Errorf("invalid quota constraint: %w", err)
@@ -89,9 +86,15 @@ func (s Snapshot) ValidateOperation() error {
 		if s.OriginRouteID == "" {
 			return fmt.Errorf("shared quota requires origin route provenance")
 		}
-		if s.Generation != "" && s.Generation != s.Constraint.Subject.Generation {
+		if s.Generation != s.Constraint.Subject.Generation {
 			return fmt.Errorf("shared quota generation does not match subject")
 		}
+	}
+	if s.OperationRef == (extensions.Ref{}) {
+		return nil
+	}
+	if s.OperationRef.Kind != "operation" || s.OperationRef.Validate() != nil {
+		return fmt.Errorf("quota requires an exact operation ref or an operation-independent scope")
 	}
 	return nil
 }
@@ -103,7 +106,10 @@ func (s Snapshot) Exhausted(now time.Time) bool {
 	if s.Remaining == nil || *s.Remaining > 0 {
 		return false
 	}
-	return s.ResetAt == nil || s.ResetAt.After(now)
+	if s.ResetAt != nil {
+		return s.ResetAt.After(now)
+	}
+	return s.LocalRetryAt != nil && s.LocalRetryAt.After(now)
 }
 
 func (s Snapshot) Usable(now time.Time) bool { return !s.Exhausted(now) }
@@ -202,6 +208,15 @@ func mergeKnownWindowFields(current, incoming Snapshot) Snapshot {
 	}
 	if incoming.ResetAt == nil {
 		incoming.ResetAt = current.ResetAt
+	}
+	if incoming.LocalRetryAt == nil {
+		switch {
+		case incoming.Remaining != nil && *incoming.Remaining <= 0 && incoming.ResetAt == nil:
+			localRetry := incoming.ObservedAt.Add(localRetryDelay)
+			incoming.LocalRetryAt = &localRetry
+		case incoming.Remaining == nil && incoming.ResetAt == nil:
+			incoming.LocalRetryAt = current.LocalRetryAt
+		}
 	}
 	return incoming
 }

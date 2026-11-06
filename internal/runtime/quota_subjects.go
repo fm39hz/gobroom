@@ -32,7 +32,28 @@ type quotaBindingKey struct {
 	operation extensions.Ref
 }
 
-type QuotaSubjectIndex struct{ routes map[string]quotaSubjectEntry }
+type QuotaSubjectIndex struct {
+	routes   map[string]quotaSubjectEntry
+	admitted map[quota.ConstraintRef]struct{}
+}
+
+func NewQuotaSubjectIndexWithAdmittedConstraints(routes []kernel.Route, bindings []QuotaSubjectBinding, admitted []quota.ConstraintRef) (*QuotaSubjectIndex, error) {
+	index, err := NewQuotaSubjectIndex(routes, bindings)
+	if err != nil {
+		return nil, err
+	}
+	index.admitted = make(map[quota.ConstraintRef]struct{}, len(admitted))
+	for _, constraint := range admitted {
+		if err := constraint.Validate(); err != nil {
+			return nil, err
+		}
+		index.admitted[constraint] = struct{}{}
+	}
+	for _, binding := range bindings {
+		index.admitted[binding.Constraint] = struct{}{}
+	}
+	return index, nil
+}
 
 func quotaRouteIdentity(route kernel.Route) quotaBoundRoute {
 	return quotaBoundRoute{route.NodeID, route.CredentialID, route.ExternalModel, route.HealthGeneration.For(kernel.ScopeRoute)}
@@ -65,6 +86,10 @@ func NewQuotaSubjectIndex(routes []kernel.Route, bindings []QuotaSubjectBinding)
 			return nil, errors.New("duplicate quota subject binding")
 		}
 		entry.constraints[key] = binding.Constraint
+		if index.admitted == nil {
+			index.admitted = make(map[quota.ConstraintRef]struct{})
+		}
+		index.admitted[binding.Constraint] = struct{}{}
 	}
 	return index, nil
 }
@@ -133,6 +158,9 @@ func (i *QuotaSubjectIndex) admitsRouteID(id string, constraint quota.Constraint
 func (i *QuotaSubjectIndex) Contains(constraint quota.ConstraintRef) bool {
 	if i == nil {
 		return false
+	}
+	if _, ok := i.admitted[constraint]; ok {
+		return true
 	}
 	for _, entry := range i.routes {
 		if bound, ok := entry.constraints[quotaBindingKey{constraint.Group, constraint.Operation}]; ok && bound == constraint {

@@ -587,14 +587,7 @@ func (d *Daemon) Start(ctx context.Context) error {
 			return d.kernel.Snapshots.Load(), err
 		}
 		previous := d.kernel.Snapshots.Load()
-		d.policy.SetGenerations(snapshot.Routes)
-		if err := d.restoreHealthForRoutes(snapshot.Routes); err != nil {
-			d.policy.SetGenerations(previous.Routes)
-			return d.kernel.Snapshots.Load(), err
-		}
-		d.policy.SetQuotaSubjects(quotaSubjects)
-		if err := d.kernel.PublishSnapshot(snapshot); err != nil {
-			d.policy.SetGenerations(previous.Routes)
+		if err := d.applyQuotaServingTransition(previous, snapshot, quotaSubjects, func() error { return d.kernel.PublishSnapshot(snapshot) }); err != nil {
 			return d.kernel.Snapshots.Load(), err
 		}
 		return d.kernel.Snapshots.Load(), nil
@@ -727,6 +720,23 @@ func persistHealthState(stateStore *store.Store, route kernel.Route, state runti
 	default:
 		return fmt.Errorf("unsupported health scope %q", state.LastScope)
 	}
+}
+
+func (d *Daemon) applyQuotaServingTransition(previous, next kernel.Snapshot, subjects *runtimehealth.QuotaSubjectIndex, publish func() error) error {
+	previousQuotaState := d.policy.CaptureQuotaState()
+	d.policy.SetGenerations(next.Routes)
+	if err := d.restoreHealthForRoutes(next.Routes); err != nil {
+		d.policy.SetGenerations(previous.Routes)
+		d.policy.RestoreQuotaState(previousQuotaState)
+		return err
+	}
+	d.policy.SetQuotaSubjects(subjects)
+	if err := publish(); err != nil {
+		d.policy.SetGenerations(previous.Routes)
+		d.policy.RestoreQuotaState(previousQuotaState)
+		return err
+	}
+	return nil
 }
 
 func (d *Daemon) restoreHealthForRoutes(routes map[string]kernel.Route) error {

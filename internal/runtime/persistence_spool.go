@@ -378,7 +378,11 @@ func validateSpoolRecord(record SpoolRecord) error {
 		if record.Quota == nil {
 			return fmt.Errorf("quota spool record %q has no payload", record.Key)
 		}
-		if err := record.Quota.ValidateOperation(); err != nil {
+		quotaSnapshot := *record.Quota
+		if quotaSnapshot.Generation == "" {
+			quotaSnapshot.Generation = record.Generation
+		}
+		if err := quotaSnapshot.ValidateOperation(); err != nil {
 			return err
 		}
 	default:

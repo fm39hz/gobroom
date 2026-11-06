@@ -36,29 +36,26 @@ func quotaSubjectIndexForConfig(cfg netpolicy.Config, routes map[string]kernel.R
 		known[connection.ID] = true
 	}
 	bindings := make([]runtimehealth.QuotaSubjectBinding, 0)
+	admitted := make([]quota.ConstraintRef, 0, len(cfg.QuotaGroups))
 	for _, group := range cfg.QuotaGroups {
 		subject, err := quota.NewSubject(quota.SubjectNetwork, owner+"/"+group.ID, group.Generation)
 		if err != nil {
 			return nil, err
 		}
 		constraint := quota.ConstraintRef{Subject: subject, Group: group.Budget}
+		admitted = append(admitted, constraint)
 		for _, connectionID := range group.Connections {
 			if !known[connectionID] {
 				return nil, errors.New("quota group references an unavailable connection")
 			}
-			matched := false
 			for routeID, route := range routes {
 				if route.CredentialID == connectionID {
 					bindings = append(bindings, runtimehealth.QuotaSubjectBinding{RouteID: routeID, Constraint: constraint})
-					matched = true
 				}
-			}
-			if !matched {
-				return nil, errors.New("quota group connection has no configured route")
 			}
 		}
 	}
-	return runtimehealth.NewQuotaSubjectIndex(routeSlice(routes), bindings)
+	return runtimehealth.NewQuotaSubjectIndexWithAdmittedConstraints(routeSlice(routes), bindings, admitted)
 }
 
 func routeSlice(routes map[string]kernel.Route) []kernel.Route {

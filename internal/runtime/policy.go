@@ -26,6 +26,13 @@ type PolicyGate struct {
 	affinity      map[affinityKey]sessionRoute
 }
 
+type QuotaPolicyState struct {
+	Subjects *QuotaSubjectIndex
+	Quotas   map[quota.Identity]quota.Snapshot
+}
+
+const localQuotaRetryDelay = time.Minute
+
 type affinityKey struct {
 	session   string
 	operation extensions.Ref
@@ -57,6 +64,30 @@ func (g *PolicyGate) SetQuotaSubjects(index *QuotaSubjectIndex) {
 	g.generationMu.Unlock()
 }
 
+func (g *PolicyGate) CaptureQuotaState() QuotaPolicyState {
+	g.generationMu.RLock()
+	defer g.generationMu.RUnlock()
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	quotas := make(map[quota.Identity]quota.Snapshot, len(g.quotas))
+	for key, snapshot := range g.quotas {
+		quotas[key] = snapshot
+	}
+	return QuotaPolicyState{Subjects: g.quotaSubjects, Quotas: quotas}
+}
+
+func (g *PolicyGate) RestoreQuotaState(state QuotaPolicyState) {
+	g.generationMu.Lock()
+	defer g.generationMu.Unlock()
+	g.mu.Lock()
+	g.quotaSubjects = state.Subjects
+	g.quotas = make(map[quota.Identity]quota.Snapshot, len(state.Quotas))
+	for key, snapshot := range state.Quotas {
+		g.quotas[key] = snapshot
+	}
+	g.mu.Unlock()
+}
+
 func (g *PolicyGate) AcceptsQuotaSnapshot(snapshot quota.Snapshot) bool {
 	g.generationMu.RLock()
 	defer g.generationMu.RUnlock()
@@ -84,7 +115,7 @@ func (g *PolicyGate) Usable(route kernel.Route, now time.Time) bool {
 	defer g.mu.RUnlock()
 	for _, snapshot := range g.quotas {
 		if snapshot.Constraint != nil {
-			if g.quotaSubjects != nil && g.quotaSubjects.Contains(*snapshot.Constraint) && g.quotaSubjects.admits(route, *snapshot.Constraint) && snapshot.Exhausted(now) {
+			if g.quotaSubjects != nil && g.quotaSubjects.Contains(*snapshot.Constraint) && g.quotaSubjects.admits(route, *snapshot.Constraint) && (snapshot.OperationRef.ID == "" || snapshot.OperationRef == route.SessionOperationRef) && snapshot.Exhausted(now) {
 				return false
 			}
 			continue
@@ -151,9 +182,21 @@ func (g *PolicyGate) ObserveOutcome(route kernel.Route, outcome kernel.Classifie
 		if limit.Used != nil {
 			snapshot.Used = *limit.Used
 		}
+		if limit.Remaining != nil && *limit.Remaining <= 0 && limit.ResetAt == nil {
+			localRetry := snapshot.ObservedAt.Add(localQuotaRetryDelay)
+			snapshot.LocalRetryAt = &localRetry
+		}
 		constraints := g.quotaSubjects.Constraints(route)
-		if len(constraints) == 0 {
+		matching := make([]quota.ConstraintRef, 0, len(constraints))
+		for _, constraint := range constraints {
+			if constraint.Group == limit.Name {
+				matching = append(matching, constraint)
+			}
+		}
+		if len(matching) == 0 {
 			constraints = []quota.ConstraintRef{{}}
+		} else {
+			constraints = matching
 		}
 		for _, constraint := range constraints {
 			candidate := snapshot
@@ -162,7 +205,7 @@ func (g *PolicyGate) ObserveOutcome(route kernel.Route, outcome kernel.Classifie
 				candidate.OriginRouteID = route.ID
 				candidate.Generation = constraint.Subject.Generation
 			}
-			resolved, accepted := g.upsertQuotaAtCurrentGeneration(candidate)
+			resolved, accepted := g.upsertQuotaAtCurrentGeneration(candidate, true)
 			if !accepted {
 				continue
 			}
@@ -345,7 +388,7 @@ func (g *PolicyGate) TrySetQuota(snapshot quota.Snapshot) bool {
 func (g *PolicyGate) UpsertQuota(snapshot quota.Snapshot) (quota.Snapshot, bool) {
 	g.generationMu.RLock()
 	defer g.generationMu.RUnlock()
-	return g.upsertQuotaAtCurrentGeneration(snapshot)
+	return g.upsertQuotaAtCurrentGeneration(snapshot, true)
 }
 
 // RecordQuota applies evidence and forwards the resolved merge while holding
@@ -354,7 +397,23 @@ func (g *PolicyGate) UpsertQuota(snapshot quota.Snapshot) (quota.Snapshot, bool)
 func (g *PolicyGate) RecordQuota(snapshot quota.Snapshot, record func(quota.Snapshot)) bool {
 	g.generationMu.RLock()
 	defer g.generationMu.RUnlock()
-	resolved, accepted := g.upsertQuotaAtCurrentGeneration(snapshot)
+	resolved, accepted := g.upsertQuotaAtCurrentGeneration(snapshot, true)
+	if !accepted {
+		return false
+	}
+	if record != nil {
+		record(resolved)
+	}
+	return true
+}
+
+// ReplayQuota accepts only evidence that was previously admitted by the host
+// and is being restored from durable state; it cannot be used by a new report
+// to claim an arbitrary origin.
+func (g *PolicyGate) ReplayQuota(snapshot quota.Snapshot, record func(quota.Snapshot)) bool {
+	g.generationMu.RLock()
+	defer g.generationMu.RUnlock()
+	resolved, accepted := g.upsertQuotaAtCurrentGeneration(snapshot, false)
 	if !accepted {
 		return false
 	}
@@ -384,9 +443,9 @@ func (g *PolicyGate) ReplayHealthObservation(observation HealthObservation, enqu
 	return true, enqueue(observation)
 }
 
-func (g *PolicyGate) upsertQuotaAtCurrentGeneration(snapshot quota.Snapshot) (quota.Snapshot, bool) {
+func (g *PolicyGate) upsertQuotaAtCurrentGeneration(snapshot quota.Snapshot, requireOrigin bool) (quota.Snapshot, bool) {
 	if snapshot.Constraint != nil {
-		if g.quotaSubjects == nil || !g.quotaSubjects.Contains(*snapshot.Constraint) || snapshot.Generation != snapshot.Constraint.Subject.Generation {
+		if g.quotaSubjects == nil || !g.quotaSubjects.Contains(*snapshot.Constraint) || snapshot.Generation != snapshot.Constraint.Subject.Generation || requireOrigin && !g.quotaSubjects.admitsRouteID(snapshot.OriginRouteID, *snapshot.Constraint) {
 			return quota.Snapshot{}, false
 		}
 	} else if !g.Health.QuotaGenerationCurrent(snapshot) {

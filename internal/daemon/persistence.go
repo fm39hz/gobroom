@@ -120,7 +120,7 @@ func (d *Daemon) replayPersistenceSpool(healthQueue *runtimehealth.HealthObserva
 				d.ackSpoolRecord(record.Key)
 				continue
 			}
-			current := d.policy.RecordQuota(snapshot, func(resolved quota.Snapshot) {
+			current := d.policy.ReplayQuota(snapshot, func(resolved quota.Snapshot) {
 				quotaQueue.Enqueue(resolved)
 			})
 			if !current {

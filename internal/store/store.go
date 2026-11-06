@@ -1249,7 +1249,8 @@ func (s *Store) SaveQuotaSnapshot(snapshot quota.Snapshot) error {
 	}
 	metadataJSON, err := json.Marshal(struct {
 		RoutingEffect quota.RoutingEffect `json:"routingEffect,omitempty"`
-	}{RoutingEffect: snapshot.RoutingEffect})
+		LocalRetryAt  *time.Time          `json:"localRetryAt,omitempty"`
+	}{RoutingEffect: snapshot.RoutingEffect, LocalRetryAt: snapshot.LocalRetryAt})
 	if err != nil {
 		return err
 	}
@@ -1298,11 +1299,13 @@ UNION ALL SELECT provider_node_id,connection_id,model_ref,window_name,generation
 		}
 		var policy struct {
 			RoutingEffect quota.RoutingEffect `json:"routingEffect,omitempty"`
+			LocalRetryAt  *time.Time          `json:"localRetryAt,omitempty"`
 		}
 		if err := decodeJSON(metadata, &policy); err != nil {
 			return nil, fmt.Errorf("quota snapshot %s metadata: %w", quotaID(p), err)
 		}
 		p.RoutingEffect = policy.RoutingEffect
+		p.LocalRetryAt = policy.LocalRetryAt
 		p.Authority = quota.EvidenceAuthority(authority)
 		if observedAt > 0 {
 			p.ObservedAt = time.Unix(0, observedAt).UTC()
