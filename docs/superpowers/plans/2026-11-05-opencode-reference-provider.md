@@ -16,6 +16,22 @@ This is a continuation, not a replacement implementation of the cohort. At docum
 
 This plan takes priority for the remaining OpenCode reference vertical and shared-limit validation. The older cohort plan retains Codex-specific work. Neither plan's unchecked tasks nor milestone status imply a completed live integration.
 
+### Execution checkpoint — 2026-11-06
+
+| Task | Status / evidence |
+|---|---|
+| 1 | Complete: `372c593`, pinned source and synthetic refusal fixtures |
+| 2 | Contract/index foundation complete: `4a48529`; runtime enforcement remains Task 4 |
+| 3 | Complete: `f4aec27`, module classifier, shared public parser and installed CLI/stock-daemon refusal fixture |
+| 4–7 | Pending: shared enforcement/persistence, actionable aggregate diagnostics/full TUI, combined acceptance and finite live/resource gates |
+
+Task 2 uses immutable `NewQuotaSubjectIndex(routes, bindings)` instead of
+incremental membership mutation. This keeps admission atomic and rejects
+conflicting generations before publication. Snapshot/persistence integration
+is deliberately owned by Task 4, not a classifier-supplied subject identifier.
+Tests, installed receipts and source caveats are in
+[cohort acceptance](../../OPENCODE_CODEX_ACCEPTANCE.md).
+
 ### Design decisions
 
 - **Chosen approach:** extend existing typed primitives only where independent fixtures demonstrate a missing contract; keep OpenCode endpoint, session encoding, catalog interpretation and response semantics in its module.

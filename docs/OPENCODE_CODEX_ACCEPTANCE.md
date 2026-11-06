@@ -221,3 +221,10 @@ quota entries. No actual OpenCode inference was sent for this checkpoint.
 Full root tests, vet and separate-module suite passed before installation;
 provider/public-SDK and stock-daemon fixtures also passed race/count3. These
 results do not close Tasks 4–7, full TUI authoring, live acceptance or resources.
+
+Installed production checkpoint `f4aec27`: `make install-all` completed,
+daemon status=ok and control/serving=570. The newly installed CLI passed
+`TestInstalledCLIOpenCodeRefusal` against an isolated fixture daemon. Existing
+user roles were not edited. No new dependency or periodic network worker was
+added. This slice received author self-review; no fresh reviewer tool was
+available in the session.

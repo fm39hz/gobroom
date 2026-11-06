@@ -42,6 +42,14 @@ reimplementing them. An unrelated external-module fixture must prove reuse;
 Codex remains the second live-provider target. This is planned work, not a new
 completion claim or permission to bypass upstream restrictions.
 
+2026-11-06 execution: reference Tasks 1–3 are implemented at `372c593`,
+`4a48529`, `f4aec27`. Typed host-admitted subject/index foundations and the
+OpenCode refusal classifier are tested; a public wrapper reuses the existing
+HTTP/JSON parser, including an integer retry-overflow regression. Installed
+CLI/stock-daemon fixture confirms route-local unknown refusal, retry guidance
+and no fabricated quota window. Shared-budget enforcement/persistence (Task 4)
+is not yet active; no new live provider pass or M15 completion is claimed.
+
 The user prioritizes **OpenCode Free, then Codex**, based on their actual setup
 and current source availability. G4f and OpenCode Go are excluded from this
 cohort, not deleted from user configuration. The [source-backed cohort plan](superpowers/plans/2026-11-05-opencode-free-codex.md)
