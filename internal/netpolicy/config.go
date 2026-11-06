@@ -38,6 +38,7 @@ type Config struct {
 	Revision    uint64            `json:"revision"`
 	Profiles    []Profile         `json:"profiles"`
 	Assignments map[string]string `json:"assignments"`
+	QuotaGroups []QuotaGroup      `json:"quotaGroups,omitempty"`
 }
 
 type ProfileRequirement struct {
@@ -55,6 +56,9 @@ type Requirements struct {
 // binds each exact transport schema and verifies connection/profile references.
 // Diagnostics deliberately never include user-controlled strings or JSON errors.
 func (c Config) ValidateShape() error {
+	if err := validateQuotaGroups(c.QuotaGroups); err != nil {
+		return err
+	}
 	if len(c.Profiles) > maxNetworkProfiles || len(c.Assignments) > maxNetworkAssignments {
 		return errors.New("network configuration exceeds its entry limit")
 	}
@@ -116,6 +120,12 @@ func networkConfigID(id string) bool {
 // Owned returns an independent copy, preserving absent slices and maps.
 func (c Config) Owned() Config {
 	owned := c
+	if c.QuotaGroups != nil {
+		owned.QuotaGroups = append([]QuotaGroup{}, c.QuotaGroups...)
+		for index := range owned.QuotaGroups {
+			owned.QuotaGroups[index].Connections = append([]string{}, c.QuotaGroups[index].Connections...)
+		}
+	}
 	if c.Profiles != nil {
 		owned.Profiles = append([]Profile{}, c.Profiles...)
 		for i := range owned.Profiles {
