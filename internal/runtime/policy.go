@@ -385,26 +385,73 @@ func (g *PolicyGate) ExplainRoutes(routes []kernel.Route, now time.Time, request
 	return result
 }
 
+type refusalDeadlineCandidate struct {
+	At         time.Time
+	Upstream   bool
+	Authority  string
+	Scope      string
+	ScopeKnown bool
+	Cause      kernel.OutcomeCause
+	RouteID    string
+	WindowName string
+}
+
+// refusalCandidateBetter is the one total-order helper used for both route
+// maximums and alternative-route minimums. Equal timestamps prefer an actual
+// upstream reset over a local retry, then stable semantic fields; this is only
+// a deterministic display choice and never upgrades authority or scope.
+func refusalCandidateBetter(candidate, current refusalDeadlineCandidate, earlier bool) bool {
+	if candidate.At.Before(current.At) {
+		return earlier
+	}
+	if candidate.At.After(current.At) {
+		return !earlier
+	}
+	return refusalCandidateTieLess(candidate, current)
+}
+
+func refusalCandidateTieLess(candidate, current refusalDeadlineCandidate) bool {
+	if candidate.Upstream != current.Upstream {
+		return candidate.Upstream
+	}
+	if candidate.Authority != current.Authority {
+		return candidate.Authority < current.Authority
+	}
+	if candidate.ScopeKnown != current.ScopeKnown {
+		return candidate.ScopeKnown
+	}
+	if candidate.Scope != current.Scope {
+		return candidate.Scope < current.Scope
+	}
+	if candidate.Cause != current.Cause {
+		return candidate.Cause < current.Cause
+	}
+	if candidate.RouteID != current.RouteID {
+		return candidate.RouteID < current.RouteID
+	}
+	return candidate.WindowName < current.WindowName
+}
+
 func (g *PolicyGate) refusalProjection(routes []kernel.Route, now time.Time) *kernel.ClientFailureRefusal {
 	g.generationMu.RLock()
 	defer g.generationMu.RUnlock()
 	result := &kernel.ClientFailureRefusal{Cause: kernel.CauseUnknown, EffectiveScope: "unknown", ResetAuthority: "unknown", NextAction: "inspect"}
-	var earliest *time.Time
-	var earliestAuthority string
+	var earliest *refusalDeadlineCandidate
+	var fallback *refusalDeadlineCandidate
 	var hasBlocker bool
 	for _, route := range routes {
-		var routeDeadline *time.Time
-		routeAuthority := ""
+		var routeDeadline *refusalDeadlineCandidate
+		var routeFallback *refusalDeadlineCandidate
 		state := g.Health.StateFor(route)
 		if state.Invalid || state.CooldownUntil.After(now) {
-			deadline := state.CooldownUntil
-			if !deadline.IsZero() {
-				routeDeadline = &deadline
-				routeAuthority = "local"
+			candidate := refusalDeadlineCandidate{At: state.CooldownUntil, Authority: "local", Scope: "unknown", Cause: state.LastCause, RouteID: route.ID}
+			if candidate.Cause == "" {
+				candidate.Cause = kernel.CauseUnknown
 			}
 			hasBlocker = true
-			if state.LastCause != "" && state.LastCause != kernel.CauseUnknown {
-				result.Cause = state.LastCause
+			routeFallback = &candidate
+			if !candidate.At.IsZero() {
+				routeDeadline = &candidate
 			}
 		}
 		g.mu.RLock()
@@ -412,46 +459,56 @@ func (g *PolicyGate) refusalProjection(routes []kernel.Route, now time.Time) *ke
 			if !quotaSnapshotApplies(g, snapshot, route) || !snapshot.Exhausted(now) {
 				continue
 			}
-			hasBlocker = true
-			result.Cause = kernel.CauseQuotaExhausted
+			scope, scopeKnown := "route", false
 			if snapshot.Constraint != nil {
-				result.EffectiveScope, result.ScopeKnown = "shared_group", true
+				scope, scopeKnown = "shared_group", true
 			} else if snapshot.OperationRef.ID != "" {
-				result.EffectiveScope, result.ScopeKnown = "operation", true
-			} else {
-				result.EffectiveScope = "route"
+				scope, scopeKnown = "operation", true
 			}
-			var deadline *time.Time
-			deadlineAuthority := ""
+			candidate := refusalDeadlineCandidate{Authority: "unknown", Scope: scope, ScopeKnown: scopeKnown, Cause: kernel.CauseQuotaExhausted, RouteID: route.ID, WindowName: snapshot.WindowName}
 			if snapshot.ResetAt != nil && snapshot.Authority != quota.AuthorityUnknown && snapshot.Authority != quota.AuthorityInferred {
-				value := *snapshot.ResetAt
-				deadline, deadlineAuthority = &value, snapshot.Authority.String()
+				candidate.At, candidate.Upstream, candidate.Authority = *snapshot.ResetAt, true, snapshot.Authority.String()
 			} else if snapshot.LocalRetryAt != nil {
-				value := *snapshot.LocalRetryAt
-				deadline = &value
-				deadlineAuthority = "local"
+				candidate.At, candidate.Authority = *snapshot.LocalRetryAt, "local"
 			}
-			if deadline != nil && (routeDeadline == nil || deadline.After(*routeDeadline)) {
-				routeDeadline = deadline
-				routeAuthority = deadlineAuthority
+			hasBlocker = true
+			if routeFallback == nil || refusalCandidateTieLess(candidate, *routeFallback) {
+				copy := candidate
+				routeFallback = &copy
+			}
+			if !candidate.At.IsZero() && (routeDeadline == nil || refusalCandidateBetter(candidate, *routeDeadline, false)) {
+				copy := candidate
+				routeDeadline = &copy
 			}
 		}
 		g.mu.RUnlock()
-		if routeDeadline != nil && (earliest == nil || routeDeadline.Before(*earliest)) {
-			value := *routeDeadline
-			earliest = &value
-			earliestAuthority = routeAuthority
+		if routeDeadline != nil && (earliest == nil || refusalCandidateBetter(*routeDeadline, *earliest, true)) {
+			copy := *routeDeadline
+			earliest = &copy
+		}
+		if routeFallback != nil && (fallback == nil || refusalCandidateTieLess(*routeFallback, *fallback)) {
+			copy := *routeFallback
+			fallback = &copy
 		}
 	}
-	if earliest != nil {
-		if earliestAuthority != "local" && earliestAuthority != "" {
-			result.UpstreamResetAt = earliest
-			result.ResetAuthority = earliestAuthority
-		} else {
-			result.LocalRetryAt = earliest
-			result.ResetAuthority = "local"
+	chosen := earliest
+	if chosen == nil {
+		chosen = fallback
+	}
+	if chosen != nil {
+		result.Cause, result.EffectiveScope, result.ScopeKnown = chosen.Cause, chosen.Scope, chosen.ScopeKnown
+		if !chosen.At.IsZero() {
+			if chosen.Upstream {
+				value := chosen.At
+				result.UpstreamResetAt, result.ResetAuthority = &value, chosen.Authority
+			} else {
+				value := chosen.At
+				result.LocalRetryAt, result.ResetAuthority = &value, "local"
+			}
+			result.NextAction = "wait"
+		} else if hasBlocker {
+			result.NextAction = "inspect_or_change_admitted_source"
 		}
-		result.NextAction = "wait"
 	} else if hasBlocker && result.Cause == kernel.CauseUnknown {
 		result.NextAction = "inspect_or_change_admitted_source"
 	} else if result.Cause == kernel.CauseAuth || result.Cause == kernel.CausePermission {

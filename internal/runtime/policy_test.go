@@ -253,6 +253,58 @@ func TestPolicyRefusalProjectionPairsWinningDeadlineWithItsAuthority(t *testing.
 	}
 }
 
+func TestPolicyRefusalProjectionTiesPreferUpstreamCandidatePerRoute(t *testing.T) {
+	now := time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC)
+	deadline := now.Add(time.Hour)
+	route := kernel.Route{ID: "tie-route", NodeID: "provider", CredentialID: "connection", ExternalModel: "model", Enabled: true}
+	for attempt := 0; attempt < 32; attempt++ {
+		gate := NewPolicyGate()
+		gate.SetGenerations(map[string]kernel.Route{route.ID: route})
+		zero := float64(0)
+		windows := []quota.Snapshot{
+			{ProviderNodeID: route.NodeID, ConnectionID: route.CredentialID, ModelRef: route.ExternalModel, WindowName: "local-window", Remaining: &zero, LocalRetryAt: &deadline, Authority: quota.AuthorityUnknown, Generation: route.HealthGeneration.ForQuota(route.CredentialID, route.ExternalModel)},
+			{ProviderNodeID: route.NodeID, ConnectionID: route.CredentialID, ModelRef: route.ExternalModel, WindowName: "upstream-window", Remaining: &zero, ResetAt: &deadline, Authority: quota.AuthorityResponseHeader, Generation: route.HealthGeneration.ForQuota(route.CredentialID, route.ExternalModel)},
+		}
+		if attempt%2 == 1 {
+			windows[0], windows[1] = windows[1], windows[0]
+		}
+		for _, snapshot := range windows {
+			if !gate.TrySetQuota(snapshot) {
+				t.Fatal("tie quota was not admitted")
+			}
+		}
+		result := gate.ExplainRoutes([]kernel.Route{route}, now, "", "")
+		refusal := result[0].Refusal
+		if refusal == nil || refusal.ResetAuthority != quota.AuthorityResponseHeader.String() || refusal.UpstreamResetAt == nil || refusal.LocalRetryAt != nil {
+			t.Fatalf("per-route equal deadline tie was order-dependent on attempt %d: %#v", attempt, refusal)
+		}
+	}
+}
+
+func TestPolicyRefusalProjectionTiesPreferUpstreamAlternativeDeterministically(t *testing.T) {
+	now := time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC)
+	deadline := now.Add(time.Hour)
+	localRoute := kernel.Route{ID: "route-local", NodeID: "provider", CredentialID: "local", ExternalModel: "model", Enabled: true}
+	upstreamRoute := kernel.Route{ID: "route-upstream", NodeID: "provider", CredentialID: "upstream", ExternalModel: "model", Enabled: true}
+	for attempt := 0; attempt < 4; attempt++ {
+		gate := NewPolicyGate()
+		gate.SetGenerations(map[string]kernel.Route{localRoute.ID: localRoute, upstreamRoute.ID: upstreamRoute})
+		zero := float64(0)
+		if !gate.TrySetQuota(quota.Snapshot{ProviderNodeID: localRoute.NodeID, ConnectionID: localRoute.CredentialID, ModelRef: localRoute.ExternalModel, WindowName: "local-window", Remaining: &zero, LocalRetryAt: &deadline, Authority: quota.AuthorityUnknown, Generation: localRoute.HealthGeneration.ForQuota(localRoute.CredentialID, localRoute.ExternalModel)}) || !gate.TrySetQuota(quota.Snapshot{ProviderNodeID: upstreamRoute.NodeID, ConnectionID: upstreamRoute.CredentialID, ModelRef: upstreamRoute.ExternalModel, WindowName: "upstream-window", Remaining: &zero, ResetAt: &deadline, Authority: quota.AuthorityResponseHeader, Generation: upstreamRoute.HealthGeneration.ForQuota(upstreamRoute.CredentialID, upstreamRoute.ExternalModel)}) {
+			t.Fatal("alternative tie quota was not admitted")
+		}
+		routes := []kernel.Route{localRoute, upstreamRoute}
+		if attempt%2 == 1 {
+			routes[0], routes[1] = routes[1], routes[0]
+		}
+		result := gate.ExplainRoutes(routes, now, "", "")
+		refusal := result[0].Refusal
+		if refusal == nil || refusal.ResetAuthority != quota.AuthorityResponseHeader.String() || refusal.UpstreamResetAt == nil || refusal.LocalRetryAt != nil {
+			t.Fatalf("alternative equal deadline tie was order-dependent on attempt %d: %#v", attempt, refusal)
+		}
+	}
+}
+
 func operationRef(id string) extensions.Ref {
 	return extensions.Ref{Kind: "operation", ID: id, ContractVersion: 1}
 }

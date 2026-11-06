@@ -113,3 +113,41 @@ The independent-provider proof is characterization/integration coverage because 
 Fix1 changes: winning deadline timestamp and authority are updated as one candidate; refusal values use closed cause/scope/authority/action allowlists plus pointer/authority consistency; invalid optional refusal data is rejected by the real ingress renderer and dropped by the error-boundary extractor. No provider text, route IDs, secrets, retry/effect authority, group/CAS, CLI, or TUI behavior changed.
 
 Residual concern: the external fixture's public failure dialect is JSON (with IPC control proof); existing root SSE renderer/cancellation/post-commit suites remain covered by the successful full root run, but no new provider-specific SSE wire is invented for this independent job dialect.
+
+## Task 5A fix2 correction: deterministic equal-deadline ties
+
+Status: verified; commit pending.
+
+Behavioral RED on base `988f2c6`:
+
+```text
+GOCACHE=/tmp/gobroom-go-cache go test ./internal/runtime -run 'TestPolicyRefusalProjectionTies' -count=1
+--- FAIL: TestPolicyRefusalProjectionTiesPreferUpstreamCandidatePerRoute
+    policy_test.go:279: per-route equal deadline tie was order-dependent on attempt 0: ... ResetAuthority:"local"
+--- FAIL: TestPolicyRefusalProjectionTiesPreferUpstreamAlternativeDeterministically
+    policy_test.go:303: alternative equal deadline tie was order-dependent on attempt 0: ... ResetAuthority:"local"
+FAIL
+```
+
+Tie rule: compare timestamp first; per-route selection keeps the later timestamp, alternative selection keeps the earlier timestamp. For equal timestamps, prefer a candidate carrying an actual upstream reset over a local retry, then compare authority, known-scope bit, effective scope, cause, route key, and window key lexicographically. These fields remain one candidate; the rule only makes presentation deterministic and never upgrades local evidence or infers upstream scope.
+
+GREEN and verification:
+
+```text
+GOCACHE=/tmp/gobroom-go-cache go test ./internal/runtime -run 'TestPolicyRefusalProjectionTies' -count=1
+ok   github.com/fm39hz/gobroom/internal/runtime 0.010s
+
+GOCACHE=/tmp/gobroom-go-cache go test ./internal/runtime ./internal/kernel ./internal/ingress ./internal/api ./cmd/gobroomd -count=1
+ok   all five packages
+
+GOCACHE=/tmp/gobroom-go-cache go test -race ./internal/runtime -run 'TestPolicyRefusalProjection' -count=1
+ok   github.com/fm39hz/gobroom/internal/runtime 1.064s
+
+GOCACHE=/tmp/gobroom-go-cache go test ./...
+ok   all root packages; approved socket/cache run
+
+GOCACHE=/tmp/gobroom-go-cache go test . -run TestIndependentClientFailureNoEligibleRouteAfterRealCooldown -count=1
+ok   example.com/gobroom-external-provider 0.087s
+```
+
+Fix2 changes only `internal/runtime/policy.go` and its literal reversed-order tie tests. Existing independent-provider, frozen-context, closed-enum, cancellation, post-commit, and replay/effect proofs remain unchanged and green.
