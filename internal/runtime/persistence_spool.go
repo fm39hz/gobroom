@@ -412,12 +412,19 @@ func HealthSpoolKey(observation HealthObservation) string {
 
 func QuotaSpoolKey(snapshot quota.Snapshot) string {
 	key, _ := json.Marshal(struct {
-		Provider   string         `json:"provider"`
-		Connection string         `json:"connection"`
-		Model      string         `json:"model"`
-		Window     string         `json:"window"`
-		Operation  extensions.Ref `json:"operation,omitzero"`
-	}{snapshot.ProviderNodeID, snapshot.ConnectionID, snapshot.ModelRef, snapshot.WindowName, snapshot.OperationRef})
+		Provider   string              `json:"provider"`
+		Connection string              `json:"connection"`
+		Model      string              `json:"model"`
+		Window     string              `json:"window"`
+		Operation  extensions.Ref      `json:"operation,omitzero"`
+		Constraint quota.ConstraintRef `json:"constraint,omitzero"`
+		Origin     string              `json:"origin,omitempty"`
+	}{snapshot.ProviderNodeID, snapshot.ConnectionID, snapshot.ModelRef, snapshot.WindowName, snapshot.OperationRef, func() quota.ConstraintRef {
+		if snapshot.Constraint == nil {
+			return quota.ConstraintRef{}
+		}
+		return *snapshot.Constraint
+	}(), snapshot.OriginRouteID})
 	return spoolQuotaKind + ":" + string(key)
 }
 

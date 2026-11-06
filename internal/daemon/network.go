@@ -16,6 +16,8 @@ import (
 	"github.com/fm39hz/gobroom/internal/jsonvalue"
 	"github.com/fm39hz/gobroom/internal/kernel"
 	"github.com/fm39hz/gobroom/internal/netpolicy"
+	"github.com/fm39hz/gobroom/internal/quota"
+	runtimehealth "github.com/fm39hz/gobroom/internal/runtime"
 	"github.com/fm39hz/gobroom/internal/store"
 	"golang.org/x/oauth2"
 )
@@ -26,6 +28,45 @@ type networkProfileView struct {
 	Transport         extensions.Ref `json:"transport"`
 	Enabled           bool           `json:"enabled"`
 	HasPrivateOptions bool           `json:"hasPrivateOptions"`
+}
+
+func quotaSubjectIndexForConfig(cfg netpolicy.Config, routes map[string]kernel.Route, connections []store.ConnectionRecord, owner string) (*runtimehealth.QuotaSubjectIndex, error) {
+	known := make(map[string]bool, len(connections))
+	for _, connection := range connections {
+		known[connection.ID] = true
+	}
+	bindings := make([]runtimehealth.QuotaSubjectBinding, 0)
+	for _, group := range cfg.QuotaGroups {
+		subject, err := quota.NewSubject(quota.SubjectNetwork, owner+"/"+group.ID, group.Generation)
+		if err != nil {
+			return nil, err
+		}
+		constraint := quota.ConstraintRef{Subject: subject, Group: group.Budget}
+		for _, connectionID := range group.Connections {
+			if !known[connectionID] {
+				return nil, errors.New("quota group references an unavailable connection")
+			}
+			matched := false
+			for routeID, route := range routes {
+				if route.CredentialID == connectionID {
+					bindings = append(bindings, runtimehealth.QuotaSubjectBinding{RouteID: routeID, Constraint: constraint})
+					matched = true
+				}
+			}
+			if !matched {
+				return nil, errors.New("quota group connection has no configured route")
+			}
+		}
+	}
+	return runtimehealth.NewQuotaSubjectIndex(routeSlice(routes), bindings)
+}
+
+func routeSlice(routes map[string]kernel.Route) []kernel.Route {
+	result := make([]kernel.Route, 0, len(routes))
+	for _, route := range routes {
+		result = append(result, route)
+	}
+	return result
 }
 
 func networkView(profile netpolicy.Profile) networkProfileView {
@@ -71,7 +112,9 @@ func compileNetworkAssignments(cfg netpolicy.Config, connections []store.Connect
 		profiles[profile.ID] = netpolicy.Assignment{Key: key, Plan: plan, Enabled: profile.Enabled}
 	}
 	assignments := make(map[string]netpolicy.Assignment, len(connections))
+	knownConnections := make(map[string]bool, len(connections))
 	for _, connection := range connections {
+		knownConnections[connection.ID] = true
 		selected := netpolicy.Assignment{Key: key, Plan: inherited, Enabled: connection.Enabled}
 		if profileID, ok := cfg.Assignments[connection.ID]; ok {
 			var found bool
@@ -82,6 +125,13 @@ func compileNetworkAssignments(cfg netpolicy.Config, connections []store.Connect
 			selected.Enabled = selected.Enabled && connection.Enabled
 		}
 		assignments[connection.ID] = selected
+	}
+	for _, group := range cfg.QuotaGroups {
+		for _, connectionID := range group.Connections {
+			if !knownConnections[connectionID] {
+				return nil, errors.New("quota group references an unavailable connection")
+			}
+		}
 	}
 	for id := range cfg.Assignments {
 		if _, ok := assignments[id]; !ok {
@@ -167,12 +217,22 @@ func (d *Daemon) updateNetworkConfig(ctx context.Context, mutate func(*netpolicy
 	if err != nil {
 		return netpolicy.Config{}, err
 	}
+	var subjects *runtimehealth.QuotaSubjectIndex
+	if d.policy != nil && d.kernel != nil {
+		subjects, err = quotaSubjectIndexForConfig(next, d.kernel.Snapshots.Load().Routes, connections, "db:"+d.config.DBPath)
+		if err != nil {
+			return netpolicy.Config{}, err
+		}
+	}
 	committed, err := d.store.CompareAndSwapNetworkConfig(ctx, current.Revision, next)
 	if err != nil {
 		return netpolicy.Config{}, err
 	}
 	if err := d.networks.Replace(assignments); err != nil {
 		return netpolicy.Config{}, err
+	}
+	if subjects != nil {
+		d.policy.SetQuotaSubjects(subjects)
 	}
 	return committed, nil
 }

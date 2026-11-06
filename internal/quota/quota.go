@@ -45,6 +45,10 @@ type Snapshot struct {
 	ResetAt        *time.Time
 	Source         string
 	RoutingEffect  RoutingEffect `json:"routingEffect,omitempty"`
+	// Constraint is host-admitted shared ownership. It is never inferred from
+	// provider output; nil retains the ordinary origin-scoped identity.
+	Constraint    *ConstraintRef `json:"constraint,omitempty"`
+	OriginRouteID string         `json:"originRouteId,omitempty"`
 }
 
 // Identity is shared by in-memory state, write coalescing and durable spools.
@@ -52,10 +56,18 @@ type Snapshot struct {
 type Identity struct {
 	Provider, Connection, Model, Window string
 	Operation                           extensions.Ref `json:"operation,omitzero"`
+	Constraint                          ConstraintRef  `json:"constraint,omitzero"`
 }
 
 func (s Snapshot) Identity() Identity {
-	return Identity{Provider: s.ProviderNodeID, Connection: s.ConnectionID, Model: s.ModelRef, Window: s.WindowName, Operation: s.OperationRef}
+	identity := Identity{Provider: s.ProviderNodeID, Connection: s.ConnectionID, Model: s.ModelRef, Window: s.WindowName, Operation: s.OperationRef}
+	if s.Constraint != nil {
+		// Shared ownership, not the reporting connection, defines the merge
+		// key. Origin fields remain provenance on the stored observation.
+		identity.Provider, identity.Connection, identity.Model = "", "", ""
+		identity.Constraint = *s.Constraint
+	}
+	return identity
 }
 
 func (i Identity) MarshalText() ([]byte, error) {
@@ -69,6 +81,17 @@ func (s Snapshot) ValidateOperation() error {
 	}
 	if s.OperationRef.Kind != "operation" || s.OperationRef.Validate() != nil {
 		return fmt.Errorf("quota requires an exact operation ref or an operation-independent scope")
+	}
+	if s.Constraint != nil {
+		if err := s.Constraint.Validate(); err != nil {
+			return fmt.Errorf("invalid quota constraint: %w", err)
+		}
+		if s.OriginRouteID == "" {
+			return fmt.Errorf("shared quota requires origin route provenance")
+		}
+		if s.Generation != "" && s.Generation != s.Constraint.Subject.Generation {
+			return fmt.Errorf("shared quota generation does not match subject")
+		}
 	}
 	return nil
 }

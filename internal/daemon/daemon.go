@@ -534,13 +534,26 @@ func (d *Daemon) Start(ctx context.Context) error {
 		}
 	})
 	initialRoutes := d.kernel.Snapshots.Load().Routes
+	networkConfig, err := d.store.NetworkConfig(ctx)
+	if err != nil {
+		return fmt.Errorf("restore network quota groups: %w", err)
+	}
+	connections, err := d.store.Connections("")
+	if err != nil {
+		return fmt.Errorf("restore network connections: %w", err)
+	}
+	quotaSubjects, err := quotaSubjectIndexForConfig(networkConfig, initialRoutes, connections, "db:"+d.config.DBPath)
+	if err != nil {
+		return fmt.Errorf("compile network quota groups: %w", err)
+	}
+	d.policy.SetQuotaSubjects(quotaSubjects)
 	d.policy.SetGenerations(initialRoutes)
 	quotaSnapshots, err := d.store.QuotaSnapshots()
 	if err != nil {
 		return fmt.Errorf("restore quota snapshots: %w", err)
 	}
 	for _, snapshot := range quotaSnapshots {
-		if d.policy.Health.QuotaGenerationCurrent(snapshot) {
+		if d.policy.AcceptsQuotaSnapshot(snapshot) {
 			d.policy.SetQuota(snapshot)
 		}
 	}
@@ -561,12 +574,25 @@ func (d *Daemon) Start(ctx context.Context) error {
 		if err := kernel.ValidateSnapshot(snapshot); err != nil {
 			return d.kernel.Snapshots.Load(), err
 		}
+		cfg, err := d.store.NetworkConfig(ctx)
+		if err != nil {
+			return d.kernel.Snapshots.Load(), err
+		}
+		connections, err := d.store.Connections("")
+		if err != nil {
+			return d.kernel.Snapshots.Load(), err
+		}
+		quotaSubjects, err := quotaSubjectIndexForConfig(cfg, snapshot.Routes, connections, "db:"+d.config.DBPath)
+		if err != nil {
+			return d.kernel.Snapshots.Load(), err
+		}
 		previous := d.kernel.Snapshots.Load()
 		d.policy.SetGenerations(snapshot.Routes)
 		if err := d.restoreHealthForRoutes(snapshot.Routes); err != nil {
 			d.policy.SetGenerations(previous.Routes)
 			return d.kernel.Snapshots.Load(), err
 		}
+		d.policy.SetQuotaSubjects(quotaSubjects)
 		if err := d.kernel.PublishSnapshot(snapshot); err != nil {
 			d.policy.SetGenerations(previous.Routes)
 			return d.kernel.Snapshots.Load(), err

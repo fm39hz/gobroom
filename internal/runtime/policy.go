@@ -18,6 +18,7 @@ type PolicyGate struct {
 	generationMu  sync.RWMutex
 	mu            sync.RWMutex
 	quotas        map[quota.Identity]quota.Snapshot
+	quotaSubjects *QuotaSubjectIndex
 	enrich        func(context.Context, kernel.Route)
 	enrichCtx     context.Context
 	quotaObserver func(quota.Snapshot)
@@ -49,6 +50,22 @@ func NewPolicyGate() *PolicyGate {
 	return &PolicyGate{Health: NewHealthGate(), Performance: NewPerformanceBook(), quotas: map[quota.Identity]quota.Snapshot{}, affinity: map[affinityKey]sessionRoute{}, enrichCtx: context.Background()}
 }
 
+func (g *PolicyGate) SetQuotaSubjects(index *QuotaSubjectIndex) {
+	g.generationMu.Lock()
+	g.quotaSubjects = index
+	g.pruneStaleQuotas()
+	g.generationMu.Unlock()
+}
+
+func (g *PolicyGate) AcceptsQuotaSnapshot(snapshot quota.Snapshot) bool {
+	g.generationMu.RLock()
+	defer g.generationMu.RUnlock()
+	if snapshot.Constraint != nil {
+		return g.quotaSubjects != nil && g.quotaSubjects.Contains(*snapshot.Constraint) && snapshot.Generation == snapshot.Constraint.Subject.Generation
+	}
+	return g.Health.QuotaGenerationCurrent(snapshot)
+}
+
 func (g *PolicyGate) SetGenerations(routes map[string]kernel.Route) {
 	g.generationMu.Lock()
 	changed := g.Health.SetGenerations(routes)
@@ -66,6 +83,12 @@ func (g *PolicyGate) Usable(route kernel.Route, now time.Time) bool {
 	g.mu.RLock()
 	defer g.mu.RUnlock()
 	for _, snapshot := range g.quotas {
+		if snapshot.Constraint != nil {
+			if g.quotaSubjects != nil && g.quotaSubjects.Contains(*snapshot.Constraint) && g.quotaSubjects.admits(route, *snapshot.Constraint) && snapshot.Exhausted(now) {
+				return false
+			}
+			continue
+		}
 		if snapshot.ProviderNodeID == route.NodeID && (snapshot.ModelRef == "" || snapshot.ModelRef == route.ExternalModel) && (snapshot.ConnectionID == "" || snapshot.ConnectionID == route.CredentialID) && (snapshot.OperationRef.ID == "" || snapshot.OperationRef == route.SessionOperationRef) && snapshot.Exhausted(now) {
 			return false
 		}
@@ -128,15 +151,27 @@ func (g *PolicyGate) ObserveOutcome(route kernel.Route, outcome kernel.Classifie
 		if limit.Used != nil {
 			snapshot.Used = *limit.Used
 		}
-		resolved, accepted := g.upsertQuotaAtCurrentGeneration(snapshot)
-		if !accepted {
-			continue
+		constraints := g.quotaSubjects.Constraints(route)
+		if len(constraints) == 0 {
+			constraints = []quota.ConstraintRef{{}}
 		}
-		g.mu.RLock()
-		observer := g.quotaObserver
-		g.mu.RUnlock()
-		if observer != nil {
-			observer(resolved)
+		for _, constraint := range constraints {
+			candidate := snapshot
+			if constraint.Subject.ID != "" {
+				candidate.Constraint = &constraint
+				candidate.OriginRouteID = route.ID
+				candidate.Generation = constraint.Subject.Generation
+			}
+			resolved, accepted := g.upsertQuotaAtCurrentGeneration(candidate)
+			if !accepted {
+				continue
+			}
+			g.mu.RLock()
+			observer := g.quotaObserver
+			g.mu.RUnlock()
+			if observer != nil {
+				observer(resolved)
+			}
 		}
 	}
 }
@@ -350,7 +385,11 @@ func (g *PolicyGate) ReplayHealthObservation(observation HealthObservation, enqu
 }
 
 func (g *PolicyGate) upsertQuotaAtCurrentGeneration(snapshot quota.Snapshot) (quota.Snapshot, bool) {
-	if !g.Health.QuotaGenerationCurrent(snapshot) {
+	if snapshot.Constraint != nil {
+		if g.quotaSubjects == nil || !g.quotaSubjects.Contains(*snapshot.Constraint) || snapshot.Generation != snapshot.Constraint.Subject.Generation {
+			return quota.Snapshot{}, false
+		}
+	} else if !g.Health.QuotaGenerationCurrent(snapshot) {
 		return quota.Snapshot{}, false
 	}
 	if err := normalizeQuotaObservation(&snapshot, quota.AuthorityQuotaAPI); err != nil {
@@ -389,7 +428,7 @@ func (g *PolicyGate) ClearQuotasForConnection(connectionID string) {
 	defer g.generationMu.Unlock()
 	g.mu.Lock()
 	for key, snapshot := range g.quotas {
-		if snapshot.ConnectionID == connectionID {
+		if snapshot.Constraint == nil && snapshot.ConnectionID == connectionID {
 			delete(g.quotas, key)
 		}
 	}
@@ -404,7 +443,7 @@ func (g *PolicyGate) ClearQuotasForProvider(providerNodeID string) {
 	defer g.generationMu.Unlock()
 	g.mu.Lock()
 	for key, snapshot := range g.quotas {
-		if snapshot.ProviderNodeID == providerNodeID {
+		if snapshot.Constraint == nil && snapshot.ProviderNodeID == providerNodeID {
 			delete(g.quotas, key)
 		}
 	}
@@ -420,7 +459,7 @@ func (g *PolicyGate) PruneStaleQuotas() {
 func (g *PolicyGate) pruneStaleQuotas() {
 	g.mu.Lock()
 	for key, snapshot := range g.quotas {
-		if !g.Health.QuotaGenerationCurrent(snapshot) {
+		if snapshot.Constraint == nil && !g.Health.QuotaGenerationCurrent(snapshot) || snapshot.Constraint != nil && (g.quotaSubjects == nil || !g.quotaSubjects.Contains(*snapshot.Constraint) || snapshot.Generation != snapshot.Constraint.Subject.Generation) {
 			delete(g.quotas, key)
 		}
 	}

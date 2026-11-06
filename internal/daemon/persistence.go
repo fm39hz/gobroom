@@ -116,7 +116,7 @@ func (d *Daemon) replayPersistenceSpool(healthQueue *runtimehealth.HealthObserva
 			_ = queued // false means bounded queue pressure; retain the durable record.
 		case "quota":
 			snapshot, ok := record.QuotaSnapshot()
-			if !ok || !d.policy.Health.QuotaGenerationCurrent(snapshot) {
+			if !ok || !d.policy.AcceptsQuotaSnapshot(snapshot) {
 				d.ackSpoolRecord(record.Key)
 				continue
 			}

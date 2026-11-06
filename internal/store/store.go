@@ -176,6 +176,16 @@ CREATE TABLE IF NOT EXISTS operation_quota_snapshots (
   used REAL NOT NULL, limit_value REAL, remaining REAL, reset_at TEXT, source TEXT NOT NULL, metadata_json TEXT NOT NULL,
   PRIMARY KEY(provider_node_id,connection_id,model_ref,operation_id,operation_version,window_name)
 );
+CREATE TABLE IF NOT EXISTS quota_subject_snapshots (
+  id TEXT PRIMARY KEY, provider_node_id TEXT NOT NULL, connection_id TEXT, model_ref TEXT,
+  origin_route_id TEXT NOT NULL, subject_kind TEXT NOT NULL, subject_id TEXT NOT NULL,
+  subject_generation TEXT NOT NULL, group_name TEXT NOT NULL, constraint_operation_id TEXT NOT NULL DEFAULT '',
+  constraint_operation_version INTEGER NOT NULL DEFAULT 0, operation_id TEXT NOT NULL DEFAULT '', operation_version INTEGER NOT NULL DEFAULT 0,
+  window_name TEXT NOT NULL, generation TEXT NOT NULL,
+  authority INTEGER NOT NULL, observed_at_ns INTEGER NOT NULL, used REAL NOT NULL,
+  limit_value REAL, remaining REAL, reset_at TEXT, source TEXT NOT NULL, metadata_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_quota_subject_lookup ON quota_subject_snapshots(subject_kind,subject_id,subject_generation,group_name,window_name);
 CREATE TABLE IF NOT EXISTS connection_runtime (
   connection_id TEXT PRIMARY KEY REFERENCES connections(id) ON DELETE CASCADE,
   status TEXT NOT NULL DEFAULT 'active', consecutive_failures INTEGER NOT NULL DEFAULT 0,
@@ -1255,6 +1265,9 @@ func (s *Store) SaveQuotaSnapshot(snapshot quota.Snapshot) error {
 	if snapshot.Source == "" {
 		snapshot.Source = snapshot.Authority.String()
 	}
+	if snapshot.Constraint != nil {
+		return s.saveSharedQuotaSnapshot(snapshot, metadataJSON)
+	}
 	observedAt := snapshot.ObservedAt.UTC()
 	if snapshot.OperationRef.ID != "" {
 		return s.saveOperationQuotaSnapshot(snapshot, metadataJSON)
@@ -1310,6 +1323,12 @@ UNION ALL SELECT provider_node_id,connection_id,model_ref,window_name,generation
 		p.Source = source
 		result = append(result, p)
 	}
+	rows.Close()
+	shared, err := scanSharedQuotaRows(s)
+	if err != nil {
+		return nil, err
+	}
+	result = append(result, shared...)
 	return result, rows.Err()
 }
 

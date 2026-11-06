@@ -89,3 +89,55 @@ func (i *QuotaSubjectIndex) admits(route kernel.Route, constraint quota.Constrai
 func (i *QuotaSubjectIndex) Shares(origin, candidate kernel.Route, constraint quota.ConstraintRef) bool {
 	return i.admits(origin, constraint) && i.admits(candidate, constraint)
 }
+
+func (i *QuotaSubjectIndex) Constraints(route kernel.Route) []quota.ConstraintRef {
+	if i == nil {
+		return nil
+	}
+	entry, ok := i.routes[route.ID]
+	if !ok || entry.route != quotaRouteIdentity(route) {
+		return nil
+	}
+	result := make([]quota.ConstraintRef, 0, len(entry.constraints))
+	for _, constraint := range entry.constraints {
+		if constraint.Operation.ID == "" || constraint.Operation == route.SessionOperationRef {
+			result = append(result, constraint)
+		}
+	}
+	return result
+}
+
+func (i *QuotaSubjectIndex) Route(id string) (kernel.Route, bool) {
+	if i == nil {
+		return kernel.Route{}, false
+	}
+	entry, ok := i.routes[id]
+	if !ok {
+		return kernel.Route{}, false
+	}
+	return kernel.Route{ID: id, NodeID: entry.route.node, CredentialID: entry.route.connection, ExternalModel: entry.route.model, HealthGeneration: kernel.RouteHealthGeneration{Connection: entry.route.generation}}, true
+}
+
+func (i *QuotaSubjectIndex) admitsRouteID(id string, constraint quota.ConstraintRef) bool {
+	if i == nil {
+		return false
+	}
+	entry, ok := i.routes[id]
+	if !ok {
+		return false
+	}
+	bound, ok := entry.constraints[quotaBindingKey{constraint.Group, constraint.Operation}]
+	return ok && bound == constraint
+}
+
+func (i *QuotaSubjectIndex) Contains(constraint quota.ConstraintRef) bool {
+	if i == nil {
+		return false
+	}
+	for _, entry := range i.routes {
+		if bound, ok := entry.constraints[quotaBindingKey{constraint.Group, constraint.Operation}]; ok && bound == constraint {
+			return true
+		}
+	}
+	return false
+}

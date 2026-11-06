@@ -66,7 +66,7 @@ func (q *QuotaSnapshotQueue) Enqueue(snapshot quota.Snapshot) bool {
 		q.mu.Unlock()
 		return false
 	}
-	if q.resettingConnections[snapshot.ConnectionID] || q.resettingProviders[snapshot.ProviderNodeID] {
+	if snapshot.Constraint == nil && (q.resettingConnections[snapshot.ConnectionID] || q.resettingProviders[snapshot.ProviderNodeID]) {
 		q.mu.Unlock()
 		return false
 	}
@@ -97,8 +97,8 @@ func (q *QuotaSnapshotQueue) ResetConnection(connectionID string, reset func() e
 	q.mu.Lock()
 	q.connectionVersion[connectionID]++
 	q.resettingConnections[connectionID] = true
-	for key := range q.pending {
-		if key.Connection == connectionID {
+	for key, queued := range q.pending {
+		if queued.snapshot.Constraint == nil && key.Connection == connectionID {
 			delete(q.pending, key)
 		}
 	}
@@ -123,8 +123,8 @@ func (q *QuotaSnapshotQueue) ResetProvider(providerNodeID string, reset func() e
 	q.mu.Lock()
 	q.providerVersion[providerNodeID]++
 	q.resettingProviders[providerNodeID] = true
-	for key := range q.pending {
-		if key.Provider == providerNodeID {
+	for key, queued := range q.pending {
+		if queued.snapshot.Constraint == nil && key.Provider == providerNodeID {
 			delete(q.pending, key)
 		}
 	}
@@ -175,7 +175,7 @@ func (q *QuotaSnapshotQueue) flush() {
 		for _, queued := range batch {
 			q.writeMu.RLock()
 			q.mu.Lock()
-			stale := queued.connectionVersion != q.connectionVersion[queued.snapshot.ConnectionID] || queued.providerVersion != q.providerVersion[queued.snapshot.ProviderNodeID] || q.resettingConnections[queued.snapshot.ConnectionID] || q.resettingProviders[queued.snapshot.ProviderNodeID]
+			stale := queued.snapshot.Constraint == nil && (queued.connectionVersion != q.connectionVersion[queued.snapshot.ConnectionID] || queued.providerVersion != q.providerVersion[queued.snapshot.ProviderNodeID] || q.resettingConnections[queued.snapshot.ConnectionID] || q.resettingProviders[queued.snapshot.ProviderNodeID])
 			q.mu.Unlock()
 			if stale {
 				q.writeMu.RUnlock()
