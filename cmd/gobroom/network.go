@@ -17,8 +17,90 @@ import (
 // management over the same IPC methods used by other control commands.
 func newNetworkCommand() *cobra.Command {
 	command := &cobra.Command{Use: "network", Short: "manage connection network profiles and assignments"}
-	command.AddCommand(networkProfileCommands(), networkAssignmentCommands())
+	command.AddCommand(networkProfileCommands(), networkAssignmentCommands(), networkQuotaGroupCommands())
 	return command
+}
+
+func networkQuotaGroupCommands() *cobra.Command {
+	groups := &cobra.Command{Use: "quota-groups", Short: "manage explicitly admitted shared quota groups"}
+	groups.AddCommand(&cobra.Command{Use: "list", Short: "list quota groups", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
+		return invoke("network_quota_groups.list", nil)
+	}})
+	var id string
+	get := &cobra.Command{Use: "get", Short: "get a quota group", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
+		if err := requireNetworkID("quota group ID", id); err != nil {
+			return err
+		}
+		return invoke("network_quota_groups.get", map[string]any{"id": id})
+	}}
+	get.Flags().StringVar(&id, "id", "", "quota group ID")
+	_ = get.MarkFlagRequired("id")
+	groups.AddCommand(get)
+	var inputFile string
+	upsert := &cobra.Command{Use: "upsert", Short: "create or update a quota group from typed JSON", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		group, err := readQuotaGroup(cmd.InOrStdin(), inputFile)
+		if err != nil {
+			return err
+		}
+		return invoke("network_quota_groups.upsert", map[string]any{"id": group.ID, "generation": group.Generation, "budget": group.Budget, "connections": group.Connections})
+	}}
+	upsert.Flags().StringVarP(&inputFile, "file", "f", "", "typed quota group JSON file or - for stdin")
+	_ = upsert.MarkFlagRequired("file")
+	groups.AddCommand(upsert)
+	var deleteID string
+	remove := &cobra.Command{Use: "delete", Short: "delete a quota group", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
+		if err := requireNetworkID("quota group ID", deleteID); err != nil {
+			return err
+		}
+		return invoke("network_quota_groups.delete", map[string]any{"id": deleteID})
+	}}
+	remove.Flags().StringVar(&deleteID, "id", "", "quota group ID")
+	_ = remove.MarkFlagRequired("id")
+	groups.AddCommand(remove)
+	return groups
+}
+
+func readQuotaGroup(stdin io.Reader, path string) (netpolicy.QuotaGroup, error) {
+	var group netpolicy.QuotaGroup
+	reader := stdin
+	var file *os.File
+	if path != "-" {
+		var err error
+		file, err = os.Open(path)
+		if err != nil {
+			return group, errors.New("cannot read quota group file")
+		}
+		defer file.Close()
+		reader = file
+	}
+	fields, err := decodeJSONInput(reader)
+	if err != nil {
+		return group, errors.New("quota group must be a strict JSON object")
+	}
+	allowed := map[string]struct{}{"id": {}, "generation": {}, "budget": {}, "connections": {}}
+	for key := range fields {
+		if _, ok := allowed[key]; !ok {
+			return group, errors.New("quota group contains an unknown field")
+		}
+	}
+	for key := range allowed {
+		if _, ok := fields[key]; !ok {
+			return group, fmt.Errorf("quota group requires field %q", key)
+		}
+	}
+	encoded, err := json.Marshal(fields)
+	if err != nil {
+		return group, errors.New("quota group must be valid typed JSON")
+	}
+	decoder := json.NewDecoder(bytes.NewReader(encoded))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&group); err != nil {
+		return netpolicy.QuotaGroup{}, errors.New("quota group must be valid typed JSON")
+	}
+	if err := (netpolicy.Config{QuotaGroups: []netpolicy.QuotaGroup{group}}).ValidateShape(); err != nil {
+		return netpolicy.QuotaGroup{}, err
+	}
+	return group, nil
 }
 
 func networkProfileCommands() *cobra.Command {

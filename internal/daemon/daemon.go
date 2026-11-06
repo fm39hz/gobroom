@@ -562,7 +562,16 @@ func (d *Daemon) Start(ctx context.Context) error {
 	}
 	spoolReplayDone := d.runPersistenceSpoolReplay(ctx, healthQueue, quotaPersistence)
 	d.server.SetExecutor(func(ctx context.Context, request normalize.Request, writer http.ResponseWriter) error {
-		return d.kernel.Execute(ctx, request, kernel.Credential{}, writer)
+		err := d.kernel.Execute(ctx, request, kernel.Credential{}, writer)
+		if d.policy != nil && errors.Is(err, kernel.ErrNoRoute) {
+			if resolved, resolveErr := d.kernel.Resolve(request.Model); resolveErr == nil {
+				explanations := d.policy.ExplainRoutes(resolved.Candidates, time.Now(), "", request.Session.ID)
+				if len(explanations) > 0 && explanations[0].Refusal != nil {
+					err = runtimehealth.WrapRouteRefusal(err, explanations[0].Refusal)
+				}
+			}
+		}
+		return err
 	})
 	d.server.SetReloadHook(func(snapshot kernel.Snapshot) (kernel.Snapshot, error) {
 		if err := d.reloadNetworks(ctx); err != nil {
@@ -1590,6 +1599,25 @@ func (d *Daemon) handleIPC(ctx context.Context, request IPCRequest) IPCResponse 
 		if err := d.server.Control().ValidateProviderDelete(id); err != nil {
 			return fail(request, err.Error())
 		}
+		if cfg, err := d.store.NetworkConfig(ctx); err == nil {
+			connections, loadErr := d.store.Connections(id)
+			if loadErr != nil {
+				return fail(request, loadErr.Error())
+			}
+			members := make(map[string]bool, len(connections))
+			for _, connection := range connections {
+				members[connection.ID] = true
+			}
+			for _, group := range cfg.QuotaGroups {
+				for _, connectionID := range group.Connections {
+					if members[connectionID] {
+						return fail(request, "provider has connections in quota group; remove membership before deleting the provider")
+					}
+				}
+			}
+		} else {
+			return fail(request, err.Error())
+		}
 		if err := d.store.DeleteProviderNode(id); err != nil {
 			return fail(request, err.Error())
 		}
@@ -1761,6 +1789,17 @@ func (d *Daemon) handleIPC(ctx context.Context, request IPCRequest) IPCResponse 
 		id := stringParam(request.Params, "id")
 		if id == "" {
 			return fail(request, "id is required")
+		}
+		cfg, err := d.store.NetworkConfig(ctx)
+		if err != nil {
+			return fail(request, err.Error())
+		}
+		for _, group := range cfg.QuotaGroups {
+			for _, connectionID := range group.Connections {
+				if connectionID == id {
+					return fail(request, "connection is in quota group; remove membership before deleting the connection")
+				}
+			}
 		}
 		if err := d.store.DeleteConnection(id); err != nil {
 			return fail(request, err.Error())

@@ -49,32 +49,50 @@ func networkControlCall(t *testing.T, d *Daemon, method string, input any) IPCRe
 	if err := json.Unmarshal(data, &params); err != nil {
 		t.Fatal(err)
 	}
-	if binary:=os.Getenv("GOBROOM_TEST_CLI");binary!="" && (strings.HasPrefix(method,"network_profiles.")||strings.HasPrefix(method,"network_assignments.")){
-		args:=[]string{"--ipc",d.config.IPCPath,"--json","network"}
-		switch method{
-		case "network_profiles.upsert":args=append(args,"profiles","upsert","--file","-")
-		case "network_profiles.list":args=append(args,"profiles","list")
-		case "network_profiles.get":args=append(args,"profiles","get","--id",params["id"].(string));if private,_:=params["includePrivate"].(bool);private{args=append(args,"--include-private")}
-		case "network_profiles.delete":args=append(args,"profiles","delete","--id",params["id"].(string))
-		case "network_assignments.list":args=append(args,"assignments","list")
-		case "network_assignments.set":args=append(args,"assignments","set","--connection-id",params["connectionID"].(string),"--profile-id",params["profileID"].(string))
-		case "network_assignments.clear":args=append(args,"assignments","clear","--connection-id",params["connectionID"].(string))
+	if binary := os.Getenv("GOBROOM_TEST_CLI"); binary != "" && (strings.HasPrefix(method, "network_profiles.") || strings.HasPrefix(method, "network_assignments.")) {
+		args := []string{"--ipc", d.config.IPCPath, "--json", "network"}
+		switch method {
+		case "network_profiles.upsert":
+			args = append(args, "profiles", "upsert", "--file", "-")
+		case "network_profiles.list":
+			args = append(args, "profiles", "list")
+		case "network_profiles.get":
+			args = append(args, "profiles", "get", "--id", params["id"].(string))
+			if private, _ := params["includePrivate"].(bool); private {
+				args = append(args, "--include-private")
+			}
+		case "network_profiles.delete":
+			args = append(args, "profiles", "delete", "--id", params["id"].(string))
+		case "network_assignments.list":
+			args = append(args, "assignments", "list")
+		case "network_assignments.set":
+			args = append(args, "assignments", "set", "--connection-id", params["connectionID"].(string), "--profile-id", params["profileID"].(string))
+		case "network_assignments.clear":
+			args = append(args, "assignments", "clear", "--connection-id", params["connectionID"].(string))
 		}
-		ctx,cancel:=context.WithTimeout(t.Context(),10*time.Second);defer cancel()
-		command:=exec.CommandContext(ctx,binary,args...)
-		command.Stdin=strings.NewReader(string(data))
-		output,err:=command.CombinedOutput()
-		if err!=nil{return IPCResponse{Error:"installed network command rejected input"}}
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		command := exec.CommandContext(ctx, binary, args...)
+		command.Stdin = strings.NewReader(string(data))
+		output, err := command.CombinedOutput()
+		if err != nil {
+			return IPCResponse{Error: "installed network command rejected input"}
+		}
 		var result any
-		decoder:=json.NewDecoder(strings.NewReader(string(output)));decoder.UseNumber()
-		if err:=decoder.Decode(&result);err!=nil{t.Fatal("installed network command returned invalid JSON")}
-		return IPCResponse{OK:true,Result:result}
+		decoder := json.NewDecoder(strings.NewReader(string(output)))
+		decoder.UseNumber()
+		if err := decoder.Decode(&result); err != nil {
+			t.Fatal("installed network command returned invalid JSON")
+		}
+		return IPCResponse{OK: true, Result: result}
 	}
 	return d.handleIPC(t.Context(), IPCRequest{Method: method, Params: params})
 }
 
-func TestInstalledCLIConnectionNetworkWorkflow(t *testing.T){
-	if os.Getenv("GOBROOM_TEST_CLI")==""{t.Skip("installed gate requires GOBROOM_TEST_CLI")}
+func TestInstalledCLIConnectionNetworkWorkflow(t *testing.T) {
+	if os.Getenv("GOBROOM_TEST_CLI") == "" {
+		t.Skip("installed gate requires GOBROOM_TEST_CLI")
+	}
 	TestStoredNetworkAssignmentsControlPublicInferenceAndRestart(t)
 }
 
@@ -111,6 +129,53 @@ func TestNetworkProfileControlsKeepOptionsPrivateAndRejectBadReplacement(t *test
 	if response := networkControlCall(t, d, "network_assignments.set", map[string]any{"connectionID": "missing", "profileID": profile.ID}); response.OK {
 		t.Fatal("missing connection assignment accepted")
 	}
+}
+
+func TestQuotaGroupControlsUsePrivateNetworkCASAndProtectMembership(t *testing.T) {
+	d := newNetworkControlDaemon(t)
+	create := func(method string, input any) string {
+		t.Helper()
+		response := networkControlCall(t, d, method, input)
+		if !response.OK {
+			t.Fatalf("%s: %s", method, response.Error)
+		}
+		var item struct {
+			ID string `json:"id"`
+		}
+		encoded, _ := json.Marshal(response.Result)
+		if err := json.Unmarshal(encoded, &item); err != nil || item.ID == "" {
+			t.Fatalf("%s returned no ID", method)
+		}
+		return item.ID
+	}
+	node := create("providers.create", map[string]any{"name": "quota-provider", "prefix": "quota", "definitionID": "openai-compatible-chat", "protocol": "openai_chat", "baseUrl": "http://quota.invalid/v1"})
+	connection := create("connections.create", map[string]any{"providerNodeID": node, "name": "quota-connection", "credentialType": "api_key", "secret": "quota-key"})
+	group := netpolicy.QuotaGroup{ID: "office", Generation: "v1", Budget: "daily", Connections: []string{connection}}
+	if response := networkControlCall(t, d, "network_quota_groups.upsert", group); !response.OK {
+		t.Fatalf("quota group upsert: %s", response.Error)
+	}
+	listed := networkControlCall(t, d, "network_quota_groups.list", nil)
+	if !listed.OK || !strings.Contains(string(mustJSON(t, listed.Result)), "office") {
+		t.Fatalf("quota group list=%#v", listed)
+	}
+	if response := networkControlCall(t, d, "connections.delete", map[string]any{"id": connection}); response.OK || !strings.Contains(response.Error, "quota group") {
+		t.Fatalf("dangling membership deletion was not rejected: %#v", response)
+	}
+	if response := networkControlCall(t, d, "network_quota_groups.delete", map[string]any{"id": "office"}); !response.OK {
+		t.Fatalf("quota group delete: %s", response.Error)
+	}
+	if response := networkControlCall(t, d, "connections.delete", map[string]any{"id": connection}); !response.OK {
+		t.Fatalf("connection delete after membership removal: %s", response.Error)
+	}
+}
+
+func mustJSON(t *testing.T, value any) []byte {
+	t.Helper()
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return encoded
 }
 
 func TestStoredNetworkAssignmentsControlPublicInferenceAndRestart(t *testing.T) {

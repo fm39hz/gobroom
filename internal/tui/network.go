@@ -266,6 +266,12 @@ func (m *app) updateNetworkPickerKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.confirmParams = map[string]any{"connectionID": state.connectionID}
 		m.mode = modeConfirm
 		return nil
+	case "g":
+		m.form = newQuotaGroupForm()
+		m.mode = modeForm
+		m.status = "new quota group · add connections with a, save with ctrl+s, cancel with esc"
+		m.resize()
+		return nil
 	case "h", "l", "tab", "shift+tab", "[", "]", "q":
 		// This context has one list; block navigation resumes after Esc.
 		return nil
@@ -329,7 +335,7 @@ func (m *app) renderNetworkPicker() string {
 	lines := []string{
 		lipgloss.NewStyle().Bold(true).Render("Network profile · " + state.connectionName + " (" + state.connectionID + ")"),
 		"Current assignment: " + current,
-		muted.Render("j/k navigate · / filter · Enter apply · d clear with confirmation · Esc return"),
+		muted.Render("j/k navigate · / filter · Enter apply · d clear with confirmation · g add quota group · Esc return"),
 		m.picker.View(),
 	}
 	if selected, ok := m.picker.SelectedItem().(entry); ok {

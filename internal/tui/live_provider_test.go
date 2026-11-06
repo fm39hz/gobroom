@@ -19,7 +19,7 @@ import (
 	"github.com/fm39hz/gobroom/internal/daemon"
 )
 
-func TestProviderTUIWorkflowReachesDaemonInferenceAndRestart(t *testing.T) {
+func TestTUIProviderWorkflowActions(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer fixture-key" {
 			t.Error("selected connection credential was not applied")

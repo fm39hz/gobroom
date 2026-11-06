@@ -34,6 +34,10 @@ func TestNetworkCommandsInvokeTypedRPCs(t *testing.T) {
 		{name: "assignments list", args: []string{"assignments", "list"}, method: "network_assignments.list"},
 		{name: "assignment set", args: []string{"assignments", "set", "--connection-id", "conn-1", "--profile-id", "home"}, method: "network_assignments.set", params: map[string]any{"connectionID": "conn-1", "profileID": "home"}},
 		{name: "assignment clear", args: []string{"assignments", "clear", "--connection-id", "conn-1"}, method: "network_assignments.clear", params: map[string]any{"connectionID": "conn-1"}},
+		{name: "quota groups list", args: []string{"quota-groups", "list"}, method: "network_quota_groups.list"},
+		{name: "quota group get", args: []string{"quota-groups", "get", "--id", "office"}, method: "network_quota_groups.get", params: map[string]any{"id": "office"}},
+		{name: "quota group upsert", args: []string{"quota-groups", "upsert", "--file", "-"}, input: `{"id":"office","generation":"v1","budget":"daily","connections":["conn-1","conn-2"]}`, method: "network_quota_groups.upsert", params: map[string]any{"id": "office", "generation": "v1", "budget": "daily", "connections": []any{"conn-1", "conn-2"}}},
+		{name: "quota group delete", args: []string{"quota-groups", "delete", "--id", "office"}, method: "network_quota_groups.delete", params: map[string]any{"id": "office"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -66,6 +70,17 @@ func TestNetworkCommandsRejectMalformedOrUnknownProfileJSONBeforeIPC(t *testing.
 	} {
 		t.Run(input, func(t *testing.T) {
 			assertNetworkCommandRejectedBeforeIPC(t, []string{"profiles", "upsert", "--file", "-"}, input)
+		})
+	}
+}
+
+func TestQuotaGroupCommandsRejectMalformedTypedJSONBeforeIPC(t *testing.T) {
+	for _, input := range []string{
+		`{`, `{"id":"office","generation":"v1","budget":"daily","connections":[]}`,
+		`{"id":"office","generation":"v1","budget":"daily","connections":["conn"],"private":"no"}`,
+	} {
+		t.Run(input, func(t *testing.T) {
+			assertNetworkCommandRejectedBeforeIPC(t, []string{"quota-groups", "upsert", "--file", "-"}, input)
 		})
 	}
 }

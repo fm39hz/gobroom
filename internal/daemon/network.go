@@ -30,6 +30,17 @@ type networkProfileView struct {
 	HasPrivateOptions bool           `json:"hasPrivateOptions"`
 }
 
+type quotaGroupView struct {
+	ID          string   `json:"id"`
+	Generation  string   `json:"generation"`
+	Budget      string   `json:"budget"`
+	Connections []string `json:"connections"`
+}
+
+func quotaGroupViewOf(group netpolicy.QuotaGroup) quotaGroupView {
+	return quotaGroupView{ID: group.ID, Generation: group.Generation, Budget: group.Budget, Connections: append([]string(nil), group.Connections...)}
+}
+
 func quotaSubjectIndexForConfig(cfg netpolicy.Config, routes map[string]kernel.Route, connections []store.ConnectionRecord, owner string) (*runtimehealth.QuotaSubjectIndex, error) {
 	known := make(map[string]bool, len(connections))
 	for _, connection := range connections {
@@ -236,13 +247,87 @@ func (d *Daemon) updateNetworkConfig(ctx context.Context, mutate func(*netpolicy
 
 func (d *Daemon) handleNetworkIPC(ctx context.Context, request IPCRequest) (IPCResponse, bool) {
 	switch request.Method {
-	case "network_profiles.list", "network_profiles.get", "network_profiles.upsert", "network_profiles.delete", "network_assignments.list", "network_assignments.set", "network_assignments.clear":
+	case "network_profiles.list", "network_profiles.get", "network_profiles.upsert", "network_profiles.delete", "network_assignments.list", "network_assignments.set", "network_assignments.clear", "network_quota_groups.list", "network_quota_groups.get", "network_quota_groups.upsert", "network_quota_groups.delete":
 	default:
 		return IPCResponse{}, false
 	}
 	bad := func(err error) (IPCResponse, bool) { return fail(request, err.Error()), true }
 	if d.store == nil || d.networks == nil {
 		return bad(errors.New("network runtime is unavailable"))
+	}
+	if request.Method == "network_quota_groups.list" || request.Method == "network_quota_groups.get" {
+		cfg, err := d.store.NetworkConfig(ctx)
+		if err != nil {
+			return bad(err)
+		}
+		if request.Method == "network_quota_groups.get" {
+			var input struct {
+				ID string `json:"id"`
+			}
+			if err := decodeNetworkParams(request.Params, &input); err != nil || input.ID == "" {
+				return bad(errors.New("quota group ID is required"))
+			}
+			for _, group := range cfg.QuotaGroups {
+				if group.ID == input.ID {
+					return success(request, quotaGroupViewOf(group)), true
+				}
+			}
+			return bad(errors.New("quota group is unavailable"))
+		}
+		views := make([]quotaGroupView, 0, len(cfg.QuotaGroups))
+		for _, group := range cfg.QuotaGroups {
+			views = append(views, quotaGroupViewOf(group))
+		}
+		sort.Slice(views, func(i, j int) bool { return views[i].ID < views[j].ID })
+		return success(request, views), true
+	}
+	if request.Method == "network_quota_groups.upsert" {
+		var group netpolicy.QuotaGroup
+		if err := decodeNetworkParams(request.Params, &group); err != nil {
+			return bad(errors.New("invalid quota group input"))
+		}
+		if err := (netpolicy.Config{QuotaGroups: []netpolicy.QuotaGroup{group}}).ValidateShape(); err != nil {
+			return bad(err)
+		}
+		committed, err := d.updateNetworkConfig(ctx, func(cfg *netpolicy.Config) error {
+			for index := range cfg.QuotaGroups {
+				if cfg.QuotaGroups[index].ID == group.ID {
+					cfg.QuotaGroups[index] = group
+					return nil
+				}
+			}
+			cfg.QuotaGroups = append(cfg.QuotaGroups, group)
+			return nil
+		})
+		if err != nil {
+			return bad(err)
+		}
+		for _, saved := range committed.QuotaGroups {
+			if saved.ID == group.ID {
+				return success(request, quotaGroupViewOf(saved)), true
+			}
+		}
+	}
+	if request.Method == "network_quota_groups.delete" {
+		var input struct {
+			ID string `json:"id"`
+		}
+		if err := decodeNetworkParams(request.Params, &input); err != nil || input.ID == "" {
+			return bad(errors.New("quota group ID is required"))
+		}
+		_, err := d.updateNetworkConfig(ctx, func(cfg *netpolicy.Config) error {
+			for index, group := range cfg.QuotaGroups {
+				if group.ID == input.ID {
+					cfg.QuotaGroups = append(cfg.QuotaGroups[:index], cfg.QuotaGroups[index+1:]...)
+					return nil
+				}
+			}
+			return errors.New("quota group is unavailable")
+		})
+		if err != nil {
+			return bad(err)
+		}
+		return success(request, map[string]string{"deleted": input.ID}), true
 	}
 	if request.Method == "network_profiles.upsert" {
 		var profile netpolicy.Profile
