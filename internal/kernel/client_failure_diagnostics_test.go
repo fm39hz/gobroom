@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 )
 
 type clientFailureDiagnosticsCarrier struct {
@@ -123,4 +124,35 @@ func TestClientFailureDiagnosticsForErrorDropsInvalidCarrierAndOwnsValidData(t *
 	if got.Paths[0] != "/request/messages/0/content" || got.Reasons[0] != "invalid_field" {
 		t.Fatalf("Clone shares mutable slices with the original: original=%#v clone=%#v", got, clone)
 	}
+}
+
+func TestClientFailureRefusalUsesClosedSemanticValues(t *testing.T) {
+	valid := []ClientFailureRefusal{
+		{Cause: CauseUnknown, EffectiveScope: "unknown", ResetAuthority: "unknown", NextAction: "inspect"},
+		{Cause: CauseQuotaExhausted, EffectiveScope: "shared_group", ScopeKnown: true, ResetAuthority: "response_header", UpstreamResetAt: timePtrForDiagnosticsTest(), NextAction: "wait"},
+		{Cause: CauseRateLimited, EffectiveScope: "route", ResetAuthority: "local", LocalRetryAt: timePtrForDiagnosticsTest(), NextAction: "wait"},
+	}
+	for _, refusal := range valid {
+		if !refusal.Valid() {
+			t.Errorf("native refusal was rejected: %#v", refusal)
+		}
+	}
+	invalid := []ClientFailureRefusal{
+		{Cause: OutcomeCause("provider-acme"), EffectiveScope: "route", ResetAuthority: "unknown", NextAction: "inspect"},
+		{Cause: CauseQuotaExhausted, EffectiveScope: "route-secret-connection-7f3a", ResetAuthority: "unknown", NextAction: "inspect"},
+		{Cause: CauseQuotaExhausted, EffectiveScope: "route", ResetAuthority: "provider-token-7f3a", NextAction: "inspect"},
+		{Cause: CauseQuotaExhausted, EffectiveScope: "route", ResetAuthority: "unknown", NextAction: "retry-with-secret-7f3a"},
+		{Cause: OutcomeCause("not_a_cause"), EffectiveScope: "not_a_scope", ResetAuthority: "not_authority", NextAction: "not_action"},
+		{Cause: CauseQuotaExhausted, EffectiveScope: "route", ResetAuthority: "response_header", UpstreamResetAt: timePtrForDiagnosticsTest(), LocalRetryAt: timePtrForDiagnosticsTest(), NextAction: "wait"},
+	}
+	for _, refusal := range invalid {
+		if refusal.Valid() {
+			t.Errorf("non-native refusal was accepted: %#v", refusal)
+		}
+	}
+}
+
+func timePtrForDiagnosticsTest() *time.Time {
+	value := time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC)
+	return &value
 }

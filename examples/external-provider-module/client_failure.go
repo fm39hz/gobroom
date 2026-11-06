@@ -81,7 +81,7 @@ func (failureClientEncoder) RenderFailure(_ context.Context, input provider.Clie
 	envelope.Receipt.Effect = input.Effect
 	envelope.Receipt.Retry = input.Retry
 	envelope.Receipt.Model = input.Model
-	if len(input.Diagnostics.Paths) != 0 || len(input.Diagnostics.Reasons) != 0 {
+	if len(input.Diagnostics.Paths) != 0 || len(input.Diagnostics.Reasons) != 0 || input.Diagnostics.Refusal != nil {
 		envelope.Hints = &input.Diagnostics
 	}
 	encoded, err := json.Marshal(envelope)
@@ -119,6 +119,13 @@ const failureClientErrorSchema = `{
         "model":{"type":"string","minLength":1,"maxLength":128}}},
     "hints":{"type":"object","additionalProperties":false,"properties":{
       "paths":{"type":"array","maxItems":32,"items":{"type":"string","minLength":1,"maxLength":256,"pattern":"^/"}},
-      "reasons":{"type":"array","maxItems":32,"items":{"type":"string","minLength":1,"maxLength":128,"pattern":"^[A-Za-z0-9_.:-]+$"}}}}
+      "reasons":{"type":"array","maxItems":32,"items":{"type":"string","minLength":1,"maxLength":128,"pattern":"^[A-Za-z0-9_.:-]+$"}},
+      "refusal":{"type":"object","additionalProperties":false,"required":["cause","effectiveScope","scopeKnown","resetAuthority","nextAction"],"properties":{
+        "cause":{"enum":["request_invalid","continuity_invalid","capability_mismatch","model_not_found","auth","permission","quota_exhausted","rate_limited","capacity","overloaded","timeout","network","protocol","stream_failure","unknown"]},
+        "effectiveScope":{"enum":["unknown","route","operation","shared_group"]},"scopeKnown":{"type":"boolean"},
+        "resetAuthority":{"enum":["unknown","local","quota_api","error_body","success_body","response_header","explicit"]},
+        "upstreamResetAt":{"type":"string"},"localRetryAt":{"type":"string"},
+        "nextAction":{"enum":["inspect","wait","inspect_or_change_admitted_source","repair_setup"]}}}}
   }
+}
 }`

@@ -140,7 +140,7 @@ func TestPublicJSONFailureCarriesTypedRefusal(t *testing.T) {
 	codec := &boundaryFailureIngress{}
 	server := failureBoundaryServer(t, codec)
 	reset := time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC)
-	refusal := &kernel.ClientFailureRefusal{Cause: kernel.CauseQuotaExhausted, EffectiveScope: "route", ScopeKnown: false, ResetAuthority: "upstream", UpstreamResetAt: &reset, NextAction: "wait"}
+	refusal := &kernel.ClientFailureRefusal{Cause: kernel.CauseQuotaExhausted, EffectiveScope: "route", ScopeKnown: false, ResetAuthority: "response_header", UpstreamResetAt: &reset, NextAction: "wait"}
 	server.SetExecutor(func(context.Context, normalize.Request, http.ResponseWriter) error {
 		return runtimehealth.WrapRouteRefusal(kernel.ErrNoRoute, refusal)
 	})

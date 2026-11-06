@@ -422,16 +422,18 @@ func (g *PolicyGate) refusalProjection(routes []kernel.Route, now time.Time) *ke
 				result.EffectiveScope = "route"
 			}
 			var deadline *time.Time
+			deadlineAuthority := ""
 			if snapshot.ResetAt != nil && snapshot.Authority != quota.AuthorityUnknown && snapshot.Authority != quota.AuthorityInferred {
 				value := *snapshot.ResetAt
-				deadline, routeAuthority = &value, snapshot.Authority.String()
+				deadline, deadlineAuthority = &value, snapshot.Authority.String()
 			} else if snapshot.LocalRetryAt != nil {
 				value := *snapshot.LocalRetryAt
 				deadline = &value
-				routeAuthority = "local"
+				deadlineAuthority = "local"
 			}
 			if deadline != nil && (routeDeadline == nil || deadline.After(*routeDeadline)) {
 				routeDeadline = deadline
+				routeAuthority = deadlineAuthority
 			}
 		}
 		g.mu.RUnlock()

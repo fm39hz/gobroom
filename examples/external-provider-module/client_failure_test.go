@@ -42,8 +42,15 @@ const failureClientAcceptanceSchema = `{
         "model":{"type":"string","minLength":1,"maxLength":128}}},
     "hints":{"type":"object","additionalProperties":false,"properties":{
       "paths":{"type":"array","maxItems":32,"items":{"type":"string"}},
-      "reasons":{"type":"array","maxItems":32,"items":{"type":"string"}}}}
-  }
+		"reasons":{"type":"array","maxItems":32,"items":{"type":"string"}},
+		"refusal":{"type":"object","additionalProperties":false,"required":["cause","effectiveScope","scopeKnown","resetAuthority","nextAction"],"properties":{
+		  "cause":{"enum":["request_invalid","continuity_invalid","capability_mismatch","model_not_found","auth","permission","quota_exhausted","rate_limited","capacity","overloaded","timeout","network","protocol","stream_failure","unknown"]},
+		  "effectiveScope":{"enum":["unknown","route","operation","shared_group"]},"scopeKnown":{"type":"boolean"},
+		  "resetAuthority":{"enum":["unknown","local","quota_api","error_body","success_body","response_header","explicit"]},
+		  "upstreamResetAt":{"type":"string"},"localRetryAt":{"type":"string"},
+		  "nextAction":{"enum":["inspect","wait","inspect_or_change_admitted_source","repair_setup"]}}}}
+	  }
+}
 }`
 
 type failureClientWire struct {
@@ -63,6 +70,13 @@ type failureClientWire struct {
 	Hints struct {
 		Paths   []string `json:"paths"`
 		Reasons []string `json:"reasons"`
+		Refusal struct {
+			Cause          string `json:"cause"`
+			EffectiveScope string `json:"effectiveScope"`
+			ScopeKnown     bool   `json:"scopeKnown"`
+			ResetAuthority string `json:"resetAuthority"`
+			NextAction     string `json:"nextAction"`
+		} `json:"refusal"`
 	} `json:"hints"`
 }
 
@@ -344,6 +358,34 @@ func TestIndependentClientFailureNoEligibleRouteAfterRealCooldown(t *testing.T) 
 	// route ineligible. ErrNoRoute alone must still conservatively mean unknown.
 	status, headers, body = f.call(t, "caller-cooling", request, "client-key-4b7e")
 	assertFailureClientWire(t, validate, status, headers, body, "caller-cooling", "failure-role", "no_route", "upstream_error", "no usable route", 503, provider.EffectUnknown)
+	var wire failureClientWire
+	if err := json.Unmarshal(body, &wire); err != nil {
+		t.Fatal(err)
+	}
+	if wire.Hints.Refusal.Cause != "rate_limited" || wire.Hints.Refusal.EffectiveScope != "unknown" || wire.Hints.Refusal.ScopeKnown || wire.Hints.Refusal.ResetAuthority != "local" || wire.Hints.Refusal.NextAction != "wait" {
+		t.Fatalf("independent public refusal lost typed local health evidence: %s", body)
+	}
+	controlCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	control, err := daemon.CallIPC(controlCtx, f.ipc, daemon.IPCRequest{Method: "routes.explain", Params: map[string]any{"model": "failure-role", "request": map[string]any{"operation": "example.jobs.create", "operationContractVersion": 2, "operationPayload": map[string]any{"prompt": "render a fixture"}}}})
+	if err != nil || !control.OK {
+		t.Fatalf("control route explanation failed: response=%#v err=%v", control, err)
+	}
+	var explanations []struct {
+		Refusal *struct {
+			Cause          string `json:"cause"`
+			EffectiveScope string `json:"effectiveScope"`
+			ResetAuthority string `json:"resetAuthority"`
+			NextAction     string `json:"nextAction"`
+		} `json:"refusal"`
+	}
+	encodedControl, err := json.Marshal(control.Result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(encodedControl, &explanations); err != nil || len(explanations) != 1 || explanations[0].Refusal == nil || explanations[0].Refusal.Cause != "rate_limited" || explanations[0].Refusal.ResetAuthority != "local" {
+		t.Fatalf("control route explanation lost typed refusal: %s err=%v", encodedControl, err)
+	}
 	if got := f.calls.Load(); got != 1 {
 		t.Fatalf("ineligible route dispatched again: total calls=%d", got)
 	}

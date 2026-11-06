@@ -226,6 +226,33 @@ func TestPolicyRefusalProjectionIncludesHealthOnlyLocalRetry(t *testing.T) {
 	}
 }
 
+func TestPolicyRefusalProjectionPairsWinningDeadlineWithItsAuthority(t *testing.T) {
+	now := time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC)
+	route := kernel.Route{ID: "mixed-window", NodeID: "provider", CredentialID: "connection", ExternalModel: "model", Enabled: true}
+	winner := now.Add(3 * time.Hour)
+	local := now.Add(2 * time.Hour)
+	short := now.Add(time.Hour)
+	for attempt := 0; attempt < 32; attempt++ {
+		gate := NewPolicyGate()
+		gate.SetGenerations(map[string]kernel.Route{route.ID: route})
+		zero := float64(0)
+		if !gate.TrySetQuota(quota.Snapshot{ProviderNodeID: route.NodeID, ConnectionID: route.CredentialID, ModelRef: route.ExternalModel, WindowName: "winning-upstream", Remaining: &zero, ResetAt: &winner, Authority: quota.AuthorityResponseHeader, Generation: route.HealthGeneration.ForQuota(route.CredentialID, route.ExternalModel)}) {
+			t.Fatal("winning upstream window was not admitted")
+		}
+		if !gate.TrySetQuota(quota.Snapshot{ProviderNodeID: route.NodeID, ConnectionID: route.CredentialID, ModelRef: route.ExternalModel, WindowName: "non-winning-local", Remaining: &zero, LocalRetryAt: &local, Authority: quota.AuthorityUnknown, Generation: route.HealthGeneration.ForQuota(route.CredentialID, route.ExternalModel)}) {
+			t.Fatal("non-winning local window was not admitted")
+		}
+		if !gate.TrySetQuota(quota.Snapshot{ProviderNodeID: route.NodeID, ConnectionID: route.CredentialID, ModelRef: route.ExternalModel, WindowName: "short-upstream", Remaining: &zero, ResetAt: &short, Authority: quota.AuthorityQuotaAPI, Generation: route.HealthGeneration.ForQuota(route.CredentialID, route.ExternalModel)}) {
+			t.Fatal("short upstream window was not admitted")
+		}
+		result := gate.ExplainRoutes([]kernel.Route{route}, now, "", "")
+		refusal := result[0].Refusal
+		if refusal == nil || refusal.UpstreamResetAt == nil || !refusal.UpstreamResetAt.Equal(winner) || refusal.ResetAuthority != quota.AuthorityResponseHeader.String() || refusal.LocalRetryAt != nil {
+			t.Fatalf("winning timestamp was paired with the wrong authority on attempt %d: %#v", attempt, refusal)
+		}
+	}
+}
+
 func operationRef(id string) extensions.Ref {
 	return extensions.Ref{Kind: "operation", ID: id, ContractVersion: 1}
 }

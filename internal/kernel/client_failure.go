@@ -88,14 +88,74 @@ func (r ClientFailureRefusal) Clone() ClientFailureRefusal {
 }
 
 func (r ClientFailureRefusal) Valid() bool {
-	if !validFailureIdentifier(string(r.Cause), 64) || !validFailureIdentifier(r.EffectiveScope, 64) || !validFailureIdentifier(r.ResetAuthority, 64) || !validFailureIdentifier(r.NextAction, 96) {
+	if !validRefusalCause(r.Cause) || !validRefusalScope(r.EffectiveScope) || !validRefusalAuthority(r.ResetAuthority) || !validRefusalAction(r.NextAction) {
 		return false
 	}
 	if r.UpstreamResetAt != nil && r.LocalRetryAt != nil {
 		return false
 	}
+	if r.EffectiveScope == "shared_group" && !r.ScopeKnown {
+		return false
+	}
+	if r.EffectiveScope == "unknown" && r.ScopeKnown {
+		return false
+	}
+	if r.UpstreamResetAt != nil && !upstreamRefusalAuthority(r.ResetAuthority) {
+		return false
+	}
+	if r.LocalRetryAt != nil && r.ResetAuthority != "local" {
+		return false
+	}
+	if r.UpstreamResetAt == nil && r.LocalRetryAt == nil && r.ResetAuthority != "unknown" && r.ResetAuthority != "local" {
+		return false
+	}
 	encoded, err := json.Marshal(r)
 	return err == nil && len(encoded) <= 2048
+}
+
+func validRefusalCause(cause OutcomeCause) bool {
+	switch cause {
+	case CauseRequestInvalid, CauseContinuityInvalid, CauseCapability, CauseModelNotFound, CauseAuth, CausePermission, CauseQuotaExhausted, CauseRateLimited, CauseCapacity, CauseOverloaded, CauseTimeout, CauseNetwork, CauseProtocol, CauseStreamFailure, CauseUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
+func validRefusalScope(scope string) bool {
+	switch scope {
+	case "unknown", "route", "operation", "shared_group":
+		return true
+	default:
+		return false
+	}
+}
+
+func validRefusalAuthority(authority string) bool {
+	switch authority {
+	case "unknown", "local", "quota_api", "error_body", "success_body", "response_header", "explicit":
+		return true
+	default:
+		return false
+	}
+}
+
+func upstreamRefusalAuthority(authority string) bool {
+	switch authority {
+	case "quota_api", "error_body", "success_body", "response_header", "explicit":
+		return true
+	default:
+		return false
+	}
+}
+
+func validRefusalAction(action string) bool {
+	switch action {
+	case "inspect", "wait", "inspect_or_change_admitted_source", "repair_setup":
+		return true
+	default:
+		return false
+	}
 }
 
 func (d ClientFailureDiagnostics) Clone() ClientFailureDiagnostics {

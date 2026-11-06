@@ -201,6 +201,17 @@ func TestStockFailureEncodersProduceDecodedDialectEnvelopes(t *testing.T) {
 	})
 }
 
+func TestFailureRendererRejectsNonNativeRefusalMetadata(t *testing.T) {
+	ctx := validFailureContext()
+	ctx.Diagnostics.Refusal = &kernel.ClientFailureRefusal{Cause: kernel.OutcomeCause("provider-acme"), EffectiveScope: "route-secret-7f3a", ResetAuthority: "provider-token", NextAction: "retry-with-secret"}
+	if ctx.Valid() {
+		t.Fatal("failure context accepted non-native refusal metadata")
+	}
+	if _, err := (JSONFailureEncoder{}).RenderFailure(t.Context(), ctx); err == nil {
+		t.Fatal("JSON failure renderer accepted invalid optional refusal metadata")
+	}
+}
+
 type recordingFailureEncoder struct {
 	got      ClientFailureContext
 	response ClientFailureResponse
