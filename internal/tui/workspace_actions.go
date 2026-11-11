@@ -21,6 +21,14 @@ func (m *app) saveWorkspace() tea.Cmd {
 		return nil
 	}
 	method := "physical_models.upsert"
+	if w.splitDraft != nil {
+		method = "physical_models.split"
+		params, err = splitDraftParams(*w.splitDraft, *w.physical)
+		if err != nil {
+			w.err = err.Error()
+			return nil
+		}
+	}
 	if w.combo != nil {
 		method = "combo_models.upsert"
 	}
@@ -47,6 +55,26 @@ func (m *app) handleWorkspaceAction(msg workspaceActionMsg) tea.Cmd {
 		return nil
 	}
 	w.busy = false
+	if w.splitDraft != nil {
+		if m.workspace != w {
+			w.err = "split response arrived after leaving its review workspace"
+			return nil
+		}
+		if msg.err != nil {
+			w.err = "split failed; draft retained"
+			return nil
+		}
+		var result physicalSplitResult
+		if err := json.Unmarshal(msg.result, &result); err != nil || result.Source.Name != w.splitDraft.Source || result.Target.Name != w.physical.Name {
+			w.err = "split response did not match this review draft"
+			return nil
+		}
+		parent := w.parent
+		m.fenceWorkspaceInput()
+		m.workspace = parent
+		m.status = "physical split committed; refreshing source and target"
+		return tea.Batch(m.fetch(sectionPhysical), m.fetch(sectionDiscovered), m.fetch(sectionComboModels))
+	}
 	if msg.err != nil {
 		w.err = "save failed; draft retained"
 		return nil
@@ -143,6 +171,12 @@ func (m *app) updateWorkspaceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	switch k {
 	case "esc":
+		if w.splitDraft != nil {
+			m.workspace = w.parent
+			m.status = "split draft discarded; source unchanged"
+			m.resize()
+			return m, nil
+		}
 		return m, m.leaveWorkspace()
 	case "q":
 		for current := w; current != nil; current = current.parent {
@@ -203,6 +237,10 @@ func (m *app) updateWorkspaceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, m.editWorkspaceOwner()
 	case "ctrl+s":
 		return m, m.saveWorkspace()
+	case "s":
+		if w.physical != nil {
+			return m, m.beginPhysicalSplit()
+		}
 	case "p":
 		if w.dirty || w.busy || w.conflict || w.unavailable {
 			w.err = "save or discard pending edits before changing exposure"
@@ -211,6 +249,10 @@ func (m *app) updateWorkspaceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if w.physical != nil {
 			w.physical.Discoverable = !w.physical.Discoverable
 			w.dirty = true
+			if w.splitDraft != nil {
+				m.status = "split exposure staged; Ctrl-S commits, Esc discards"
+				return m, nil
+			}
 			return m, m.saveWorkspace()
 		}
 		if w.combo != nil {

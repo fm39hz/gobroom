@@ -715,6 +715,18 @@ func (f *formState) removeMember() {
 }
 
 func (f *formState) Params() (map[string]any, error) {
+	if f.method == "physical_models.split.input" {
+		params := map[string]any{}
+		for i, field := range f.fields {
+			if value := strings.TrimSpace(f.inputs[i].Value()); value != "" {
+				params[field.key] = value
+			}
+		}
+		if params["targetName"] == nil {
+			return nil, fmt.Errorf("target Physical name is required")
+		}
+		return params, nil
+	}
 	if f.method == "auth.setup.advance" {
 		return f.setupActionParams()
 	}

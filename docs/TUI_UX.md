@@ -242,6 +242,22 @@ TUI, IPC, SQLite and API boundaries without provider charges.
 The profile, evidence, source-fidelity and aggregate views follow the
 [Physical model contract](PHYSICAL_MODELS.md).
 
+On a clean Physical members pane, select a proper subset with Space and press
+`s` to split it into another Physical. Enter the target name and optionally a
+different canonical identity, then review the ordinary target workspace.
+Selections retain their exact route IDs across filters; the new review shows
+the complete chosen subset. Preview does not write configuration. Source order,
+fidelity/evidence and metadata stay visible and editable. Target metadata and
+exposure edits remain staged; only Ctrl-S commits the split. Esc discards it.
+
+The daemon commits source removal and target creation in one fenced transaction.
+A changed source or existing destination rejects the stale draft. The original
+Physical retains the remaining ordered sources, configuration and Combo links;
+the target defaults hidden. A different canonical identity clears inherited
+intrinsic profile/limits/reasoning and makes exact/alias claims explicit user
+assertions. Unknown/compatible/dynamic evidence is not promoted to exact.
+Adding the new Physical to role Combos is a separate explicit action.
+
 ### Combos tab
 
 Shows role/use-case models independently from physical models. Selecting

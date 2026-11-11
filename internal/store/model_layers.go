@@ -248,12 +248,21 @@ func (s *Store) PhysicalModels() ([]PhysicalModel, error) {
 	return result, rows.Err()
 }
 
+type physicalModelReader interface {
+	QueryRow(query string, args ...any) *sql.Row
+	Query(query string, args ...any) (*sql.Rows, error)
+}
+
 func (s *Store) PhysicalModel(name string) (PhysicalModel, error) {
+	return readPhysicalModel(s.DB, name)
+}
+
+func readPhysicalModel(reader physicalModelReader, name string) (PhysicalModel, error) {
 	var item PhysicalModel
 	var identity, reasoning, lossPolicy, policy, caps, limits string
 	var discoverable, enabled int
 	var allowCompatible, allowDynamic int
-	err := s.DB.QueryRow(`SELECT name,identity_json,reasoning_json,loss_policy_json,allow_compatible_sources,allow_dynamic_sources,policy_json,capabilities_json,limits_json,discoverable,enabled FROM physical_models WHERE name=?`, name).Scan(&item.Name, &identity, &reasoning, &lossPolicy, &allowCompatible, &allowDynamic, &policy, &caps, &limits, &discoverable, &enabled)
+	err := reader.QueryRow(`SELECT name,identity_json,reasoning_json,loss_policy_json,allow_compatible_sources,allow_dynamic_sources,policy_json,capabilities_json,limits_json,discoverable,enabled FROM physical_models WHERE name=?`, name).Scan(&item.Name, &identity, &reasoning, &lossPolicy, &allowCompatible, &allowDynamic, &policy, &caps, &limits, &discoverable, &enabled)
 	if err != nil {
 		return item, err
 	}
@@ -277,12 +286,16 @@ func (s *Store) PhysicalModel(name string) (PhysicalModel, error) {
 	}
 	item.Discoverable, item.Enabled = discoverable != 0, enabled != 0
 	item.AllowCompatibleSources, item.AllowDynamicSources = allowCompatible != 0, allowDynamic != 0
-	item.Sources, err = s.physicalSources(name)
+	item.Sources, err = physicalSources(reader, name)
 	return item, err
 }
 
 func (s *Store) physicalSources(name string) ([]RouteReference, error) {
-	rows, err := s.DB.Query(`SELECT route_id,fidelity,evidence_json FROM physical_model_sources WHERE physical_name=? ORDER BY position`, name)
+	return physicalSources(s.DB, name)
+}
+
+func physicalSources(reader physicalModelReader, name string) ([]RouteReference, error) {
+	rows, err := reader.Query(`SELECT route_id,fidelity,evidence_json FROM physical_model_sources WHERE physical_name=? ORDER BY position`, name)
 	if err != nil {
 		return nil, err
 	}
@@ -303,6 +316,23 @@ func (s *Store) physicalSources(name string) ([]RouteReference, error) {
 }
 
 func (s *Store) UpsertPhysicalModel(item PhysicalModel) error {
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := upsertPhysicalModelTx(tx, item); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+type physicalModelExecutor interface {
+	physicalModelReader
+	Exec(query string, args ...any) (sql.Result, error)
+}
+
+func upsertPhysicalModelTx(tx physicalModelExecutor, item PhysicalModel) error {
 	if item.Name == "" {
 		return fmt.Errorf("physical model name is required")
 	}
@@ -342,11 +372,6 @@ func (s *Store) UpsertPhysicalModel(item PhysicalModel) error {
 	if err != nil {
 		return fmt.Errorf("encode physical model limits: %w", err)
 	}
-	tx, err := s.DB.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
 	if _, err = tx.Exec(`INSERT INTO physical_models(name,identity_json,reasoning_json,loss_policy_json,allow_compatible_sources,allow_dynamic_sources,policy_json,capabilities_json,limits_json,discoverable,enabled,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)
 ON CONFLICT(name) DO UPDATE SET identity_json=excluded.identity_json,reasoning_json=excluded.reasoning_json,loss_policy_json=excluded.loss_policy_json,allow_compatible_sources=excluded.allow_compatible_sources,allow_dynamic_sources=excluded.allow_dynamic_sources,policy_json=excluded.policy_json,capabilities_json=excluded.capabilities_json,limits_json=excluded.limits_json,discoverable=excluded.discoverable,enabled=excluded.enabled,updated_at=CURRENT_TIMESTAMP`, item.Name, string(identity), string(reasoning), string(lossPolicy), boolInt(item.AllowCompatibleSources), boolInt(item.AllowDynamicSources), string(policy), string(caps), string(limits), boolInt(item.Discoverable), boolInt(item.Enabled)); err != nil {
 		return err
@@ -384,7 +409,7 @@ ON CONFLICT(name) DO UPDATE SET identity_json=excluded.identity_json,reasoning_j
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 func (s *Store) DeletePhysicalModel(name string) error {

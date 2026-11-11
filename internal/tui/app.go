@@ -686,6 +686,32 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.refreshAfter(message.result.method)
 		}
 		return m.Update(message.result)
+	case physicalSplitPreviewMsg:
+		if message.workspace != m.workspace || message.form != m.form || m.mode != modeForm {
+			return m, nil
+		}
+		if message.err != nil {
+			message.form.extra["previewPending"] = false
+			m.status = "split preview failed: " + message.err.Error()
+			return m, nil
+		}
+		var draft physicalSplitDraft
+		if err := json.Unmarshal(message.result, &draft); err != nil || draft.Source != message.source.Name || draft.ExpectedSourceRevision == "" || draft.Target.Name == "" {
+			message.form.extra["previewPending"] = false
+			m.status = "split preview returned an invalid draft"
+			return m, nil
+		}
+		parent := message.workspace
+		owner := entry{key: draft.Target.Name, title: draft.Target.Name, summary: fmt.Sprintf("%s · %d routes · split review", draft.Target.Policy.Ref.ID, len(draft.Target.Sources)), modelRef: draft.Target.Name, modelKind: "physical", publicName: draft.Target.Name, payload: draft.Target}
+		m.form = nil
+		m.mode = modeBrowse
+		child := m.newWorkspace(owner, parent)
+		child.splitDraft = &draft
+		m.workspace = child
+		m.focus = focusMain
+		m.status = "review split target; Ctrl-S commits both Physical records"
+		m.resize()
+		return m, nil
 	case networkResultMsg:
 		return m, m.handleNetworkResult(message)
 	case quotaGroupResultMsg:
@@ -1052,6 +1078,32 @@ func (m *app) updateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if save {
+			if m.form.method == "physical_models.split.input" {
+				if pending, _ := m.form.extra["previewPending"].(bool); pending {
+					return m, nil
+				}
+				sourceName, _ := m.form.extra["source"].(string)
+				source := physicalModel{}
+				if m.workspace != nil && m.workspace.physical != nil {
+					source = *m.workspace.physical
+				}
+				routeIDs, _ := m.form.extra["routeIds"].([]string)
+				req := map[string]any{"source": sourceName, "targetName": params["targetName"], "routeIds": routeIDs}
+				if canonical, ok := params["canonicalName"]; ok {
+					req["canonicalName"] = canonical
+				}
+				w, form := m.workspace, m.form
+				form.extra["previewPending"] = true
+				m.status = "previewing Physical split…"
+				cmd := m.invoke("physical_models.split_preview", req)
+				return m, func() tea.Msg {
+					result, ok := cmd().(actionMsg)
+					if !ok {
+						return physicalSplitPreviewMsg{workspace: w, form: form, source: source, err: fmt.Errorf("unexpected preview response")}
+					}
+					return physicalSplitPreviewMsg{workspace: w, form: form, source: source, result: result.result, err: result.err}
+				}
+			}
 			if m.form.setup != nil {
 				if !m.setupBindingCurrent(m.form.setup) {
 					m.discardSetupInput()
@@ -1063,6 +1115,12 @@ func (m *app) updateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				m.setupInputPane = m.activeContextIndex()
 				m.status = "submitting setup input…"
 				return m, m.invokeSetup("auth.setup.advance", params)
+			}
+			if m.workspace != nil && m.workspace.splitDraft != nil && m.form.method == "physical_models.upsert" {
+				if err := m.stagePhysicalSplitMetadata(params); err != nil {
+					m.status = err.Error()
+				}
+				return m, nil
 			}
 			m.pendingStrategyPicker = false
 			m.mode = modeBrowse

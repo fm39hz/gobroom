@@ -271,6 +271,7 @@ func resourceCommands() []*cobra.Command {
 	var physicalDiscoverable bool
 	var allowCompatibleSources, allowDynamicSources bool
 	physical.AddCommand(listCommand("list", "physical_models.list", nil))
+	physical.AddCommand(physicalSplitCommands()...)
 	physicalUpsert := &cobra.Command{Use: "upsert", Short: "create or update a physical model", RunE: func(*cobra.Command, []string) error {
 		sources := make([]map[string]any, 0, len(physicalSources))
 		for _, source := range physicalSources {

@@ -1058,6 +1058,9 @@ func (d *Daemon) handleIPC(ctx context.Context, request IPCRequest) IPCResponse 
 	if response, handled := d.handleNetworkIPC(ctx, request); handled {
 		return response
 	}
+	if response, handled := d.handlePhysicalSplitIPC(ctx, request); handled {
+		return response
+	}
 	switch request.Method {
 	case "status":
 		return IPCResponse{ID: request.ID, OK: true, Result: d.server.Status()}

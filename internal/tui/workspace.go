@@ -22,6 +22,7 @@ type mainWorkspace struct {
 	included                                             map[string]bool
 	column                                               int
 	physical                                             *physicalModel
+	splitDraft                                           *physicalSplitDraft
 	combo                                                *comboModel
 	base                                                 []byte
 	dirty, busy, conflict, unavailable, leaving, details bool
@@ -269,6 +270,12 @@ func workspaceRaw(raw map[sectionID]json.RawMessage, key sectionID) json.RawMess
 }
 
 func (m *app) reconcileWorkspace(w *mainWorkspace) {
+	if w.splitDraft != nil {
+		// The target intentionally does not exist until the fenced split. A
+		// background inventory refresh must not replace this local review draft.
+		m.buildWorkspace(w)
+		return
+	}
 	live, exists := m.currentWorkspaceOwner(w.owner)
 	w.unavailable = !exists
 	if !exists {

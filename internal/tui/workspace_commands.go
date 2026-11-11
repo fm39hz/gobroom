@@ -48,7 +48,7 @@ func (m *app) workspaceHelp() []key.Binding {
 	case discoveredRoute:
 		bindings = append(bindings, key.NewBinding(key.WithKeys("T/f"), key.WithHelp("T/f", "probe account/create Physical")))
 	case physicalModel:
-		bindings = append(bindings, key.NewBinding(key.WithKeys("f/p"), key.WithHelp("f/p", "fidelity/exposure")))
+		bindings = append(bindings, key.NewBinding(key.WithKeys("f/p/s"), key.WithHelp("f/p/s", "fidelity/exposure/split selected sources")))
 	case comboModel:
 		bindings = append(bindings, key.NewBinding(key.WithKeys("+/-/p"), key.WithHelp("+/-/p", "weight/exposure")))
 	case usageRecord:
