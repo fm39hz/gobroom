@@ -10,6 +10,7 @@ import (
 
 	"charm.land/bubbles/v2/list"
 	"charm.land/bubbles/v2/textinput"
+	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/fm39hz/gobroom/internal/daemon"
@@ -300,15 +301,15 @@ func (m *app) updateQuotaGroupFormKey(msg tea.KeyPressMsg) tea.Cmd {
 		for i := range f.inputs {
 			f.values[i] = strings.TrimSpace(f.inputs[i].Value())
 		}
-		if f.values[0] == "" || f.values[1] == "" || f.values[2] == "" || len(f.members)+len(f.preservedMembers) == 0 {
-			m.status = "quota group requires id, generation, budget, and at least one selected connection"
-			return nil
-		}
 		members := append([]string(nil), f.preservedMembers...)
 		for _, c := range s.connections {
 			if f.members[c.ID] {
 				members = append(members, c.ID)
 			}
+		}
+		if f.values[0] == "" || f.values[1] == "" || f.values[2] == "" || len(members) == 0 {
+			m.status = "quota group requires id, generation, budget, and at least one selected connection"
+			return nil
 		}
 		mutation := netpolicy.QuotaGroupMutation{QuotaGroup: netpolicy.QuotaGroup{ID: f.values[0], Generation: f.values[1], Budget: f.values[2], Connections: members}, ExpectedRevision: &s.revision}
 		if !f.creating {
@@ -370,8 +371,9 @@ func (m *app) quotaGroupView() string {
 			lines = append(lines, label+"  "+f.inputs[i].View())
 		}
 		lines = append(lines, "", "Connections · Space toggles · j/k moves · Tab returns to fields")
+		var memberLines []string
 		for range f.preservedMembers {
-			lines = append(lines, "  [x] Unavailable existing connection · preserved")
+			memberLines = append(memberLines, "  [x] Unavailable existing connection · preserved")
 		}
 		for i, c := range s.connections {
 			mark := "[ ]"
@@ -382,8 +384,16 @@ func (m *app) quotaGroupView() string {
 			if s.editingMembers && i == f.memberCursor {
 				cur = "› "
 			}
-			lines = append(lines, cur+mark+" "+c.Name)
+			memberLines = append(memberLines, cur+mark+" "+c.Name)
 		}
+		// The field/header/footer area stays fixed while Bubbles clips the
+		// member list and keeps the keyboard cursor inside the visible region.
+		members := viewport.New(viewport.WithWidth(max(1, m.picker.Width())), viewport.WithHeight(max(1, m.height-20)))
+		members.SetContent(strings.Join(memberLines, "\n"))
+		if s.editingMembers {
+			members.SetYOffset(max(0, len(f.preservedMembers)+f.memberCursor-members.Height()+1))
+		}
+		lines = append(lines, members.View())
 		lines = append(lines, "", muted.Render("Tab fields/members · Ctrl-S save · Esc cancel"))
 		return lipgloss.JoinVertical(lipgloss.Left, lines...)
 	}

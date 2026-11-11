@@ -85,6 +85,24 @@ func newNetworkTestApp(t *testing.T) (*app, *networkTestRPC) {
 }
 
 func TestQuotaGroupManagerAddEditRemoveSaveCancelSearchAndStaleReply(t *testing.T) {
+	t.Run("deselect last member keeps invalid draft local", func(t *testing.T) {
+		model, rpc := newNetworkTestApp(t)
+		networkTestOpen(t, model, rpc)
+		networkTestRun(t, model, networkTestKey(t, model, 'g'))
+		networkTestRun(t, model, networkTestKey(t, model, 'n'))
+		for _, key := range []rune{'g', tea.KeyTab, 'v', tea.KeyTab, 'd', tea.KeyTab, tea.KeySpace, tea.KeySpace} {
+			networkTestRun(t, model, networkTestKey(t, model, key))
+		}
+		networkTestRun(t, model, networkTestSave(t, model))
+		for _, request := range rpc.calls() {
+			if request.Method == "network_quota_groups.upsert" {
+				t.Fatal("empty selected membership was submitted to the daemon")
+			}
+		}
+		if model.network.groups.form == nil || model.network.groups.saving || !strings.Contains(model.status, "at least one selected connection") {
+			t.Fatal("invalid draft was not retained with actionable validation")
+		}
+	})
 	t.Run("add and save explicit safe members", func(t *testing.T) {
 		model, rpc := newNetworkTestApp(t)
 		networkTestOpen(t, model, rpc)
