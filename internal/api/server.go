@@ -265,6 +265,7 @@ func (s *Server) Status() map[string]any {
 		status = "degraded"
 	}
 	result := map[string]any{"name": "gobroomd", "status": status, "controlSnapshotVersion": controlVersion, "servingSnapshotVersion": servingVersion}
+	result["runtime"] = readRuntimeStatus()
 	if s.usagePersistenceObserver != nil {
 		usageStatus := s.usagePersistenceObserver()
 		result["usagePersistence"] = usageStatus

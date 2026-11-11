@@ -29,6 +29,26 @@ large configuration graphs or soak behavior.
 
 ## Harness and earlier baseline
 
+The follow-up runtime-counter gate adds a typed `runtime` object to the existing
+daemon status response, also available through Unix IPC and `gobroom status`.
+It batches Go's standard `runtime/metrics.Read` only when status is requested:
+goroutines, GOMAXPROCS, heap object bytes, cumulative allocated/freed bytes,
+total Go-managed memory bytes and released heap bytes. It adds no background
+collector, forced GC, profiling listener or dependency.
+
+The process harness reads these daemon counters at idle, during its held stream
+and immediately after the workload clients disconnect. `intervalAllocatedBytes` is
+the cumulative allocation difference between the idle and after snapshots;
+it includes inference, persistence and control activity. It is not allocations
+per request, live heap, RSS or a generator-process measurement. These snapshots
+do not count goroutines throughout the entire load or establish a leak bound.
+Go-managed memory totals include reserved/released address space and are kept
+separate from procfs RSS. A batch read is not a promise that all counters share
+one instant; no cross-counter memory inequality is used as an acceptance gate.
+Held-stream IPC timing now includes decoding and
+validating the runtime projection. Historical reports lack these fields; the
+new gate requires them rather than silently accepting an old binary.
+
 This implements the [design](superpowers/specs/2026-10-25-process-performance-design.md)
 and [plan](superpowers/plans/2026-10-25-process-performance.md). Unlike `make perf`,
 the installed daemon is a separate OS process: its RSS/CPU exclude the generator

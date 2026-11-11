@@ -149,21 +149,54 @@ func (p *performanceProcess) rpc(ctx context.Context, method string, params map[
 }
 
 type processPerformanceReport struct {
-	PID            int                          `json:"pid"`
-	Binary         string                       `json:"binary"`
-	BinarySHA256   string                       `json:"binarySHA256"`
-	GoVersion      string                       `json:"generatorGoVersion"`
-	GeneratorCPUs  int                          `json:"generatorCPUs"`
-	RequestedRate  int                          `json:"requestedRate"`
-	Duration       time.Duration                `json:"caseDurationNs"`
-	Idle           processMemorySample          `json:"idle"`
-	LoadedPeak     processMemorySample          `json:"loadedPeak"`
-	After          processMemorySample          `json:"after"`
-	IdleCPUSeconds float64                      `json:"idleCPUSeconds"`
-	ControlLatency time.Duration                `json:"heldStreamIPCStatusNs"`
-	Loads          map[string]processLoadReport `json:"loads"`
-	Logging        string                       `json:"logging"`
-	Sampling       string                       `json:"sampling"`
+	PID                    int                          `json:"pid"`
+	Binary                 string                       `json:"binary"`
+	BinarySHA256           string                       `json:"binarySHA256"`
+	GoVersion              string                       `json:"generatorGoVersion"`
+	GeneratorCPUs          int                          `json:"generatorCPUs"`
+	RequestedRate          int                          `json:"requestedRate"`
+	Duration               time.Duration                `json:"caseDurationNs"`
+	Idle                   processMemorySample          `json:"idle"`
+	LoadedPeak             processMemorySample          `json:"loadedPeak"`
+	After                  processMemorySample          `json:"after"`
+	IdleCPUSeconds         float64                      `json:"idleCPUSeconds"`
+	ControlLatency         time.Duration                `json:"heldStreamIPCStatusNs"`
+	Loads                  map[string]processLoadReport `json:"loads"`
+	Logging                string                       `json:"logging"`
+	Sampling               string                       `json:"sampling"`
+	RuntimeIdle            processRuntimeSample         `json:"runtimeIdle"`
+	RuntimeHeldStream      processRuntimeSample         `json:"runtimeHeldStream"`
+	RuntimeAfter           processRuntimeSample         `json:"runtimeAfter"`
+	IntervalAllocatedBytes uint64                       `json:"intervalAllocatedBytes"`
+}
+
+// These are daemon-reported Go counters, separate from the generator and
+// from the OS RSS samples. Cumulative allocation includes control requests.
+type processRuntimeSample struct {
+	Goroutines          uint64 `json:"goroutines"`
+	GOMAXPROCS          uint64 `json:"gomaxprocs"`
+	HeapObjectsBytes    uint64 `json:"heapObjectsBytes"`
+	TotalAllocatedBytes uint64 `json:"totalAllocatedBytes"`
+	TotalFreedBytes     uint64 `json:"totalFreedBytes"`
+	MemoryTotalBytes    uint64 `json:"memoryTotalBytes"`
+	HeapReleasedBytes   uint64 `json:"heapReleasedBytes"`
+}
+
+func (p *performanceProcess) runtimeSnapshot(ctx context.Context) (processRuntimeSample, error) {
+	data, err := p.rpc(ctx, "status", nil)
+	if err != nil {
+		return processRuntimeSample{}, err
+	}
+	var status struct {
+		Runtime *processRuntimeSample `json:"runtime"`
+	}
+	if err := json.Unmarshal(data, &status); err != nil {
+		return processRuntimeSample{}, err
+	}
+	if status.Runtime == nil || status.Runtime.Goroutines == 0 || status.Runtime.GOMAXPROCS == 0 || status.Runtime.MemoryTotalBytes == 0 {
+		return processRuntimeSample{}, errors.New("daemon status lacks valid Go runtime counters")
+	}
+	return *status.Runtime, nil
 }
 
 func measureHeldProcessControl(parent context.Context, target string, entered, upstreamClosed <-chan struct{}, release func(), control func(context.Context) error) (time.Duration, error) {
@@ -367,8 +400,16 @@ func runProcessPerformance(t *testing.T, binary string) (report processPerforman
 		return report, err
 	}
 	report.IdleCPUSeconds = report.Idle.CPUSeconds - before.CPUSeconds
+	report.RuntimeIdle, err = p.runtimeSnapshot(ctx)
+	if err != nil {
+		return report, err
+	}
 	// Keep upstream work open while measuring an independent control request.
-	report.ControlLatency, err = measureHeldProcessControl(ctx, p.url, entered, upstreamClosed, func() { releaseOnce.Do(func() { close(release) }) }, func(ctx context.Context) error { _, e := p.rpc(ctx, "status", nil); return e })
+	report.ControlLatency, err = measureHeldProcessControl(ctx, p.url, entered, upstreamClosed, func() { releaseOnce.Do(func() { close(release) }) }, func(ctx context.Context) error {
+		var e error
+		report.RuntimeHeldStream, e = p.runtimeSnapshot(ctx)
+		return e
+	})
 	if err != nil {
 		return report, err
 	}
@@ -422,6 +463,14 @@ func runProcessPerformance(t *testing.T, binary string) (report processPerforman
 	if err != nil {
 		return report, err
 	}
+	report.RuntimeAfter, err = p.runtimeSnapshot(ctx)
+	if err != nil {
+		return report, err
+	}
+	if report.RuntimeAfter.TotalAllocatedBytes < report.RuntimeIdle.TotalAllocatedBytes {
+		return report, errors.New("daemon cumulative allocations decreased within one process")
+	}
+	report.IntervalAllocatedBytes = report.RuntimeAfter.TotalAllocatedBytes - report.RuntimeIdle.TotalAllocatedBytes
 	data, err = p.rpc(ctx, "status", nil)
 	if err != nil {
 		return report, err
