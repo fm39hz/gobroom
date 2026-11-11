@@ -73,8 +73,12 @@ an independent connection. Interrupted visible text cannot replay; an accepted
 but buffered tool segment fails with `effect=accepted`, `retry=retry_never`
 and no sibling/independent dispatch. OpenCode validates fragmented tool names
 before publishing the segment, so that latter case is not labelled committed
-tool output. Existing kernel cross-protocol committed-tool fixtures remain a
-separate evidence layer.
+tool output. `TestStockDaemonCommittedToolDoesNotFallback` supplies the separate
+postcommit tool proof: a normal OpenAI-compatible source streams tool identity
+and argument fragments through the stock daemon to an Anthropic client, then
+ends without a terminal. The client sees the tool data, no successful terminal
+is fabricated, and the backup source is never dispatched. This uses semantic
+IR/renderer translation rather than the OpenCode tool-buffering profile.
 
 `TestIndependentProviderQuotaSubject` lives in the separate external-module
 consumer and imports only the public daemon/provider SDK. An opaque-ticket auth
@@ -84,6 +88,17 @@ response suppresses the uncalled sibling with known shared-group diagnostics,
 while an unrelated connection still returns validated assistant output. Removing
 the explicit membership releases the uncalled sibling. This is independent
 module proof with local fixtures, not a second live provider acceptance.
+
+`TestStockOpenCodeImageCapabilityCells` adds three source-isolated image cases
+through a discovered/custom route, Physical and public Combo. A PNG generated
+with Go's standard image encoder survives the complete path byte-for-byte in
+the data URI when discovery explicitly advertises `image/png`; public SSE must
+finish successfully with the expected assistant text. Both unreported image
+capability and a custom route explicitly marked `unsupported` reject before
+upstream dispatch. The negative cases first prove the text-only route graph is
+usable, and the explicit negative profile is checked after storage. Unknown
+support is not relabelled unsupported. These are local PNG-input fixtures, not
+live vision, output media or every MIME/transport/cross-protocol combination.
 
 The quota editor follow-up at `8ae6f38` fixes empty membership after toggling
 the last connection off and uses the existing Bubbles viewport for large

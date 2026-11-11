@@ -60,8 +60,17 @@ sibling, committed text interruption and accepted buffered-tool non-replay.
 The independent external module exercises admitted quota ownership with its own
 opaque auth and error schema using public SDK types alone. The profile's tool
 buffering means an interrupted tool-only segment is not labelled committed
-output. Signature/history variants, supported/unsupported media, broader
-cross-protocol composition and live harness cells remain explicit open work.
+output. The stock image fixture now separately covers discovered native PNG
+input, unknown image capability and explicit custom-model unsupported input,
+with normal graph admission and observed dispatch counts. Signature/history
+variants, additional media envelopes, broader cross-protocol composition and
+live harness cells remain explicit open work.
+
+The postcommit tool cell is now a separate stock-daemon fixture using a generic
+OpenAI-compatible source and an Anthropic client. It checks visible tool
+identity/arguments, missing success terminal and zero fallback dispatch after
+truncation. This keeps the OpenCode accepted-buffered-tool case distinct from
+actual client-visible tool output.
 
 ### Design decisions
 

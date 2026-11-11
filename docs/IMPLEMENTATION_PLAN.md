@@ -32,7 +32,7 @@ scope admission and preparation privacy. M15 remains partial; provider breadth,
 expiring-state contracts, UX and whole-product performance acceptance are not
 inferred from this proof.
 
-## Priority provider cohort — 2026-11-05 (planned)
+## Priority provider cohort — 2026-11-05 plan and historical checkpoints
 
 The follow-up [OpenCode reference-provider plan](superpowers/plans/2026-11-05-opencode-reference-provider.md)
 orders evidence provenance, host-bound shared-quota subjects, conservative refusal
@@ -42,13 +42,41 @@ reimplementing them. An unrelated external-module fixture must prove reuse;
 Codex remains the second live-provider target. This is planned work, not a new
 completion claim or permission to bypass upstream restrictions.
 
-2026-11-06 execution: reference Tasks 1–3 are implemented at `372c593`,
+Historical checkpoint — 2026-11-06: reference Tasks 1–3 were implemented at `372c593`,
 `4a48529`, `f4aec27`. Typed host-admitted subject/index foundations and the
 OpenCode refusal classifier are tested; a public wrapper reuses the existing
 HTTP/JSON parser, including an integer retry-overflow regression. Installed
 CLI/stock-daemon fixture confirms route-local unknown refusal, retry guidance
-and no fabricated quota window. Shared-budget enforcement/persistence (Task 4)
-is not yet active; no new live provider pass or M15 completion is claimed.
+and no fabricated quota window. The statement that Task 4 enforcement was not
+active describes only this historical checkpoint; it was superseded by the
+integrated work below.
+
+### Integrated cohort status — 2026-11-11
+
+At commits `ea1a994`, `b48decf`, `8ae6f38` and `cbe240d`, the reference
+provider cohort has progressed beyond the Nov 6 checkpoint. Task 4 shared quota
+ownership, durable evidence and fencing are integrated, with independent
+external-module proof. Task 5 CLI/TUI group management is integrated and
+installed; CLI workflow/refusal checks and TUI navigation, draft, cancel and
+large-list/member validation paths have evidence. Task 6 is partial: deterministic
+stock-daemon two-turn conversation with tools/reasoning and fallback commit
+boundary behavior are covered, including no replay after visible output and no
+fallback dispatch after accepted buffered tool effects. These local fixtures do not
+establish the full live provider harness.
+
+Live OpenCode remains unaccepted: the single Nov 11 call returned HTTP 503
+`no_route` in 0.486590s. Its observed retry time is local, while refusal cause
+and scope remain unknown; it is not a live success or proof of an authoritative
+upstream reset. No retry, identity rotation or state clear followed. Codex
+authorization/module fixtures exist, but independent user login and live
+inference remain open. The installed process run measured five short repetitions
+with 6,000 valid local JSON/SSE responses; these descriptive process metrics do
+not close broad performance acceptance. See [cohort acceptance](OPENCODE_CODEX_ACCEPTANCE.md)
+and [process measurement limits](PROCESS_PERFORMANCE_ACCEPTANCE.md).
+
+This checkpoint does not close M15, the full product, live cohort acceptance,
+or broad resource gates. Keep the remaining source-isolated live, Codex login,
+and resource acceptance gates open.
 
 The user prioritizes **OpenCode Free, then Codex**, based on their actual setup
 and current source availability. G4f and OpenCode Go are excluded from this
