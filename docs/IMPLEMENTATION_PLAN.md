@@ -53,6 +53,13 @@ integrated work below.
 
 ### Integrated cohort status — 2026-11-11
 
+The parallel product curation follow-up `baf92ba` is installed. Physical split
+preview/review/commit is shared by CLI/TUI and one guarded SQLite transaction;
+selection, metadata, exposure and existing Combo references have named
+acceptance. See [split acceptance](PHYSICAL_SPLIT_ACCEPTANCE.md). M2 remains
+partial for whole-catalog review and broader management UX; this does not close
+M15 or live provider acceptance.
+
 Follow-up `07ac01e` is installed: image MIME lists now use the ordinary versioned
 feature-evaluator contract, with operation-owned compilation and host-owned
 derived/explicit provenance. Unknown remote formats are not guessed; a Combo

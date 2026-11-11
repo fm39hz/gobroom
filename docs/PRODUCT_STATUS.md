@@ -5,6 +5,14 @@ percentage or a parity claim. The [roadmap](IMPLEMENTATION_PLAN.md) owns
 milestone status, [use cases](USE_CASES.md) own product acceptance, and
 [M15 conformance](M15_CONFORMANCE.md) records architecture evidence.
 
+Latest installed curation checkpoint: `baf92ba` adds a typed, read-only split
+preview and fenced atomic source-to-new-Physical transaction, consumed by CLI
+and the staged TUI review workspace. Existing role Combo links and exposure
+remain explicit. Real TUI→daemon and installed CLI gates pass; the user service
+is healthy at revision 580. See [split acceptance](PHYSICAL_SPLIT_ACCEPTANCE.md).
+This advances the catalog→Physical→role journey; whole-catalog batch review,
+live provider/harness acceptance and broader resource gates remain open.
+
 ## Integrated work in progress — 2026-11-11
 
 The dated receipts below remain historical evidence, not current whole-product
