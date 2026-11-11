@@ -53,6 +53,15 @@ integrated work below.
 
 ### Integrated cohort status — 2026-11-11
 
+Follow-up `07ac01e` is installed: image MIME lists now use the ordinary versioned
+feature-evaluator contract, with operation-owned compilation and host-owned
+derived/explicit provenance. Unknown remote formats are not guessed; a Combo
+can skip an incompatible source before dispatch. Public SDK, stock-provider,
+independent-module and actual installed daemon/CLI fixtures cover this scope.
+Typed vision detection also removes quoted-text false positives. This closes
+the stated image-format admission slice, not every modality/parameter,
+conditional capability, live harness or M15 requirement.
+
 At commits `ea1a994`, `b48decf`, `8ae6f38` and `cbe240d`, the reference
 provider cohort has progressed beyond the Nov 6 checkpoint. Task 4 shared quota
 ownership, durable evidence and fencing are integrated, with independent

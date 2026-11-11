@@ -1,8 +1,43 @@
 # OpenCode Free / Codex cohort
 
-## Current integration checkpoint — 2026-11-11
+## Image-format admission checkpoint — 2026-11-11
 
-At HEAD `b48decf`, fenced quota-group mutations are implemented across the CLI
+Installed source `07ac01e`, binary SHA256
+`c82eb36800ba348eae778e572540ba2c9df1ae46f563ccd605b59385762f656e`,
+adds the versioned image-input feature contract described in
+[Physical models](PHYSICAL_MODELS.md#image-mime-admission). A finite source MIME
+allowlist now participates in admission before dispatch. Unknown remote image
+formats cannot satisfy a finite list; no URL fetch, filename guess or base64
+decode is used to infer them. Empty source format lists add no format-specific
+restriction beyond native image support.
+
+The ordinary operation compiler derives MIME requirements, and host-owned
+provenance lets preparation replace old derived facts after transforms without
+dropping explicit caller/module intent. Vision detection uses typed image parts;
+plain text and tool descriptions containing data-URL examples stay text. Custom
+operation modules reuse the public typed compiler/ref/constraints contract.
+
+Observed REDs cover endpoint PNG/JPEG mismatch, stale derived requirements,
+loss of explicit intent, quoted-text false positives, and the old installed
+binary accepting PNG through a JPEG-only source. The corrected source passes
+full root tests/vet, focused race/count3 and the external-module suite.
+`TestIndependentImageFormatAdmission` also proves an ordered Combo skips a
+JPEG-only source and dispatches only its PNG source, and an unknown remote URL
+is never fetched. `TestInstalledDaemonImageFormatAdmission` runs the same
+assertions against an actual installed daemon process with a declarative
+manifest, SQLite, public HTTP and the installed CLI. Both that gate and
+`TestInstalledCLIImageFormatAdmission` passed after `make install-all`.
+Receipts use the `nov11-image-*`, `nov11-independent-image-*` and
+`nov11-installed-image-*` files in the local ignored cohort workspace.
+
+The user service remained healthy at control=serving=579, zero persistence
+failures/drops and 32 goroutines at the read-only check. No live provider inference or user model/config
+mutation was performed for this work. These source/installed fixture gates do
+not close live provider, signature/history, other media or soak acceptance.
+
+## Earlier quota integration checkpoint — 2026-11-11
+
+At source checkpoint `b48decf`, fenced quota-group mutations are implemented across the CLI
 and TUI, and the stock fake-upstream constraint workflow passes. Verification
 receipts under
 `.superpowers/sdd/2026-11-05-opencode-reference-provider/nov11-*.log` record

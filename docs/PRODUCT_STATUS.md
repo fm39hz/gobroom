@@ -29,6 +29,16 @@ automatic quota polling, identity rotation or bypass mechanism is part of this
 delivery. Source, deterministic, installed, PTY and live evidence are recorded
 separately in [cohort acceptance](OPENCODE_CODEX_ACCEPTANCE.md).
 
+Installed `07ac01e` extends Physical source eligibility with the shared versioned
+image MIME evaluator. Stock-provider and independent-module fixtures verify
+matching admission, mismatched/unknown-format exclusion and ordered Combo
+selection without probing an incompatible source. Actual installed daemon and
+CLI gates pass using a declarative manifest and temporary state. Requirement
+provenance preserves explicit intent while recomputing derived facts after
+transforms; quoted image data-URL text no longer creates vision requirements.
+The real service remained healthy at revision 579. Live provider/harness and
+broader format/conditional-capability/performance gates remain open.
+
 The [main-workspace delivery](MAIN_WORKSPACE_ACCEPTANCE.md) replaces the
 inspector-first management path: Provider/Connection inventories and ordered
 Physical sources/Combo members now have main-owned cursor, filters, selection,
