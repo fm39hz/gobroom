@@ -38,69 +38,106 @@ func networkQuotaGroupCommands() *cobra.Command {
 	groups.AddCommand(get)
 	var inputFile string
 	upsert := &cobra.Command{Use: "upsert", Short: "create or update a quota group from typed JSON", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-		group, err := readQuotaGroup(cmd.InOrStdin(), inputFile)
+		input, err := readQuotaGroupMutation(cmd.InOrStdin(), inputFile)
 		if err != nil {
 			return err
 		}
-		return invoke("network_quota_groups.upsert", map[string]any{"id": group.ID, "generation": group.Generation, "budget": group.Budget, "connections": group.Connections})
+		params, err := quotaGroupMutationParams(input)
+		if err != nil {
+			return err
+		}
+		return invoke("network_quota_groups.upsert", params)
 	}}
 	upsert.Flags().StringVarP(&inputFile, "file", "f", "", "typed quota group JSON file or - for stdin")
 	_ = upsert.MarkFlagRequired("file")
 	groups.AddCommand(upsert)
 	var deleteID string
+	var expectedRevision uint64
+	var expectedGeneration string
+	var revisionChanged, generationChanged bool
 	remove := &cobra.Command{Use: "delete", Short: "delete a quota group", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
 		if err := requireNetworkID("quota group ID", deleteID); err != nil {
 			return err
 		}
-		return invoke("network_quota_groups.delete", map[string]any{"id": deleteID})
+		if !revisionChanged || !generationChanged || expectedGeneration == "" {
+			return errors.New("expected-revision and expected-generation are required")
+		}
+		return invokeSetup("network_quota_groups.delete", netpolicy.QuotaGroupDelete{ID: deleteID, ExpectedRevision: &expectedRevision, ExpectedGeneration: &expectedGeneration})
 	}}
 	remove.Flags().StringVar(&deleteID, "id", "", "quota group ID")
+	remove.Flags().Uint64Var(&expectedRevision, "expected-revision", 0, "network revision observed before editing")
+	remove.Flags().StringVar(&expectedGeneration, "expected-generation", "", "group generation observed before editing")
 	_ = remove.MarkFlagRequired("id")
+	remove.PreRunE = func(cmd *cobra.Command, _ []string) error {
+		revisionChanged = cmd.Flags().Changed("expected-revision")
+		generationChanged = cmd.Flags().Changed("expected-generation")
+		return nil
+	}
 	groups.AddCommand(remove)
 	return groups
 }
 
-func readQuotaGroup(stdin io.Reader, path string) (netpolicy.QuotaGroup, error) {
-	var group netpolicy.QuotaGroup
+func readQuotaGroupMutation(stdin io.Reader, path string) (netpolicy.QuotaGroupMutation, error) {
+	var input netpolicy.QuotaGroupMutation
 	reader := stdin
 	var file *os.File
 	if path != "-" {
 		var err error
 		file, err = os.Open(path)
 		if err != nil {
-			return group, errors.New("cannot read quota group file")
+			return input, errors.New("cannot read quota group file")
 		}
 		defer file.Close()
 		reader = file
 	}
 	fields, err := decodeJSONInput(reader)
 	if err != nil {
-		return group, errors.New("quota group must be a strict JSON object")
+		return input, errors.New("quota group must be a strict JSON object")
 	}
-	allowed := map[string]struct{}{"id": {}, "generation": {}, "budget": {}, "connections": {}}
+	allowed := map[string]struct{}{"id": {}, "generation": {}, "budget": {}, "connections": {}, "expectedRevision": {}, "expectedGeneration": {}}
 	for key := range fields {
 		if _, ok := allowed[key]; !ok {
-			return group, errors.New("quota group contains an unknown field")
+			return input, errors.New("quota group contains an unknown field")
 		}
 	}
-	for key := range allowed {
+	for _, key := range []string{"id", "generation", "budget", "connections", "expectedRevision"} {
 		if _, ok := fields[key]; !ok {
-			return group, fmt.Errorf("quota group requires field %q", key)
+			return input, fmt.Errorf("quota group requires field %q", key)
 		}
 	}
 	encoded, err := json.Marshal(fields)
 	if err != nil {
-		return group, errors.New("quota group must be valid typed JSON")
+		return input, errors.New("quota group must be valid typed JSON")
 	}
 	decoder := json.NewDecoder(bytes.NewReader(encoded))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&group); err != nil {
-		return netpolicy.QuotaGroup{}, errors.New("quota group must be valid typed JSON")
+	if err := decoder.Decode(&input); err != nil || input.ExpectedRevision == nil {
+		return input, errors.New("quota group requires a numeric expectedRevision")
 	}
-	if err := (netpolicy.Config{QuotaGroups: []netpolicy.QuotaGroup{group}}).ValidateShape(); err != nil {
-		return netpolicy.QuotaGroup{}, err
+	if _, present := fields["expectedGeneration"]; present && input.ExpectedGeneration == nil {
+		return input, errors.New("expectedGeneration must be a string when provided")
 	}
-	return group, nil
+	if err := (netpolicy.Config{QuotaGroups: []netpolicy.QuotaGroup{input.QuotaGroup}}).ValidateShape(); err != nil {
+		return input, err
+	}
+	if input.ExpectedGeneration != nil && strings.TrimSpace(*input.ExpectedGeneration) == "" {
+		return input, errors.New("expectedGeneration must not be empty")
+	}
+	return input, nil
+}
+
+func quotaGroupMutationParams(input netpolicy.QuotaGroupMutation) (map[string]any, error) {
+	encoded, err := json.Marshal(input)
+	if err != nil {
+		return nil, errors.New("cannot encode quota group request")
+	}
+	decoder := json.NewDecoder(bytes.NewReader(encoded))
+	decoder.UseNumber()
+	var params map[string]any
+	if err := decoder.Decode(&params); err != nil {
+		return nil, errors.New("cannot encode quota group request")
+	}
+	return params, nil
 }
 
 func networkProfileCommands() *cobra.Command {

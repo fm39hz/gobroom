@@ -15,6 +15,30 @@ type QuotaGroup struct {
 	Connections []string `json:"connections"`
 }
 
+// QuotaGroupsView and QuotaGroupView are versioned private control snapshots.
+// Revision belongs to configuration; Generation belongs to budget ownership.
+type QuotaGroupsView struct {
+	Revision uint64       `json:"revision"`
+	Groups   []QuotaGroup `json:"groups"`
+}
+
+type QuotaGroupView struct {
+	Revision uint64     `json:"revision"`
+	Group    QuotaGroup `json:"group"`
+}
+
+type QuotaGroupMutation struct {
+	QuotaGroup
+	ExpectedRevision   *uint64 `json:"expectedRevision"`
+	ExpectedGeneration *string `json:"expectedGeneration,omitempty"`
+}
+
+type QuotaGroupDelete struct {
+	ID                 string  `json:"id"`
+	ExpectedRevision   *uint64 `json:"expectedRevision"`
+	ExpectedGeneration *string `json:"expectedGeneration"`
+}
+
 func validateQuotaGroups(groups []QuotaGroup) error {
 	if len(groups) > 1024 {
 		return errors.New("quota groups exceed entry limit")

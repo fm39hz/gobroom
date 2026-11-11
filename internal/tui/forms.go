@@ -305,14 +305,6 @@ func newConnectionForm(node providerNode) *formState {
 	return newConnectionFormWithMetadata(node, nil)
 }
 
-func newQuotaGroupForm() *formState {
-	return buildForm("Add shared quota group", "network_quota_groups.upsert", []fieldSpec{
-		{key: "id", label: "Group ID", placeholder: "operator label"},
-		{key: "generation", label: "Generation", placeholder: "rotate only when the admitted subject changes"},
-		{key: "budget", label: "Budget window", placeholder: "normalized window name, e.g. daily"},
-	}, nil)
-}
-
 func newConnectionFormWithMetadata(node providerNode, catalog []provider.DefinitionMetadata) *formState {
 	credentialType := node.AuthMode
 	if credentialType == "" {
@@ -633,7 +625,7 @@ func (f *formState) moveMember(delta int) {
 }
 
 func (f *formState) hasMembers() bool {
-	return f.method == "physical_models.upsert" || f.method == "combo_models.upsert" || f.method == "custom_models.upsert" || f.method == "network_quota_groups.upsert"
+	return f.method == "physical_models.upsert" || f.method == "combo_models.upsert" || f.method == "custom_models.upsert"
 }
 
 func (f *formState) memberCount() int {
@@ -643,8 +635,6 @@ func (f *formState) memberCount() int {
 	case "combo_models.upsert":
 		return len(f.typedMembers)
 	case "custom_models.upsert":
-		return len(f.typedConnectionIDs)
-	case "network_quota_groups.upsert":
 		return len(f.typedConnectionIDs)
 	default:
 		return 0
@@ -675,12 +665,6 @@ func (f *formState) memberLabels() []string {
 			result = append(result, "connection:"+connectionID)
 		}
 		return result
-	case "network_quota_groups.upsert":
-		result := make([]string, 0, len(f.typedConnectionIDs))
-		for _, connectionID := range f.typedConnectionIDs {
-			result = append(result, "connection:"+connectionID)
-		}
-		return result
 	default:
 		return nil
 	}
@@ -704,8 +688,6 @@ func (f *formState) addMember(raw string) error {
 		f.typedMembers = append(f.typedMembers, member)
 	case "custom_models.upsert":
 		f.typedConnectionIDs = append(f.typedConnectionIDs, raw)
-	case "network_quota_groups.upsert":
-		f.typedConnectionIDs = append(f.typedConnectionIDs, raw)
 	default:
 		return fmt.Errorf("this editor does not accept members")
 	}
@@ -723,8 +705,6 @@ func (f *formState) removeMember() {
 	case "combo_models.upsert":
 		f.typedMembers = append(f.typedMembers[:f.memberCursor], f.typedMembers[f.memberCursor+1:]...)
 	case "custom_models.upsert":
-		f.typedConnectionIDs = append(f.typedConnectionIDs[:f.memberCursor], f.typedConnectionIDs[f.memberCursor+1:]...)
-	case "network_quota_groups.upsert":
 		f.typedConnectionIDs = append(f.typedConnectionIDs[:f.memberCursor], f.typedConnectionIDs[f.memberCursor+1:]...)
 	default:
 		return
@@ -895,12 +875,6 @@ func (f *formState) Params() (map[string]any, error) {
 			return nil, fmt.Errorf("assign this custom model to at least one connection")
 		}
 		params["connectionIds"] = append([]string(nil), f.typedConnectionIDs...)
-	}
-	if f.method == "network_quota_groups.upsert" {
-		if len(f.typedConnectionIDs) == 0 {
-			return nil, fmt.Errorf("assign the quota group to at least one connection")
-		}
-		params["connections"] = append([]string(nil), f.typedConnectionIDs...)
 	}
 	if f.method == "physical_models.upsert" {
 		policyRef, ok := f.extra["strategyRef"].(extensions.Ref)

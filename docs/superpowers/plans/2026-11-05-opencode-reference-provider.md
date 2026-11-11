@@ -32,6 +32,15 @@ is deliberately owned by Task 4, not a classifier-supplied subject identifier.
 Tests, installed receipts and source caveats are in
 [cohort acceptance](../../OPENCODE_CODEX_ACCEPTANCE.md).
 
+2026-11-11 continuation: Task 4 and Task 5A source gates are committed and
+verified; Task 5B CAS/CLI/contextual TUI is integrated with coordinator-only
+builds, fenced mutations, exact revisions and real handler/IPC tests. The stock
+Task 6 combined constraint fixture now covers source-isolated JSON/SSE,
+discovery exposure, sibling suppression, unrelated routing and restart.
+Installed/PTY and the remaining tools/reasoning/media/live/resource cells stay
+open until their own evidence is recorded. The full goal is not narrowed to
+these completed source gates; see the updated [product snapshot](../../PRODUCT_STATUS.md).
+
 ### Design decisions
 
 - **Chosen approach:** extend existing typed primitives only where independent fixtures demonstrate a missing contract; keep OpenCode endpoint, session encoding, catalog interpretation and response semantics in its module.

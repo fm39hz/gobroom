@@ -1,8 +1,10 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -46,12 +48,22 @@ func networkControlCall(t *testing.T, d *Daemon, method string, input any) IPCRe
 		t.Fatal(err)
 	}
 	var params map[string]any
-	if err := json.Unmarshal(data, &params); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	if err := decoder.Decode(&params); err != nil {
 		t.Fatal(err)
 	}
-	if binary := os.Getenv("GOBROOM_TEST_CLI"); binary != "" && (strings.HasPrefix(method, "network_profiles.") || strings.HasPrefix(method, "network_assignments.")) {
+	if binary := os.Getenv("GOBROOM_TEST_CLI"); binary != "" && (strings.HasPrefix(method, "network_profiles.") || strings.HasPrefix(method, "network_assignments.") || strings.HasPrefix(method, "network_quota_groups.")) {
 		args := []string{"--ipc", d.config.IPCPath, "--json", "network"}
 		switch method {
+		case "network_quota_groups.list":
+			args = append(args, "quota-groups", "list")
+		case "network_quota_groups.get":
+			args = append(args, "quota-groups", "get", "--id", fmt.Sprint(params["id"]))
+		case "network_quota_groups.upsert":
+			args = append(args, "quota-groups", "upsert", "--file", "-")
+		case "network_quota_groups.delete":
+			args = append(args, "quota-groups", "delete", "--id", fmt.Sprint(params["id"]), "--expected-revision", fmt.Sprint(params["expectedRevision"]), "--expected-generation", fmt.Sprint(params["expectedGeneration"]))
 		case "network_profiles.upsert":
 			args = append(args, "profiles", "upsert", "--file", "-")
 		case "network_profiles.list":
@@ -151,7 +163,8 @@ func TestQuotaGroupControlsUsePrivateNetworkCASAndProtectMembership(t *testing.T
 	node := create("providers.create", map[string]any{"name": "quota-provider", "prefix": "quota", "definitionID": "openai-compatible-chat", "protocol": "openai_chat", "baseUrl": "http://quota.invalid/v1"})
 	connection := create("connections.create", map[string]any{"providerNodeID": node, "name": "quota-connection", "credentialType": "api_key", "secret": "quota-key"})
 	group := netpolicy.QuotaGroup{ID: "office", Generation: "v1", Budget: "daily", Connections: []string{connection}}
-	if response := networkControlCall(t, d, "network_quota_groups.upsert", group); !response.OK {
+	before := quotaControlView(t, d)
+	if response := networkControlCall(t, d, "network_quota_groups.upsert", netpolicy.QuotaGroupMutation{QuotaGroup: group, ExpectedRevision: &before.Revision}); !response.OK {
 		t.Fatalf("quota group upsert: %s", response.Error)
 	}
 	listed := networkControlCall(t, d, "network_quota_groups.list", nil)
@@ -161,7 +174,8 @@ func TestQuotaGroupControlsUsePrivateNetworkCASAndProtectMembership(t *testing.T
 	if response := networkControlCall(t, d, "connections.delete", map[string]any{"id": connection}); response.OK || !strings.Contains(response.Error, "quota group") {
 		t.Fatalf("dangling membership deletion was not rejected: %#v", response)
 	}
-	if response := networkControlCall(t, d, "network_quota_groups.delete", map[string]any{"id": "office"}); !response.OK {
+	current := quotaControlView(t, d)
+	if response := networkControlCall(t, d, "network_quota_groups.delete", netpolicy.QuotaGroupDelete{ID: group.ID, ExpectedRevision: &current.Revision, ExpectedGeneration: &group.Generation}); !response.OK {
 		t.Fatalf("quota group delete: %s", response.Error)
 	}
 	if response := networkControlCall(t, d, "connections.delete", map[string]any{"id": connection}); !response.OK {

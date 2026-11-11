@@ -30,15 +30,18 @@ type networkProfileView struct {
 	HasPrivateOptions bool           `json:"hasPrivateOptions"`
 }
 
-type quotaGroupView struct {
-	ID          string   `json:"id"`
-	Generation  string   `json:"generation"`
-	Budget      string   `json:"budget"`
-	Connections []string `json:"connections"`
+func quotaGroupViewOf(group netpolicy.QuotaGroup) netpolicy.QuotaGroup {
+	group.Connections = append([]string(nil), group.Connections...)
+	return group
 }
 
-func quotaGroupViewOf(group netpolicy.QuotaGroup) quotaGroupView {
-	return quotaGroupView{ID: group.ID, Generation: group.Generation, Budget: group.Budget, Connections: append([]string(nil), group.Connections...)}
+func quotaGroupsViewOf(cfg netpolicy.Config) netpolicy.QuotaGroupsView {
+	groups := make([]netpolicy.QuotaGroup, 0, len(cfg.QuotaGroups))
+	for _, group := range cfg.QuotaGroups {
+		groups = append(groups, quotaGroupViewOf(group))
+	}
+	sort.Slice(groups, func(i, j int) bool { return groups[i].ID < groups[j].ID })
+	return netpolicy.QuotaGroupsView{Revision: cfg.Revision, Groups: groups}
 }
 
 func quotaSubjectIndexForConfig(cfg netpolicy.Config, routes map[string]kernel.Route, connections []store.ConnectionRecord, owner string) (*runtimehealth.QuotaSubjectIndex, error) {
@@ -207,11 +210,18 @@ func (d *Daemon) commitNetworkCredential(ctx context.Context, expected store.Cre
 }
 
 func (d *Daemon) updateNetworkConfig(ctx context.Context, mutate func(*netpolicy.Config) error) (netpolicy.Config, error) {
+	return d.updateNetworkConfigAt(ctx, nil, mutate)
+}
+
+func (d *Daemon) updateNetworkConfigAt(ctx context.Context, expected *uint64, mutate func(*netpolicy.Config) error) (netpolicy.Config, error) {
 	d.networkMu.Lock()
 	defer d.networkMu.Unlock()
 	current, err := d.store.NetworkConfig(ctx)
 	if err != nil {
 		return netpolicy.Config{}, err
+	}
+	if expected != nil && current.Revision != *expected {
+		return netpolicy.Config{}, store.ErrNetworkConfigConflict
 	}
 	next := current.Owned()
 	if err := mutate(&next); err != nil {
@@ -226,8 +236,15 @@ func (d *Daemon) updateNetworkConfig(ctx context.Context, mutate func(*netpolicy
 		return netpolicy.Config{}, err
 	}
 	var subjects *runtimehealth.QuotaSubjectIndex
+	var retained []quota.Snapshot
 	if d.policy != nil && d.kernel != nil {
 		subjects, err = quotaSubjectIndexForConfig(next, d.kernel.Snapshots.Load().Routes, connections, "db:"+d.config.DBPath)
+		if err != nil {
+			return netpolicy.Config{}, err
+		}
+		// Configuration removal does not reset an upstream budget. Re-admitting
+		// the same owner must restore the same accepted evidence as a restart.
+		retained, err = d.store.QuotaSnapshots()
 		if err != nil {
 			return netpolicy.Config{}, err
 		}
@@ -241,6 +258,11 @@ func (d *Daemon) updateNetworkConfig(ctx context.Context, mutate func(*netpolicy
 	}
 	if subjects != nil {
 		d.policy.SetQuotaSubjects(subjects)
+		for _, snapshot := range retained {
+			if snapshot.Constraint != nil {
+				d.policy.ReplayQuota(snapshot, nil)
+			}
+		}
 	}
 	return committed, nil
 }
@@ -269,32 +291,41 @@ func (d *Daemon) handleNetworkIPC(ctx context.Context, request IPCRequest) (IPCR
 			}
 			for _, group := range cfg.QuotaGroups {
 				if group.ID == input.ID {
-					return success(request, quotaGroupViewOf(group)), true
+					return success(request, netpolicy.QuotaGroupView{Revision: cfg.Revision, Group: quotaGroupViewOf(group)}), true
 				}
 			}
 			return bad(errors.New("quota group is unavailable"))
 		}
-		views := make([]quotaGroupView, 0, len(cfg.QuotaGroups))
-		for _, group := range cfg.QuotaGroups {
-			views = append(views, quotaGroupViewOf(group))
+		if err := decodeNetworkParams(request.Params, &struct{}{}); err != nil {
+			return bad(errors.New("invalid quota group list input"))
 		}
-		sort.Slice(views, func(i, j int) bool { return views[i].ID < views[j].ID })
-		return success(request, views), true
+		return success(request, quotaGroupsViewOf(cfg)), true
 	}
 	if request.Method == "network_quota_groups.upsert" {
-		var group netpolicy.QuotaGroup
-		if err := decodeNetworkParams(request.Params, &group); err != nil {
-			return bad(errors.New("invalid quota group input"))
+		var input netpolicy.QuotaGroupMutation
+		if err := decodeNetworkParams(request.Params, &input); err != nil || input.ExpectedRevision == nil {
+			return bad(errors.New("quota group requires expectedRevision"))
 		}
+		group := input.QuotaGroup
 		if err := (netpolicy.Config{QuotaGroups: []netpolicy.QuotaGroup{group}}).ValidateShape(); err != nil {
 			return bad(err)
 		}
-		committed, err := d.updateNetworkConfig(ctx, func(cfg *netpolicy.Config) error {
+		committed, err := d.updateNetworkConfigAt(ctx, input.ExpectedRevision, func(cfg *netpolicy.Config) error {
 			for index := range cfg.QuotaGroups {
-				if cfg.QuotaGroups[index].ID == group.ID {
-					cfg.QuotaGroups[index] = group
-					return nil
+				if cfg.QuotaGroups[index].ID != group.ID {
+					continue
 				}
+				if input.ExpectedGeneration == nil {
+					return errors.New("quota group update requires expectedGeneration")
+				}
+				if *input.ExpectedGeneration != cfg.QuotaGroups[index].Generation {
+					return errors.New("quota group generation conflict")
+				}
+				cfg.QuotaGroups[index] = group
+				return nil
+			}
+			if input.ExpectedGeneration != nil {
+				return errors.New("expectedGeneration is only valid when updating an existing quota group")
 			}
 			cfg.QuotaGroups = append(cfg.QuotaGroups, group)
 			return nil
@@ -304,30 +335,33 @@ func (d *Daemon) handleNetworkIPC(ctx context.Context, request IPCRequest) (IPCR
 		}
 		for _, saved := range committed.QuotaGroups {
 			if saved.ID == group.ID {
-				return success(request, quotaGroupViewOf(saved)), true
+				return success(request, netpolicy.QuotaGroupView{Revision: committed.Revision, Group: quotaGroupViewOf(saved)}), true
 			}
 		}
+		return bad(errors.New("quota group was not committed"))
 	}
 	if request.Method == "network_quota_groups.delete" {
-		var input struct {
-			ID string `json:"id"`
+		var input netpolicy.QuotaGroupDelete
+		if err := decodeNetworkParams(request.Params, &input); err != nil || input.ID == "" || input.ExpectedRevision == nil || input.ExpectedGeneration == nil {
+			return bad(errors.New("quota group delete requires id, expectedRevision, and expectedGeneration"))
 		}
-		if err := decodeNetworkParams(request.Params, &input); err != nil || input.ID == "" {
-			return bad(errors.New("quota group ID is required"))
-		}
-		_, err := d.updateNetworkConfig(ctx, func(cfg *netpolicy.Config) error {
+		committed, err := d.updateNetworkConfigAt(ctx, input.ExpectedRevision, func(cfg *netpolicy.Config) error {
 			for index, group := range cfg.QuotaGroups {
-				if group.ID == input.ID {
-					cfg.QuotaGroups = append(cfg.QuotaGroups[:index], cfg.QuotaGroups[index+1:]...)
-					return nil
+				if group.ID != input.ID {
+					continue
 				}
+				if group.Generation != *input.ExpectedGeneration {
+					return errors.New("quota group generation conflict")
+				}
+				cfg.QuotaGroups = append(cfg.QuotaGroups[:index], cfg.QuotaGroups[index+1:]...)
+				return nil
 			}
 			return errors.New("quota group is unavailable")
 		})
 		if err != nil {
 			return bad(err)
 		}
-		return success(request, map[string]string{"deleted": input.ID}), true
+		return success(request, quotaGroupsViewOf(committed)), true
 	}
 	if request.Method == "network_profiles.upsert" {
 		var profile netpolicy.Profile

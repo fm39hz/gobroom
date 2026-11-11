@@ -131,17 +131,9 @@ type quotaSnapshot struct {
 	Remaining      *float64
 	ResetAt        *time.Time
 	Source         string
-	Authority      string     `json:"authority"`
-	ObservedAt     time.Time  `json:"observedAt"`
-	RoutingEffect  string     `json:"routingEffect,omitempty"`
-	LocalRetryAt   *time.Time `json:"localRetryAt,omitempty"`
-}
-
-type quotaGroup struct {
-	ID          string   `json:"id"`
-	Generation  string   `json:"generation"`
-	Budget      string   `json:"budget"`
-	Connections []string `json:"connections"`
+	Authority      string    `json:"authority"`
+	ObservedAt     time.Time `json:"observedAt"`
+	RoutingEffect  string    `json:"routingEffect,omitempty"`
 }
 
 type usageRecord struct {

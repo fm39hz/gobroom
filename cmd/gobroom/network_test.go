@@ -36,8 +36,9 @@ func TestNetworkCommandsInvokeTypedRPCs(t *testing.T) {
 		{name: "assignment clear", args: []string{"assignments", "clear", "--connection-id", "conn-1"}, method: "network_assignments.clear", params: map[string]any{"connectionID": "conn-1"}},
 		{name: "quota groups list", args: []string{"quota-groups", "list"}, method: "network_quota_groups.list"},
 		{name: "quota group get", args: []string{"quota-groups", "get", "--id", "office"}, method: "network_quota_groups.get", params: map[string]any{"id": "office"}},
-		{name: "quota group upsert", args: []string{"quota-groups", "upsert", "--file", "-"}, input: `{"id":"office","generation":"v1","budget":"daily","connections":["conn-1","conn-2"]}`, method: "network_quota_groups.upsert", params: map[string]any{"id": "office", "generation": "v1", "budget": "daily", "connections": []any{"conn-1", "conn-2"}}},
-		{name: "quota group delete", args: []string{"quota-groups", "delete", "--id", "office"}, method: "network_quota_groups.delete", params: map[string]any{"id": "office"}},
+		{name: "quota group upsert create", args: []string{"quota-groups", "upsert", "--file", "-"}, input: `{"id":"office","generation":"v1","budget":"daily","connections":["conn-1","conn-2"],"expectedRevision":0}`, method: "network_quota_groups.upsert", params: map[string]any{"id": "office", "generation": "v1", "budget": "daily", "connections": []any{"conn-1", "conn-2"}, "expectedRevision": json.Number("0")}},
+		{name: "quota group upsert update", args: []string{"quota-groups", "upsert", "--file", "-"}, input: `{"id":"office","generation":"v2","budget":"daily","connections":["conn-1"],"expectedRevision":7,"expectedGeneration":"v1"}`, method: "network_quota_groups.upsert", params: map[string]any{"id": "office", "generation": "v2", "budget": "daily", "connections": []any{"conn-1"}, "expectedRevision": json.Number("7"), "expectedGeneration": "v1"}},
+		{name: "quota group delete", args: []string{"quota-groups", "delete", "--id", "office", "--expected-revision", "0", "--expected-generation", "v1"}, method: "network_quota_groups.delete", params: map[string]any{"id": "office", "expectedRevision": json.Number("0"), "expectedGeneration": "v1"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -76,12 +77,25 @@ func TestNetworkCommandsRejectMalformedOrUnknownProfileJSONBeforeIPC(t *testing.
 
 func TestQuotaGroupCommandsRejectMalformedTypedJSONBeforeIPC(t *testing.T) {
 	for _, input := range []string{
-		`{`, `{"id":"office","generation":"v1","budget":"daily","connections":[]}`,
-		`{"id":"office","generation":"v1","budget":"daily","connections":["conn"],"private":"no"}`,
+		`{`, `{"id":"office","generation":"v1","budget":"daily","connections":["conn"]}`,
+		`{"id":"office","generation":"v1","budget":"daily","connections":["conn"],"expectedRevision":1,"private":"no"}`,
+		`{"id":"office","generation":"v1","budget":"daily","connections":"conn","expectedRevision":1}`,
+		`{"id":"office","generation":"v1","budget":"daily","connections":[""],"expectedRevision":1}`,
+		`{"id":"office","generation":"v2","budget":"daily","connections":["conn"],"expectedRevision":1,"expectedGeneration":null}`,
 	} {
 		t.Run(input, func(t *testing.T) {
 			assertNetworkCommandRejectedBeforeIPC(t, []string{"quota-groups", "upsert", "--file", "-"}, input)
 		})
+	}
+}
+
+func TestQuotaGroupDeleteRequiresRevisionAndGenerationBeforeIPC(t *testing.T) {
+	for _, args := range [][]string{
+		{"quota-groups", "delete", "--id", "office", "--expected-generation", "v1"},
+		{"quota-groups", "delete", "--id", "office", "--expected-revision", "1"},
+		{"quota-groups", "delete", "--id", "office", "--expected-revision", "bad", "--expected-generation", "v1"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) { assertNetworkCommandRejectedBeforeIPC(t, args, "") })
 	}
 }
 

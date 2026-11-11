@@ -1,9 +1,32 @@
 # Product progress
 
-Snapshot: 2026-10-27. This is a use-case-level review, not a completion
+Snapshot: 2026-11-11. This is a use-case-level review, not a completion
 percentage or a parity claim. The [roadmap](IMPLEMENTATION_PLAN.md) owns
 milestone status, [use cases](USE_CASES.md) own product acceptance, and
 [M15 conformance](M15_CONFORMANCE.md) records architecture evidence.
+
+## Integrated work in progress — 2026-11-11
+
+The dated receipts below remain historical evidence, not current whole-product
+acceptance. The reference-provider continuation has committed shared budget
+ownership/persistence and typed public refusal context; the CLI/TUI management
+integration is undergoing fresh verification. Only the coordinator runs builds
+and tests; small-model agents edit disjoint frontend/test scopes.
+
+| Journey | Evidence now | Remaining acceptance |
+|---|---|---|
+| Provider/account setup and inventory | Existing scoped API-key/OAuth setup, discovery/import and custom-model contracts; OpenCode live inventory previously worked. | Actual OpenCode inference and independent Codex login/inference remain unproven. Historical catalog success is not current availability. |
+| Physical sources → role Combos → `/models` | Existing editor/onboarding fixtures; new stock fixture exercises three single-source roles and rejects hidden Physical/source discovery. | Full installed keyboard authoring and broader catalog grouping/review remain separate gates. |
+| Consume JSON/SSE, tools, reasoning | Existing IR/client-dialect/tool/history fixtures plus stock OpenCode JSON/SSE. Independent SDK execution proves frozen operation/candidate diagnostics. | Complete live harness/modality coverage, including source-isolated tools/reasoning/multi-turn, is not established. |
+| Headless Unix operation and control | Daemon remained `ok`, control=serving=574 at the read-only preflight. Shared-budget source gate was previously installed; current group CAS/editor delta is not yet installed. | Install current build, exercise CLI and actual PTY; confirm frontend exit does not affect serving. |
+| Passive limits and recovery | Shared owner/generation, operation isolation, replay, restart, bounded local deadlines and memory/SQLite partial-field semantics have fixtures. New management tests cover stale/concurrent writes and same-owner readmission. | Combined installed management/recovery, high-contention recovery and wider provider evidence shapes remain open. No egress identity is inferred from profile equality. |
+| Portability and extensions | Private group configuration remains excluded from secret-free bundles; typed public failure diagnostics use independent-module proof rather than provider-name kernel branches. | C1–C6/SG closure, alternate databases, remote logging and hosted multi-writer sync are not implied. |
+| Resources and responsiveness | A saved installed baseline has five isolated direct/proxy JSON/SSE samples; no new dependency was added by this management delta. | Matched post-integration samples, saturation/soak and larger graphs remain open; short local runs are not a universal performance claim. |
+
+The original reference application database is not modified. No importer,
+automatic quota polling, identity rotation or bypass mechanism is part of this
+delivery. Source, deterministic, installed, PTY and live evidence are recorded
+separately in [cohort acceptance](OPENCODE_CODEX_ACCEPTANCE.md).
 
 The [main-workspace delivery](MAIN_WORKSPACE_ACCEPTANCE.md) replaces the
 inspector-first management path: Provider/Connection inventories and ordered

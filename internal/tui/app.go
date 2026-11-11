@@ -688,6 +688,8 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.Update(message.result)
 	case networkResultMsg:
 		return m, m.handleNetworkResult(message)
+	case quotaGroupResultMsg:
+		return m, m.handleQuotaGroupResultMessage(message)
 	case setupResultMsg:
 		return m, m.handleSetupResult(message)
 	case setupFormMsg:
@@ -972,7 +974,7 @@ func (m *app) updateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.mode == modeNetworkPicker {
 		return m, m.updateNetworkPickerKey(msg)
 	}
-	if m.mode == modeConfirm && m.network != nil && m.confirmMethod == "network_assignments.clear" {
+	if m.mode == modeConfirm && m.network != nil && (m.confirmMethod == "network_assignments.clear" || m.confirmMethod == "network_quota_groups.delete") {
 		return m, m.updateNetworkConfirmKey(msg)
 	}
 	if keyText == "esc" && (m.setupFormPending || m.pendingSetupInput || m.setupStartPending) && m.mode == modeBrowse {
@@ -1032,9 +1034,6 @@ func (m *app) updateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if keyText == "a" && m.form.method == "custom_models.upsert" && m.form.memberMode {
 			return m, m.openCustomConnectionPicker()
 		}
-		if keyText == "a" && m.form.method == "network_quota_groups.upsert" && m.form.memberMode {
-			return m, m.openQuotaGroupConnectionPicker()
-		}
 		if keyText == "enter" && m.form.active >= 0 && m.form.active < len(m.form.fields) {
 			key := m.form.fields[m.form.active].key
 			if key == "strategy" || key == "policy" {
@@ -1066,16 +1065,10 @@ func (m *app) updateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				return m, m.invokeSetup("auth.setup.advance", params)
 			}
 			m.pendingStrategyPicker = false
-			method := m.form.method
-			if method == "network_quota_groups.upsert" && m.network != nil {
-				m.form = nil
-				m.mode = modeNetworkPicker
-			} else {
-				m.mode = modeBrowse
-			}
+			m.mode = modeBrowse
 			m.loading = true
 			m.status = "saving…"
-			return m, m.scopeWorkspaceCommand(m.invoke(method, params), m.workspace)
+			return m, m.scopeWorkspaceCommand(m.invoke(m.form.method, params), m.workspace)
 		}
 		return m, cmd
 	}
@@ -1978,29 +1971,6 @@ func (m *app) openCustomConnectionPicker() tea.Cmd {
 	return nil
 }
 
-func (m *app) openQuotaGroupConnectionPicker() tea.Cmd {
-	if m.form == nil || m.form.method != "network_quota_groups.upsert" {
-		return nil
-	}
-	items, err := makeEntries("connections.list", m.raw[sectionConnections], m.providers)
-	if err != nil || len(items) == 0 {
-		m.status = "load connections before editing a quota group"
-		return nil
-	}
-	m.picker.ResetFilter()
-	clear(m.pickerSelected)
-	for _, id := range m.form.typedConnectionIDs {
-		m.pickerSelected[id] = true
-	}
-	m.pickerTarget = "quota-group-connections"
-	m.sourceItems = items
-	m.setPickerItems(items)
-	m.picker.GoToStart()
-	m.mode = modeSourcePicker
-	m.resize()
-	return nil
-}
-
 func (m *app) openModelWorkspace() tea.Cmd {
 	selected := m.dashboardEntry()
 	if selected == nil {
@@ -2027,7 +1997,7 @@ func (m *app) updateSourcePickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	switch keyText {
 	case "esc", "q":
-		if m.pickerTarget == "custom-connections" || m.pickerTarget == "quota-group-connections" {
+		if m.pickerTarget == "custom-connections" {
 			m.mode = modeForm
 			m.pickerTarget = ""
 			m.resize()
@@ -2039,7 +2009,7 @@ func (m *app) updateSourcePickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "ctrl+c":
 		return m, tea.Quit
 	case "enter":
-		if m.pickerTarget == "custom-connections" || m.pickerTarget == "quota-group-connections" {
+		if m.pickerTarget == "custom-connections" {
 			connectionIDs := make([]string, 0, len(m.pickerSelected))
 			for _, item := range m.sourceItems {
 				if selected := m.pickerSelected[item.key]; selected {
@@ -2049,7 +2019,7 @@ func (m *app) updateSourcePickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				}
 			}
 			if len(connectionIDs) == 0 {
-				m.status = "select at least one connection"
+				m.status = "assign the custom model to at least one connection"
 				return m, nil
 			}
 			m.form.typedConnectionIDs = connectionIDs
@@ -2586,6 +2556,9 @@ func (m *app) dashboardFrameHeights(total int) []int {
 func (m *app) renderMainView() string {
 	switch m.mode {
 	case modeNetworkPicker:
+		if m.network != nil && m.network.groups != nil {
+			return m.quotaGroupView()
+		}
 		return m.renderNetworkPicker()
 	case modeForm:
 		return m.renderForm()
@@ -2700,8 +2673,6 @@ func (m *app) renderForm() string {
 		}
 		if m.form.method == "custom_models.upsert" {
 			lines = append(lines, "", muted.Render("tab to assignments · a choose connections · d remove · only assigned accounts receive routes"))
-		} else if m.form.method == "network_quota_groups.upsert" {
-			lines = append(lines, "", muted.Render("tab to members · a choose connections · d remove · explicit membership only"))
 		} else {
 			lines = append(lines, "", muted.Render("tab to members · a add · d remove · K/J reorder"))
 		}
@@ -2733,9 +2704,17 @@ func (m *app) renderFooter(width int) string {
 		return lipgloss.NewStyle().Width(width).Render(m.command.View())
 	}
 	if m.mode == modeNetworkPicker {
+		help := "j/k move · / filter · Enter apply profile · d clear with confirmation · g quota groups · Esc return"
+		if m.network != nil && m.network.groups != nil {
+			if m.network.groups.form != nil {
+				help = "Tab fields/members · Space toggle · Ctrl-S save · Esc cancel"
+			} else {
+				help = "j/k move · / search · n create · e edit · d delete · Esc back"
+			}
+		}
 		return lipgloss.JoinVertical(lipgloss.Left,
 			lipgloss.NewStyle().Width(width).Render(muted.Render(status)),
-			lipgloss.NewStyle().Width(width).Render(muted.Render("j/k move · / filter · Enter apply profile · d clear with confirmation · Esc return")),
+			lipgloss.NewStyle().Width(width).Render(muted.Render(help)),
 		)
 	}
 	if m.mode == modeForm && m.form != nil && m.form.setup != nil {

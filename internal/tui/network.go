@@ -34,6 +34,7 @@ type networkPickerState struct {
 	pending        bool
 	ready          bool
 	saving         bool
+	groups         *quotaGroupManagerState
 }
 
 type networkResultMsg struct {
@@ -205,6 +206,10 @@ func (m *app) handleNetworkResult(message networkResultMsg) tea.Cmd {
 	return nil
 }
 
+func (m *app) handleQuotaGroupResultMessage(message quotaGroupResultMsg) tea.Cmd {
+	return m.handleQuotaGroupResult(message)
+}
+
 func (m *app) closeNetworkPicker() {
 	if m.network != nil {
 		m.focus = m.network.parentFocus
@@ -225,6 +230,13 @@ func (m *app) updateNetworkPickerKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	state := m.network
+	if state.groups != nil {
+		if msg.String() == "ctrl+c" {
+			m.closeNetworkPicker()
+			return tea.Quit
+		}
+		return m.updateQuotaGroupKey(msg)
+	}
 	if msg.String() == "ctrl+c" {
 		m.closeNetworkPicker()
 		return tea.Quit
@@ -242,6 +254,8 @@ func (m *app) updateNetworkPickerKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.status = "network selection closed"
 		m.closeNetworkPicker()
 		return nil
+	case "g":
+		return m.openQuotaGroups()
 	case "enter":
 		if !state.ready {
 			return nil
@@ -266,12 +280,6 @@ func (m *app) updateNetworkPickerKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.confirmParams = map[string]any{"connectionID": state.connectionID}
 		m.mode = modeConfirm
 		return nil
-	case "g":
-		m.form = newQuotaGroupForm()
-		m.mode = modeForm
-		m.status = "new quota group · add connections with a, save with ctrl+s, cancel with esc"
-		m.resize()
-		return nil
 	case "h", "l", "tab", "shift+tab", "[", "]", "q":
 		// This context has one list; block navigation resumes after Esc.
 		return nil
@@ -289,6 +297,9 @@ func (m *app) updateNetworkConfirmKey(msg tea.KeyPressMsg) tea.Cmd {
 	switch msg.String() {
 	case "y", "Y", "enter":
 		m.mode = modeNetworkPicker
+		if m.confirmMethod == "network_quota_groups.delete" {
+			return m.confirmQuotaGroupDelete()
+		}
 		return m.invokeNetworkMutation("network_assignments.clear", "")
 	case "n", "N", "esc", "q":
 		m.mode = modeNetworkPicker
@@ -323,6 +334,9 @@ func (m *app) renderNetworkPicker() string {
 	if state == nil {
 		return "Network profiles unavailable · Esc returns"
 	}
+	if state.groups != nil {
+		return m.quotaGroupView()
+	}
 	current := state.current
 	if current == "" {
 		current = "inherited (no assignment)"
@@ -335,7 +349,7 @@ func (m *app) renderNetworkPicker() string {
 	lines := []string{
 		lipgloss.NewStyle().Bold(true).Render("Network profile · " + state.connectionName + " (" + state.connectionID + ")"),
 		"Current assignment: " + current,
-		muted.Render("j/k navigate · / filter · Enter apply · d clear with confirmation · g add quota group · Esc return"),
+		muted.Render("j/k navigate · / filter · Enter apply · d clear with confirmation · g quota groups · Esc return"),
 		m.picker.View(),
 	}
 	if selected, ok := m.picker.SelectedItem().(entry); ok {

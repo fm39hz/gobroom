@@ -1,5 +1,36 @@
 # OpenCode Free / Codex cohort
 
+## Current integration checkpoint — 2026-11-11
+
+Shared quota ownership/persistence and typed frozen execution diagnostics are
+committed in the Task 4/5A series. The management continuation now uses shared
+typed group DTOs across daemon, CLI and TUI: explicit config revision (including
+zero), expected ownership generation, strict mutation validation and existing
+network-config CAS. Unprivileged HTTP management cannot mutate it; host-local
+group bindings are omitted from portable bundles. Same-owner re-admission
+restores accepted durable evidence rather than forgetting it until restart.
+
+The contextual network workspace supports group search/create/edit/delete,
+safe connection selection, all-member prefill, cancel, stale-save conflicts,
+and back/reopen reply fencing. Text entry does not consume printable shortcut
+letters; Tab selects fields/members, Space toggles members and Ctrl-S saves.
+Revisions survive JSON binding above the floating-point exact integer range.
+
+`TestStockOpenCodeConstraintWorkflow` uses stock modules with local fake
+upstream and three single-source roles. It exercises configured `/models`
+exposure, JSON/SSE, actual measured quota headers, admitted sibling suppression,
+unrelated source success, restart and unquantified free refusal without numeric
+quota fabrication. A connection preference header is NOT treated as a source
+pin: isolation is expressed by the model graph itself.
+
+Coordinator verification: full root tests, focused race, vet and separate-module
+suite passed. Small-model workers edited disjoint scopes and did not compile;
+the coordinator integrated and ran every Go gate. Focused review found no
+blocking functional issue. Installed CLI/actual PTY and new live acceptance are
+separate gates, not implied by these fixtures. Cross-protocol live tooling,
+reasoning/media and matched resource acceptance remain open; no M15 closure or
+drop-in parity is claimed.
+
 Execution started 2026-11-05. This document distinguishes source precedent,
 deterministic tests, installed behavior and actual upstream evidence. It does
 not declare either integration usable before its live acceptance gates pass.
