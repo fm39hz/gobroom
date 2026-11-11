@@ -158,7 +158,7 @@ func RegisterChatGenerate(catalog *extensions.Catalog, registry *Registry) error
 		EventSchemaRefs: []extensions.Ref{eventRef}, ResourceBounds: DefaultResourceBounds(), ReplaySafety: ReplayOnRejection,
 		ValidateRequest: validateChatRequest,
 		CompileRequirements: func(request normalize.Request) ([]normalize.FeatureRequirement, error) {
-			return append([]normalize.FeatureRequirement(nil), request.Requirements...), nil
+			return normalize.CompileImageInputRequirements(request)
 		},
 	})
 }
@@ -589,6 +589,7 @@ func (s *Snapshot) PrepareWithArtifactBodies(ctx context.Context, request normal
 	if ctx == nil {
 		return Prepared{}, fmt.Errorf("operation preparation requires a context")
 	}
+	request.Requirements = normalize.ExplicitFeatureRequirements(request.Requirements)
 	ref := extensions.Ref{Kind: "operation", ID: string(request.Operation), ContractVersion: request.OperationContractVersion}
 	definition, ok := s.Resolve(ref)
 	if !ok {
@@ -693,7 +694,7 @@ func (s *Snapshot) PrepareWithArtifactBodies(ctx context.Context, request normal
 	for i, artifact := range request.Artifacts {
 		artifacts[i] = artifact.Clone()
 	}
-	return Prepared{Ref: ref, InputPayload: append(json.RawMessage(nil), payload...), Requirements: requirements, ReplaySafety: definition.ReplaySafety, ResourceBounds: definition.ResourceBounds, Artifacts: artifacts, ArtifactFacts: cloneArtifactFacts(facts)}, nil
+	return Prepared{Ref: ref, InputPayload: append(json.RawMessage(nil), payload...), Requirements: normalize.CompiledFeatureRequirements(requirements, request.Requirements), ReplaySafety: definition.ReplaySafety, ResourceBounds: definition.ResourceBounds, Artifacts: artifacts, ArtifactFacts: cloneArtifactFacts(facts)}, nil
 }
 
 func (s *Snapshot) prepareArtifactFacts(ctx context.Context, request normalize.Request, definition Definition, openBody ArtifactBodyOpener) ([]normalize.ArtifactFacts, error) {

@@ -25,6 +25,9 @@ func NewBuiltinPrimitiveRegistry() (*PrimitiveRegistry, error) {
 	if err := kernel.RegisterBuiltinStrategyExtensions(r.catalog); err != nil {
 		return nil, fmt.Errorf("register built-in strategies: %w", err)
 	}
+	if err := kernel.RegisterBuiltinFeatureExtensions(r.catalog); err != nil {
+		return nil, fmt.Errorf("register built-in features: %w", err)
+	}
 	primitives := []struct {
 		kind PrimitiveKind
 		ids  []string

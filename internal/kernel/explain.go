@@ -45,7 +45,7 @@ func (k *Kernel) ExplainCompatibility(ctx context.Context, model string, request
 	if request.OperationContractVersion == 0 {
 		request.OperationContractVersion = 1
 	}
-	externalRequirements := append([]normalize.FeatureRequirement(nil), request.Requirements...)
+	externalRequirements := normalize.ExplicitFeatureRequirements(request.Requirements)
 	prepared, err := k.prepareOperation(ctx, &request)
 	if err != nil {
 		return nil, err

@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/fm39hz/gobroom/internal/extensions"
+	"github.com/fm39hz/gobroom/internal/normalize"
 )
 
 // FeatureEvaluator evaluates one namespaced hard requirement against the
@@ -29,7 +30,7 @@ type featureRegistration struct {
 const FeatureEvaluatorKind = "feature-evaluator"
 
 func NewFeatureRegistry() *FeatureRegistry {
-	return &FeatureRegistry{evaluators: map[extensions.Ref]featureRegistration{}}
+	return &FeatureRegistry{evaluators: map[extensions.Ref]featureRegistration{normalize.ImageInputFeatureRef(): {evaluator: imageInputFeature{}}}}
 }
 
 func (r *FeatureRegistry) Register(ref extensions.Ref, evaluator FeatureEvaluator) error {

@@ -133,7 +133,7 @@ Modality details include accepted formats and route constraints where known:
 ```text
 image input:
   support: native
-  formats: [png, jpeg, webp]
+  formats: [image/png, image/jpeg, image/webp]
   maxItems: 20
 
 PDF input:
@@ -611,14 +611,50 @@ Example extension:
 8. Add adaptive source policies only after eligibility is correct.
 9. Complete Physical profile, comparison, filter and reverse-reference UX.
 
+## Image MIME admission
+
+The versioned `feature-evaluator:input.image@1` primitive owns image MIME
+constraints. Chat operation preparation derives typed `mediaTypes` and
+`unknown` facts from canonical image parts and typed ingress bindings. MIME
+declarations and data-URL headers are parsed with Go's standard MIME/URL
+libraries; payloads are not decoded and remote URLs are not fetched. File
+extensions, query strings and provider/model names never supply MIME evidence.
+Plain text and tool documentation containing `data:image/...` do not become
+image inputs. Vision detection and MIME compilation share the same typed image
+parts, including canonical prompt parts.
+
+A nonempty source `Formats` list is a finite allowlist of concrete image MIME
+types. Every known requested type must fit; a request containing unknown image
+formats cannot satisfy a finite list. Empty `Formats` declares no additional
+format constraint, so ordinary native-support admission remains in effect.
+That is an admission policy, not evidence that every image format was tested.
+Unknown/unsupported/conditional/emulated image support still fails hard
+eligibility. MIME parameters, aliases such as `jpg`, wildcard formats and
+image-size/count/quality negotiation are not inferred. MIME comparison uses
+the canonical type; MIME parameter negotiation remains outside this version.
+
+Operation preparation owns private requirement provenance. Recompilation after
+a transform replaces previously derived facts while preserving requirements
+explicitly declared by callers or modules, including transforms. A compiler
+does not need to echo explicit requirements to preserve them. Provenance
+survives canonical cloning and is not a client JSON field. This applies to
+all operation compilers and artifact-derived features, not just image input.
+
+The scheduler consumes the existing feature registry, exact evaluator version
+and route evidence. Providers contribute evidence through their ordinary model
+profiles; no provider-specific branch or parallel routing controller is added.
+Custom operation modules can reuse `provider.CompileImageInputRequirements`,
+`provider.ImageInputConstraints` and `provider.ImageInputFeatureRef` from the
+public SDK instead of repeating MIME/ingress parsing.
+
 ## Remaining boundaries
 
 - A capability marked `conditional` has no general condition evaluator yet;
   emulated transformations are not planned by the kernel. Both are therefore
   excluded from hard eligibility rather than treated as native.
-- Profile format/parameter details are retained as evidence, but eligibility
-  currently gates on support state and token limits; it does not yet negotiate
-  every provider-specific format or parameter constraint.
+- Image MIME allowlists have a versioned feature evaluator. Other modality,
+  item-count, size, quality and provider-specific parameter constraints remain
+  evidence until their corresponding evaluator/codec contract is implemented.
 - A user assertion is explicit evidence for a manually grouped alias, not an
   independently verified claim. The TUI exposes fidelity so the user can
   correct that assertion; compatible/dynamic sources require explicit policy.

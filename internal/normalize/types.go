@@ -82,6 +82,7 @@ type RequestMutationSet struct {
 type FeatureRequirement struct {
 	Ref         extensions.Ref  `json:"ref"`
 	Constraints json.RawMessage `json:"constraints,omitempty"`
+	derived     bool
 }
 
 // PromptPlan keeps instructions distinct from the conversation transcript.

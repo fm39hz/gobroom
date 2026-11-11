@@ -66,6 +66,10 @@ func TestStockOpenCodeImageCapabilityCells(t *testing.T) {
 			inventory: `{"data":[{"id":"glm-5.3-flash-free"}]}`,
 		},
 		{
+			name: "discovered image format mismatch",
+			inventory: `{"data":[{"id":"glm-5.3-flash-free","modalities":{"input":["text","image/jpeg"]}}]}`,
+		},
+		{
 			name:        "custom explicitly unsupported image",
 			customModel: true, wantUpstreamID: "explicit-image-negative-model",
 		},

@@ -166,7 +166,7 @@ func (k *Kernel) Execute(ctx context.Context, req NormalizedRequest, credential 
 		ctx, cancel = context.WithTimeoutCause(ctx, time.Duration(definition.ResourceBounds.DeadlineMillis)*time.Millisecond, ErrOperationDeadline)
 		defer cancel()
 	}
-	externalRequirements := append([]normalize.FeatureRequirement(nil), req.Requirements...)
+	externalRequirements := normalize.ExplicitFeatureRequirements(req.Requirements)
 	preparedOperation, err := k.prepareOperation(ctx, &req)
 	if err != nil {
 		return err

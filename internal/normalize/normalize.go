@@ -118,6 +118,11 @@ func Map(path string, headers http.Header, body map[string]any) (Result, error) 
 	r.Session = SessionContext{ID: stringValue(headers.Get("x-session-id")), Client: headers.Get("user-agent"), Conversation: stringValue(body["conversation_id"])}
 	r.Continuity = normalizeContinuity(body)
 	r.Modalities = detectModalities(body)
+	images, err := requestImageParts(r)
+	if err != nil {
+		return Result{}, err
+	}
+	r.Modalities.Vision = len(images) > 0
 	for k, v := range body {
 		if format == FormatOpenAIChat && k == "stream_options" {
 			continue
@@ -941,7 +946,6 @@ func detectModalities(body map[string]any) Modalities {
 		switch v := value.(type) {
 		case map[string]any:
 			t := strings.ToLower(stringValue(v["type"]))
-			result.Vision = result.Vision || t == "image" || t == "image_url" || t == "input_image"
 			result.AudioInput = result.AudioInput || t == "audio" || t == "input_audio" || t == "audio_url"
 			result.VideoInput = result.VideoInput || t == "video" || t == "input_video" || t == "video_url"
 			result.PDF = result.PDF || t == "file" || t == "document" || t == "input_file" || strings.Contains(strings.ToLower(stringValue(v["media_type"])), "pdf")
@@ -954,7 +958,6 @@ func detectModalities(body map[string]any) Modalities {
 			}
 		case string:
 			lower := strings.ToLower(v)
-			result.Vision = result.Vision || strings.Contains(lower, "data:image/")
 			result.AudioInput = result.AudioInput || strings.Contains(lower, "data:audio/")
 			result.PDF = result.PDF || strings.Contains(lower, "data:application/pdf")
 		}
