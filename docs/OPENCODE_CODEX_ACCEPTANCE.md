@@ -100,6 +100,14 @@ usable, and the explicit negative profile is checked after storage. Unknown
 support is not relabelled unsupported. These are local PNG-input fixtures, not
 live vision, output media or every MIME/transport/cross-protocol combination.
 
+The installed `ea05c86` status exposes daemon-owned Go runtime counters on
+demand. The actual CLI passed the healthy-status/runtime projection check at
+control=serving=578. Five process runs passed with all 6,000 direct/proxy responses
+valid, daemon goroutines 32 idle/38 held/34–35 immediately after, and no new
+background collector. Source full tests, vet, focused race/count3 and the
+external-module suite passed; see [measurement scope](PROCESS_PERFORMANCE_ACCEPTANCE.md).
+No additional live OpenCode inference was issued for these fixtures or metrics.
+
 The quota editor follow-up at `8ae6f38` fixes empty membership after toggling
 the last connection off and uses the existing Bubbles viewport for large
 account lists. Both bugs have observed RED/GREEN regressions. The full TUI

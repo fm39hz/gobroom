@@ -93,10 +93,10 @@ capabilities. The [cohort evidence](OPENCODE_CODEX_ACCEPTANCE.md) distinguishes
 these gates from live usability: OpenCode's actual catalog/import works but the
 first inference returned a free-usage error; Codex awaits independent user login.
 Existing roles and the original database are preserved. Full live/harness,
-TUI-authoring and matched resource gates remain open; this does not close M15
+TUI-authoring and broader resource gates remain open; this does not close M15
 or establish drop-in parity.
 
-## Current checkpoint — 2026-10-27
+## Historical integration checkpoint — 2026-10-27
 
 The next product axis is a small maintained live-provider cohort alongside core
 conformance, not deferred until M15 closes. [Provider E2E acceptance](PROVIDER_E2E_ACCEPTANCE.md)

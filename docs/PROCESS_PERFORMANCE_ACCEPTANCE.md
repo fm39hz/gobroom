@@ -27,6 +27,32 @@ bound. The workload uses a local fake upstream and ordinary transport; it does
 not measure live OpenCode TLS, goroutines/allocations, saturation, long streams,
 large configuration graphs or soak behavior.
 
+## Runtime-counter checkpoint — 2026-11-11
+
+Installed `ea05c86` (SHA256
+`04148f91103fab17d75e2abdc6192a15dc99677b303f8083b8d6cd486f9871a5`)
+passed five repetitions with the same 3s/case, 100req/s direct/proxy JSON/SSE
+settings. All 6,000 responses were semantically valid; half are the direct
+upstream baseline and half traverse the daemon. Receipt:
+`.superpowers/sdd/2026-11-05-opencode-reference-provider/nov11-runtime-process.log`.
+
+| Observation | Result |
+|---|---:|
+| Median idle / sampled peak / immediate after RSS, MiB | 31.96 / 36.97 / 35.84 |
+| Median held-stream IPC, ms | 0.560 |
+| Daemon goroutines, idle / held stream / immediate after | 32 / 38 / 34–35 |
+| Median heap object bytes, idle / held / after, MiB | 2.77 / 2.88 / 4.11 |
+| Median cumulative allocated-byte delta per measured interval, MiB | 81.31 |
+| Median JSON / SSE proxy p95, ms | 2.424 / 2.796 |
+
+Each repetition starts a new process. The allocation interval includes 600
+proxied requests, a held-stream request and control/persistence activity; it is
+not 81.31 MiB of retained memory. GOMAXPROCS was 8. No forced GC or quiescence
+wait was used. The short after-load samples do not establish long-lived pool
+retention, a goroutine leak bound or saturation. They exercise ordinary HTTP
+transport with a fake upstream, not the active OpenCode TLS profile. Differences
+from earlier runs on the shared host are descriptive, not a speedup claim.
+
 ## Harness and earlier baseline
 
 The follow-up runtime-counter gate adds a typed `runtime` object to the existing
