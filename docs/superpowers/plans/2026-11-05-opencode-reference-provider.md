@@ -32,14 +32,26 @@ is deliberately owned by Task 4, not a classifier-supplied subject identifier.
 Tests, installed receipts and source caveats are in
 [cohort acceptance](../../OPENCODE_CODEX_ACCEPTANCE.md).
 
-2026-11-11 continuation: Task 4 and Task 5A source gates are committed and
-verified; Task 5B CAS/CLI/contextual TUI is integrated with coordinator-only
-builds, fenced mutations, exact revisions and real handler/IPC tests. The stock
-Task 6 combined constraint fixture now covers source-isolated JSON/SSE,
-discovery exposure, sibling suppression, unrelated routing and restart.
-Installed/PTY and the remaining tools/reasoning/media/live/resource cells stay
-open until their own evidence is recorded. The full goal is not narrowed to
-these completed source gates; see the updated [product snapshot](../../PRODUCT_STATUS.md).
+2026-11-11 continuation at HEAD `b48decf`: Task 4 and Task 5A source gates are
+committed and verified; Task 5B CLI/TUI mutation fencing and exact revisions
+are integrated. `TestStockOpenCodeConstraintWorkflow` passes with a local fake
+upstream. Receipts in
+`.superpowers/sdd/2026-11-05-opencode-reference-provider/nov11-*.log` record
+full `go test ./...`, focused race, vet, external-module, installation and
+installed CLI workflow/refusal checks passing. The installed TUI passed a
+keyboard navigation/form-entry/cancel/back/quit smoke without saving config;
+the independent daemon remained healthy at revision575 afterward. Five short
+process-resource repetitions passed with 6,000 valid responses and no invalid
+bodies. This closes the short baseline gate, not saturation/soak acceptance.
+
+One actual live OpenCode call returned HTTP 503 `no_route` in 0.486590s. The
+recorded result is `scopeKnown=false`, `resetAuthority=local`,
+`localRetryAt=2026-11-12T07:00:00.572066065+07:00`, `nextAction=wait`; cause and
+scope remain unknown. This is neither live success nor evidence of an IP or
+account quota or authoritative upstream reset. Execution stopped immediately,
+with no identity rotation, retry or state clear. Live acceptance and broader
+resource evidence remain pending; see the updated
+[acceptance record](../../OPENCODE_CODEX_ACCEPTANCE.md) and [product snapshot](../../PRODUCT_STATUS.md).
 
 ### Design decisions
 

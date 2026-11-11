@@ -1,5 +1,34 @@
 # Installed daemon process measurement
 
+## Integration checkpoint — 2026-11-11
+
+Installed source `b48decf` (binary SHA256
+`9f4fa368b5be808519fda81f719d2fc73e2017e1cc330e3ca6e5aeed8b9d9e7d`)
+passed five repetitions of the existing process harness, 3s/case at 100req/s,
+four JSON/SSE direct/proxy cases per repetition. All 6,000 responses passed
+semantic validation. No daemon instrumentation or dependency was added.
+
+| Median across five runs | Nov 6 saved baseline | Nov 11 installed binary |
+|---|---:|---:|
+| Idle RSS, MiB | 35.32 | 33.73 |
+| Sampled peak RSS, MiB | 38.46 | 38.33 |
+| Immediate after-load RSS, MiB | 38.00 | 37.61 |
+| Held-stream IPC status, ms | 0.527 | 0.653 |
+| JSON proxy p95, ms | 3.303 | 2.778 |
+| SSE proxy p95, ms | 3.298 | 2.905 |
+
+The saved baseline binary SHA256 is
+`bd3142fb87c5464904f62dadc9e94a20436f38968f5a212a8df3b93b0ffe6471`.
+Raw receipts are local ignored `resource-baseline.log` and `nov11-resource.log`
+under `.superpowers/sdd/2026-11-05-opencode-reference-provider/`.
+The runs use the same harness/settings on different dates on a shared host.
+These descriptive medians do not establish a speedup or statistical regression
+bound. The workload uses a local fake upstream and ordinary transport; it does
+not measure live OpenCode TLS, goroutines/allocations, saturation, long streams,
+large configuration graphs or soak behavior.
+
+## Harness and earlier baseline
+
 This implements the [design](superpowers/specs/2026-10-25-process-performance-design.md)
 and [plan](superpowers/plans/2026-10-25-process-performance.md). Unlike `make perf`,
 the installed daemon is a separate OS process: its RSS/CPU exclude the generator

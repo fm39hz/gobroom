@@ -2,6 +2,31 @@
 
 ## Current integration checkpoint — 2026-11-11
 
+At HEAD `b48decf`, fenced quota-group mutations are implemented across the CLI
+and TUI, and the stock fake-upstream constraint workflow passes. Verification
+receipts under
+`.superpowers/sdd/2026-11-05-opencode-reference-provider/nov11-*.log` record
+`go test ./...`, focused race, `go vet ./...`, the external-module suite,
+`make install-all`, and installed CLI workflow/refusal checks as passing.
+The installed default TUI also passed a keyboard smoke: connection → network
+picker → quota groups → create draft, entering `alpha`, cancel, back and quit.
+No draft was saved. After exit, the independent daemon remained `ok` with
+control=serving=575 and no persistence failures/drops. This is a navigation and
+cancel smoke; fixture tests and the installed CLI separately cover mutations.
+
+The installed `b48decf` binary passed five process-resource repetitions
+(`nov11-resource.log`): four local workloads per repetition, 3s/case at 100req/s,
+6,000 semantically valid responses and zero invalid bodies. Median idle/sample
+peak/immediate-after RSS was 33.73/38.33/37.61MiB; held-stream IPC median was
+0.653ms. See [measurement limits](PROCESS_PERFORMANCE_ACCEPTANCE.md).
+
+One actual live OpenCode call returned HTTP 503 `no_route` in 0.486590s. Its
+recorded interpretation is `scopeKnown=false`, `resetAuthority=local`,
+`localRetryAt=2026-11-12T07:00:00.572066065+07:00`, `nextAction=wait`.
+Cause and scope are unknown: this does not establish a live success, an IP or
+account quota, or an authoritative upstream reset. The run stopped immediately;
+there was no identity rotation, retry or state clear.
+
 Shared quota ownership/persistence and typed frozen execution diagnostics are
 committed in the Task 4/5A series. The management continuation now uses shared
 typed group DTOs across daemon, CLI and TUI: explicit config revision (including
@@ -26,10 +51,10 @@ pin: isolation is expressed by the model graph itself.
 Coordinator verification: full root tests, focused race, vet and separate-module
 suite passed. Small-model workers edited disjoint scopes and did not compile;
 the coordinator integrated and ran every Go gate. Focused review found no
-blocking functional issue. Installed CLI/actual PTY and new live acceptance are
-separate gates, not implied by these fixtures. Cross-protocol live tooling,
-reasoning/media and matched resource acceptance remain open; no M15 closure or
-drop-in parity is claimed.
+blocking functional issue. Installed CLI/actual PTY and the short process run
+have their own receipts above. Cross-protocol live tooling, reasoning/media,
+independent Codex login and broader resource acceptance remain open; no M15
+closure or drop-in parity is claimed.
 
 Execution started 2026-11-05. This document distinguishes source precedent,
 deterministic tests, installed behavior and actual upstream evidence. It does
