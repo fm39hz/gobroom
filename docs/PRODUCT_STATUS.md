@@ -10,18 +10,19 @@ milestone status, [use cases](USE_CASES.md) own product acceptance, and
 The dated receipts below remain historical evidence, not current whole-product
 acceptance. The reference-provider continuation has committed shared budget
 ownership/persistence and typed public refusal context; the CLI/TUI management
-integration is undergoing fresh verification. Only the coordinator runs builds
+integration has passed source and installed-client verification at `b48decf`.
+Only the coordinator runs builds
 and tests; small-model agents edit disjoint frontend/test scopes.
 
 | Journey | Evidence now | Remaining acceptance |
 |---|---|---|
 | Provider/account setup and inventory | Existing scoped API-key/OAuth setup, discovery/import and custom-model contracts; OpenCode live inventory previously worked. | Actual OpenCode inference and independent Codex login/inference remain unproven. Historical catalog success is not current availability. |
 | Physical sources → role Combos → `/models` | Existing editor/onboarding fixtures; new stock fixture exercises three single-source roles and rejects hidden Physical/source discovery. | Full installed keyboard authoring and broader catalog grouping/review remain separate gates. |
-| Consume JSON/SSE, tools, reasoning | Existing IR/client-dialect/tool/history fixtures plus stock OpenCode JSON/SSE. Independent SDK execution proves frozen operation/candidate diagnostics. | Complete live harness/modality coverage, including source-isolated tools/reasoning/multi-turn, is not established. |
-| Headless Unix operation and control | Daemon remained `ok`, control=serving=574 at the read-only preflight. Shared-budget source gate was previously installed; current group CAS/editor delta is not yet installed. | Install current build, exercise CLI and actual PTY; confirm frontend exit does not affect serving. |
-| Passive limits and recovery | Shared owner/generation, operation isolation, replay, restart, bounded local deadlines and memory/SQLite partial-field semantics have fixtures. New management tests cover stale/concurrent writes and same-owner readmission. | Combined installed management/recovery, high-contention recovery and wider provider evidence shapes remain open. No egress identity is inferred from profile equality. |
+| Consume JSON/SSE, tools, reasoning | Stock daemon fixtures now cover caller tool schema, fragmented arguments, reasoning effort/output and two-turn tool-result/session history. Separate fallback cases prove precommit independent-source selection and accepted/committed non-replay. | Complete live harness/modality coverage, including source-isolated tools/reasoning/multi-turn, is not established. |
+| Headless Unix operation and control | Installed group CAS/CLI mutation workflow passed on an isolated daemon. Actual PTY navigation/form-entry/cancel/back/quit passed; daemon remained `ok`, control=serving=575 after frontend exit with no persistence failures/drops. | Broader installed keyboard authoring and recovery remain separate gates. |
+| Passive limits and recovery | Shared owner/generation, operation isolation, replay, restart, bounded local deadlines and memory/SQLite partial-field semantics have fixtures. Management tests cover stale/concurrent writes and same-owner readmission; an independent module composes its own opaque auth/error schema with shared-budget controls through the public SDK. | High-contention recovery, combined installed recovery and wider provider evidence shapes remain open. No egress identity is inferred from profile equality. |
 | Portability and extensions | Private group configuration remains excluded from secret-free bundles; typed public failure diagnostics use independent-module proof rather than provider-name kernel branches. | C1–C6/SG closure, alternate databases, remote logging and hosted multi-writer sync are not implied. |
-| Resources and responsiveness | A saved installed baseline has five isolated direct/proxy JSON/SSE samples; no new dependency was added by this management delta. | Matched post-integration samples, saturation/soak and larger graphs remain open; short local runs are not a universal performance claim. |
+| Resources and responsiveness | Five post-integration process runs passed: 6,000 valid local JSON/SSE responses; median idle/peak RSS 33.73/38.33 MiB, held-stream IPC 0.653 ms. Same harness/settings as the saved baseline, different dates on a shared host. | Saturation/soak, allocations/goroutines, active provider TLS and larger graphs remain open; short local runs are not a universal performance claim. |
 
 The original reference application database is not modified. No importer,
 automatic quota polling, identity rotation or bypass mechanism is part of this

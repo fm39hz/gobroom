@@ -53,6 +53,16 @@ with no identity rotation, retry or state clear. Live acceptance and broader
 resource evidence remain pending; see the updated
 [acceptance record](../../OPENCODE_CODEX_ACCEPTANCE.md) and [product snapshot](../../PRODUCT_STATUS.md).
 
+Task 6 continuation: named stock-daemon conversation and fallback fixtures now
+exercise caller tool schemas, fragmented arguments, reasoning effort/output,
+two-turn history/session correlation, precommit rejection, skipped shared-budget
+sibling, committed text interruption and accepted buffered-tool non-replay.
+The independent external module exercises admitted quota ownership with its own
+opaque auth and error schema using public SDK types alone. The profile's tool
+buffering means an interrupted tool-only segment is not labelled committed
+output. Signature/history variants, supported/unsupported media, broader
+cross-protocol composition and live harness cells remain explicit open work.
+
 ### Design decisions
 
 - **Chosen approach:** extend existing typed primitives only where independent fixtures demonstrate a missing contract; keep OpenCode endpoint, session encoding, catalog interpretation and response semantics in its module.

@@ -56,6 +56,42 @@ have their own receipts above. Cross-protocol live tooling, reasoning/media,
 independent Codex login and broader resource acceptance remain open; no M15
 closure or drop-in parity is claimed.
 
+### Conversation and fallback continuation
+
+`TestStockOpenCodeComboConversationToolsAndReasoning` exercises the stock
+daemon through configured discovery, Physical and public Combo routes. The
+fake upstream observes the caller's unchanged tool schema and reasoning effort;
+public SSE carries reasoning and fragmented tool arguments. A second request
+preserves caller tool-result correlation and history with the same scoped
+provider session. Each response requires a finish reason and exactly one
+terminal marker. This proves the local two-turn contract, not a live harness,
+reasoning signature round trip or all supported modalities.
+
+`TestReferenceProviderFallbackCommitBoundary` uses fresh daemon state per case.
+A measured precommit rejection skips the admitted exhausted sibling and reaches
+an independent connection. Interrupted visible text cannot replay; an accepted
+but buffered tool segment fails with `effect=accepted`, `retry=retry_never`
+and no sibling/independent dispatch. OpenCode validates fragmented tool names
+before publishing the segment, so that latter case is not labelled committed
+tool output. Existing kernel cross-protocol committed-tool fixtures remain a
+separate evidence layer.
+
+`TestIndependentProviderQuotaSubject` lives in the separate external-module
+consumer and imports only the public daemon/provider SDK. An opaque-ticket auth
+flow and a distinct `AllowanceSpent` error schema use configured header signals
+for the `daily` budget. Explicit group CRUD admits two connections; a measured
+response suppresses the uncalled sibling with known shared-group diagnostics,
+while an unrelated connection still returns validated assistant output. Removing
+the explicit membership releases the uncalled sibling. This is independent
+module proof with local fixtures, not a second live provider acceptance.
+
+The quota editor follow-up at `8ae6f38` fixes empty membership after toggling
+the last connection off and uses the existing Bubbles viewport for large
+account lists. Both bugs have observed RED/GREEN regressions. The full TUI
+suite passed; `make install-all`, installed CLI CRUD on an isolated database
+and a real 80×24 PTY draft/member-scroll/cancel walkthrough passed. The daemon
+remained `ok` at control=serving=576 after installation; no draft was saved.
+
 Execution started 2026-11-05. This document distinguishes source precedent,
 deterministic tests, installed behavior and actual upstream evidence. It does
 not declare either integration usable before its live acceptance gates pass.
