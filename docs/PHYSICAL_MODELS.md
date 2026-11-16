@@ -1,5 +1,12 @@
 # Physical model contract
 
+Management/lifecycle direction is governed by the
+[Physical-first spec](superpowers/specs/2026-11-16-physical-first-management.md).
+Its automatic membership and task-oriented UI are planned, not implied by the
+implemented semantic/eligibility contract below. Older user-grouping steps in
+this document are superseded as routine onboarding; identity correction remains
+a user action over automatically maintained Physical models.
+
 Status: implemented core contract with bounded execution semantics. Typed
 Physical and Combo persistence, request-requirement compilation, TokenLimits,
 identity revision, source fidelity/evidence and declared/guaranteed/available

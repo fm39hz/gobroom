@@ -3,6 +3,10 @@
 GoBroom is a lightweight, portable AI gateway daemon for people who use many
 providers but want one clean way to configure, compose and serve models.
 
+The normative lifecycle/interaction contract is the
+[Physical-first management spec](superpowers/specs/2026-11-16-physical-first-management.md).
+This vision describes the target; current implementation evidence is separate.
+
 > Bring provider connections together, turn physical models into useful
 > abstractions, and expose only the names you choose through a fast,
 > OpenAI-compatible endpoint.
@@ -17,8 +21,9 @@ process running.
 
 ```text
 configure provider and connection
-  -> test endpoint/auth and discover provider model sources
-  -> map equivalent source routes into a physical model identity
+  -> manually trigger Discover/Reconcile
+  -> daemon assigns discovered sources to physical models
+  -> manage physical models and their source membership
   -> compose physical/combo models into role/use-case combos
   -> expose a model directly when clients should see it
   -> use one compatible endpoint
@@ -27,11 +32,14 @@ configure provider and connection
 For example, provider sources such as `xkiro/qwen/qwen3.7-max:free`,
 `ocg/qwen3.7-max` and `g4f/Qwen:qwen3.7-max` can be variants of the single
 physical model `qwen-3.7-max`. Prefixes and upstream spelling identify source
-routes; they do not define separate user-managed models. Discovery is a starting
-point, not an authority: matching may suggest canonical identities, but users
-must be able to review and correct it. Reordering and search should be
-keyboard-first and practical in the TUI; the CLI must also support automation
-and headless administration.
+routes; they do not define separate user-managed models. Users manage Physical
+models. Raw provider catalogs and their source records are internal provider /
+connection data; source membership belongs under its Physical model. Users
+manually trigger Discover/Reconcile for now. The daemon then assigns sources
+and creates Physical models automatically, without per-model import approval or
+grouping suggestions. Reordering and search should be keyboard-first and
+practical in the TUI; the CLI must also support automation and headless
+administration.
 
 ## One model domain, separate management layers
 
@@ -46,19 +54,34 @@ discovered provider routes
 They belong to one model graph but require separate management operations. A
 physical model such as `qwen-3.7-max` gathers equivalent provider routes. A
 combo such as `junior` is a routable model whose ordered members and strategy
-encode a role or use case. The TUI therefore presents Discovered, Physical and
-Combos as separate tabs in one Models workspace instead of merging their rows.
+encode a role or use case. The TUI presents Physical and Combos as distinct root
+workspaces alongside Status, Providers and Requests. Provider sources appear
+under their Physical/provider context, not as a peer management inventory.
 
 Exposure remains a property of a physical/combo model. `/v1/models` is a
 projection of exposed models, not a second publication object users must create
 and synchronize. A combo is a real model and is discoverable through
 `/v1/models` when exposed.
 
-Provider `/models` results remain source catalog data. Users reach them while
-adding or reviewing model routes; the raw catalog is not the physical-model
-list. A physical model's detail view shows its routes, while a combo detail
-shows its members; both use stable names without provider prefixes or database
-IDs.
+Provider `/models` results are internal source catalog data. Users manage
+Physical models; their detail view shows subordinate provider/connection
+sources. Discover/Reconcile is manually triggered for now, then the daemon
+assigns sources and creates Physical models. A combo detail shows its members;
+both Physical and Combo views use stable names without provider prefixes or
+database IDs. The combo editor never autofills or reorders its manually chosen
+roles, policy, or exposure.
+
+Provider disablement derives effective source disablement while preserving any
+user override. Deleting a provider cascades its owned catalog sources and
+memberships; other providers' sources survive, and manual Combo references are
+never rewritten. An empty Physical model that is still referenced remains as
+an unavailable identity rather than being silently deleted.
+
+The normative physical-first management contract is planned in
+[`docs/superpowers/specs/2026-11-16-physical-first-management.md`](superpowers/specs/2026-11-16-physical-first-management.md).
+It describes intended behavior, not shipped behavior. Current implementation
+status remains in the [implementation roadmap](IMPLEMENTATION_PLAN.md) and
+[use-case catalog](USE_CASES.md).
 
 ## Product principles
 

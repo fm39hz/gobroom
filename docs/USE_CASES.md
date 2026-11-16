@@ -23,15 +23,15 @@ same daemon-owned state.
   this installation.
 - **Connection:** one account/credential attached to a provider node; multiple
   connections may expose the same upstream model.
-- **Discovered route:** one opaque upstream model ID, executable through a
-  connection only when its entitlement evidence allows it. Prefixes are source
-  labels/search keys, not model identity.
+- **Provider source:** an opaque upstream model ID and its connection/catalog
+  provenance. Sources are internal records subordinate to a Physical model;
+  users do not manage a separate discovered-model inventory.
 - **Connection entitlement:** evidence that one enabled connection returned a
   route from its model-list operation. A complete snapshot may record
   `not_listed`; an incomplete snapshot only adds positive `available` evidence.
   No record is `unknown`, not an implicit entitlement.
-- **Physical model:** canonical identity that groups source routes known or
-  declared to be equivalent, together with evidence and capability projections.
+- **Physical model:** canonical identity users manage, with assigned provider
+  sources, evidence and capability projections.
 - **Combo:** a named model assembled from ordered Physical/Combo members and a
   strategy primitive (fallback, rotation, weighting, etc.).
 - **Exposure:** `discoverable` on a Physical/Combo record; `/v1/models` is the
@@ -42,8 +42,8 @@ The central model journey is:
 ```text
 provider definition
   -> one or more credential connections
-  -> discovered/custom upstream route IDs
-  -> Physical identity grouping equivalent routes
+  -> manually triggered Discover/Reconcile
+  -> daemon-assigned provider sources and created Physical identities
   -> ordered role/use-case Combo graph
   -> discoverable model names exposed by /v1/models
   -> inference over eligible routes and nested fallback policies
@@ -56,7 +56,7 @@ discovered routes:
   xkiro/qwen/qwen3.7-max:free
   ocg/qwen3.7-max
   g4f/Qwen:qwen3.7-max
-             │ user groups equivalent upstream models
+             │ daemon resolves/assigns identities during explicit reconcile
              ▼
 Physical: qwen-3.7-max
              │ used as one ordered member in a role model
@@ -67,10 +67,26 @@ Combo: junior
 GET /v1/models  -> junior
 ```
 
-Prefixes identify routes and support search; they are not part of the Physical
-identity. A Combo is a routable model in its own right, not a separate
-publication record. Physical models and Combos can each be managed and exposed
-independently.
+Prefixes identify provider sources and support search; they are not part of
+the Physical identity. Users manage Physical models; raw catalogs and source
+records are internal and subordinate to those models. Discover/Reconcile is
+manually triggered for now, after which the daemon assigns sources and creates
+Physical models. A Combo is a routable model in its own right, not a separate
+publication record. Physical models and Combos can each be exposed
+independently. Combo roles, policy and exposure remain manual and are never
+autofilled or reordered by discovery or reconciliation.
+
+Provider disablement derives effective source disablement without erasing a
+user override. Provider deletion removes its owned catalog sources and source
+memberships, while preserving sources owned by other providers and never
+rewriting manual Combo references. A referenced Physical model remains as an
+unavailable identity when it has no sources.
+
+The normative target is the planned
+[physical-first management spec](superpowers/specs/2026-11-16-physical-first-management.md).
+It is not evidence that the workflow is implemented. Statuses below describe
+the current repository; historical CRUD, suggestion and manual-import paths
+remain implementation details/gaps until replaced.
 
 ## Status vocabulary
 
@@ -78,6 +94,8 @@ independently.
   relevant tests; this does not imply all provider variants or edge cases.
 - **Partial** — some steps work, but at least one user-visible step or semantic
   guarantee is missing.
+- **Current gap** — a target journey has existing lower-level primitives or a
+  different older workflow, but the specified user-facing path is not delivered.
 - **Not yet supported** — there is no complete path in the current product.
 - **Outside core** — deliberately not required of the daemon/model-routing
   product; a sidecar may serve it later.
@@ -100,44 +118,46 @@ independently.
 | UC-10 | Pick a prebuilt provider or add a custom OpenAI-compatible provider | Provider definition chooses endpoint, transport, auth, codecs and discovery; ordinary endpoint/auth changes need no kernel edit | **Partial** — typed executable manifests and built-ins exist; not every built-in provider has complete operations/fixtures |
 | UC-11 | Create multiple accounts/connections for one provider | Each account owns its secret, priority, enablement and independent discovered-model availability | **Implemented in route/storage core** — discovered routes require positive per-connection evidence; unknown connections are not assumed entitled |
 | UC-12 | Check that a specific connection can reach its provider | Use the read-only model-list test when available, or probe an exact chat/non-chat operation with a user-supplied payload | **Implemented for registered JSON-payload and declared file-artifact operations** — `connections.test-inference` and TUI `T` keep chat probes to one output token; `connections.test-operation --operation OP --model-id MODEL --payload-file FILE` and TUI `P` resolve an exact provider binding, validate the payload against the registered operation schema, and execute only through that selected connection. Responses are bounded and summarized without retaining body content; neither probe writes usage, health or model catalog state. Calls may incur provider cost or create resources. `--artifacts-file` and the TUI artifactFiles field accept a strict JSON array of local role/path/mediaType objects. File bytes stream over Unix IPC into the shared bounded artifact store; exact operation ports and interpreters validate them before dispatch, and probe leases are released afterward. Definitions without an executable probe binding fail explicitly. |
-| UC-13 | Review and import model IDs from one connection's `/models` catalog | Preview, select a subset, and retain the selected account's complete/partial availability evidence independently of which IDs were added to inventory | **Implemented in service/CLI/TUI path** — exact model IDs are validated against that connection's fresh response; an empty selection can apply entitlement evidence without importing route IDs |
+| UC-13 | Discover and reconcile provider sources | User manually triggers Discover/Reconcile; the daemon refreshes source catalogs, assigns sources to Physical models and creates Physical identities without per-model import approval or grouping suggestions | **Current gap** — current service/CLI/TUI still exposes catalog preview and manual import as the user workflow; it does not implement the target automatic assignment/create lifecycle. This existing path is historical/current-gap behavior, not the target contract |
 | UC-14 | Connect an OAuth-backed account | Daemon owns authorization state, callback/PKCE, token exchange, refresh and secret persistence; TUI is not required during refresh | **Partial** — generic authorization-code/device flows can bootstrap pending connections only when the provider definition advertises the corresponding capability; live provider acceptance and the full denial/expiry/shutdown matrix remain open |
-| UC-15 | Handle accounts that expose different model catalogs or entitlements | Discovered routes are executable only through accounts with positive evidence; complete snapshots may gate absent models, while incomplete snapshots never create false negatives | **Implemented in persistence and route expansion** — no observation is unknown/excluded; complete scans record `not_listed`, partial scans add positive evidence only; the Discovered inspector shows per-connection status. Existing development DB discoveries remain unknown until each connection is reviewed/refreshed; no automatic entitlement backfill is claimed |
+| UC-15 | Preserve source availability and ownership across provider changes | Per-connection entitlement evidence gates execution; provider disablement derives effective source disablement while preserving user override; deleting a provider removes only its owned sources/memberships and never rewrites manual Combo references | **Partial/current gap** — entitlement evidence and route gating exist; the physical-first derived-disable, cascade, surviving-provider, and referenced-empty-identity lifecycle is normative/planned, not implemented |
 
 Provider definitions describe reusable behavior; credentials belong to
 connections. A provider definition is not a second user-maintained provider
 implementation. If a dialect requires new behavior, implement one reusable
 primitive and bind it in the definition.
 
-The provider-row `t` shortcut is distinct from the account-specific workflow:
-it refreshes/imports using the highest-priority enabled connection. For a
-chosen account, test that endpoint first, inspect the read-only preview, then
-import with the same connection. Discovery is inventory only; it does not
-auto-group routes into Physical models or expose them to clients. Custom IDs
-are a separate user action bound to explicit connection IDs; the same provider
-node's other credentials do not inherit the custom route.
+The current provider-row `t` shortcut and account-specific preview/import flow
+are existing behavior, not the target management model. In the target workflow,
+the user explicitly triggers Discover/Reconcile and the daemon handles source
+assignment and Physical creation. Connection entitlement stays evidence-scoped:
+complete snapshots may record `not_listed`, incomplete snapshots add positive
+evidence only, and unknown entitlement is not executable.
 
-### C. Curate discovered routes into Physical models
+### C. Manage Physical models and provider sources
 
 | ID | User intent | Successful outcome | Current status |
 |---|---|---|---|
-| UC-20 | See only model routes discovered for a provider/account | Rows retain opaque upstream model IDs and connection identity; provider prefix is available for search/source attribution | **Supported in the domain/control layer**; presentation and review flow are still partial |
-| UC-21 | Add a model that `/models` does not return | A custom route can be entered with exact upstream ID, assigned to one or more selected connections, and appears in Discovered management | **Implemented in CLI/TUI/store/route expansion** — custom model assignment is explicit and only assigned enabled connections receive routes; assignments survive config bundle v9. Static provider-registry candidates also support selected per-connection assignments without being mislabeled as API-observed entitlement. |
-| UC-22 | Treat several provider routes as one actual model | Discovery suggests equivalent IDs, user confirms/corrects the grouping once, and one canonical Physical name such as `qwen-3.7-max` owns `xkiro/...`, `ocg/...`, `g4f/...` source routes | **Partial** — conservative suggestions prefill matching catalog routes into a review draft; an existing Physical is merged without overwriting its policy. CLI/TUI support read-only split preview, editable review and a stale-fenced atomic split of a proper source subset. Original order/metadata and Combo links are retained; the new model defaults hidden. Whole-catalog batch review and stronger identity evidence remain open. |
-| UC-23 | Inspect Physical capabilities/limits before using it | See which sources support vision/tools/reasoning, context/input/output limits and reasoning controls; guaranteed versus merely available capabilities stay distinct and unknown values are not guessed | **Partial** — typed profiles distinguish declared, guaranteed and available capabilities/limits and retain source IDs; broader provider evidence and convenient cross-source comparison remain |
-| UC-24 | Search/select sources by a known prefix while editing models | Typing `orca/`, `ocg/` or `g4f/` filters provider route candidates; filtered display never changes membership or order | **Partial** — local view filtering exists; the polished member/candidate workflow and its acceptance tests remain |
+| UC-20 | Manage Physical models and inspect their provider sources | Physical models are the user-managed inventory; each detail view shows subordinate sources and connection provenance without a separate user-managed Discovered catalog | **Current gap** — current domain/control/UI still has a Discovered inventory and manual curation path; the target source ownership/workspace flow is planned |
+| UC-21 | Add an upstream ID absent from `/models` | Exceptional provider/account action records the exact ID and assignment; the daemon passes it through the same automatic Physical resolver/membership path | **Partial** — custom route entry and explicit connection assignment exist in CLI/TUI/store, but the target automatic Physical lifecycle is not implemented. A refresh is not assumed to discover an ID the endpoint never returns |
+| UC-22 | Reconcile provider sources into Physical identities | Daemon assigns equivalent sources and creates Physical models without per-model approval or grouping suggestions; user can manage the resulting Physical identity and sources | **Current gap** — current conservative suggestions, manual import and merge tools are existing behavior, not the target workflow. Source commit `baf92ba` implements a working Physical source split, but that does not complete automatic Physical assignment/creation. |
+| UC-23 | Inspect Physical capabilities/limits before using it | See source-specific vision/tools/reasoning, context/input/output limits and reasoning controls; guaranteed versus merely available capabilities stay distinct and unknown values are not guessed | **Partial** — typed profiles distinguish declared, guaranteed and available capabilities/limits and retain source IDs; target source ownership and convenient cross-source comparison remain open |
+| UC-24 | Search and manage sources under a Physical model | Filter its subordinate sources by provider prefix/upstream ID; filtering does not change membership, and source identity remains distinct from Physical identity | **Current gap** — local filtering exists in current model views, but the planned Physical-owned source workflow is not implemented |
 
-Physical identity is independent from Combo membership. One Physical may gather
-many source routes; a Combo may contain Physical models, other Combos, or both.
-Unknown source equivalence/capability remains unknown unless the user or
-upstream provides evidence.
+Physical identity is independent from Combo membership. One Physical may own
+many provider sources; a Combo may contain Physical models, other Combos, or
+both. Source reconciliation does not autofill or reorder Combo roles, policy,
+or exposure. Unknown source equivalence/capability remains unknown unless
+supported by evidence. Quota, usage, cost, network, access-control and operator
+workflows remain in scope as documented below; physical-first management does
+not narrow those product requirements.
 
 ### D. Compose and expose role/use-case Combos
 
 | ID | User intent | Successful outcome | Current status |
 |---|---|---|---|
 | UC-30 | Build role models such as `intern`, `junior`, `senior`, `tech-lead` | Combo contains an explicit ordered list of Physical/Combo members and has an execution strategy | **Supported in the typed model/CLI/control layers**; full TUI composition usability is partial |
-| UC-31 | Search available Physical models while editing a Combo | Filter unique Physical candidates by canonical name, capability or underlying source prefix/upstream ID; matching `orca/` still renders one canonical row such as `deepseek-v4-flash`, never a provider-route duplicate. Nested Combo candidates remain searchable by their Combo/member names | **Deterministic TUI coverage** — source-prefix filtering renders one canonical Physical row and preserves matching route detail; capability filtering and installed/live interactive acceptance remain unverified |
+| UC-31 | Search available Physical models while editing a Combo | Filter unique Physical candidates by canonical name, capability or underlying provider source prefix/upstream ID; matching `orca/` still renders one canonical Physical row, never a source duplicate. Nested Combo candidates remain searchable by their Combo/member names; roles and membership remain explicitly user-managed | **Deterministic TUI coverage** — source-prefix filtering renders one canonical Physical row and preserves matching route detail; capability filtering and installed/live interactive acceptance remain unverified. Search/reconciliation never autofills or reorders Combo membership, strategy/policy, or exposure |
 | UC-31a | Edit Combo membership without accidentally changing fallback order | Existing member order survives filtering and save; adding appends, removing removes, and explicit move keys reorder only the selected member | **Implemented and integration-tested** — `K/J` reorders the explicit sequence, typed order reaches daemon, and the separate UC-33 exposure step verifies `/v1/models` projection |
 | UC-31b | Manage Combo candidates and fallback order without leaving the editor | Separate ordered-member and candidate panes preserve each cursor/filter; inspect a model, add/remove it, reorder explicitly, then save | **Deterministic TUI/integration coverage** — tests cover independent pane filters/cursors, add/remove/reorder, ordered IPC save, and a separate save/exposure flow through SQLite/control reload to `/v1/models`; installed/live editor acceptance remains unverified |
 | UC-32 | Choose fallback/rotation/weighting behavior for a Combo | Search registered strategies by name/description, inspect semantics and option schema, select one, and edit only valid options; nested member policy stays intact | **Implemented for built-ins** — one canonical registry supplies runtime primitive, display metadata, supported options/defaults and validation; stickyLimit now reaches hierarchical round-robin scheduling |
@@ -208,13 +228,14 @@ identity and Combo identity:
 1. Add connections:
    OpenRouter/account-1, Orca/account-1, OCG/account-1, g4f/account-1
 
-2. Discover route IDs or enter missing IDs:
+2. Manually trigger Discover/Reconcile; the daemon discovers and assigns
+   provider sources and creates Physical identities:
    openrouter/deepseek/deepseek-v4-flash-0731:free
    orca/deepseek/deepseek-v4-flash-free
    bai/deepseek-v4-flash
    ...
 
-3. Curate one Physical model:
+3. Manage the resulting Physical model and inspect its subordinate sources:
    deepseek-v4-flash
      ├─ openrouter/deepseek/deepseek-v4-flash-0731:free
      ├─ orca/deepseek/deepseek-v4-flash-free
@@ -249,15 +270,17 @@ acceptance scenario, not a statement that this entire interaction is shipped.
 
 These are product acceptance tests, not just implementation checkboxes:
 
-1. **Onboard one provider:** create/select definition → add connection → test
-   that exact connection → review the full `/models` list → import selected IDs
-   or apply entitlement evidence only → add a missing custom ID. Current gaps:
-   inference dry-run and a guided custom-ID editor with explicit connection
-   scope. Unknown account entitlement must remain non-routable.
-2. **Curate one Physical:** filter routes by prefix → select equivalent upstream
-   IDs → assign canonical name → inspect evidence/capability/limits → verify
-   only exact/allowed sources are eligible. Current gap: polished guided UX and
-   broad provider metadata coverage.
+1. **Onboard and reconcile one provider:** create/select definition → add
+   connection → test that exact connection → manually trigger Discover/
+   Reconcile → daemon updates source catalogs and assigns/creates Physical
+   models. Unknown account entitlement must remain non-routable. Current gap:
+   the implemented preview/import path has not been replaced by the target
+   automatic assignment/create lifecycle.
+2. **Manage one Physical:** inspect its assigned sources by provider prefix →
+   review evidence/capability/limits → verify only exact/allowed sources are
+   eligible. Current gap: Physical-owned source management and broad provider
+   metadata coverage. Reconciliation must leave Combo roles, policies, order
+   and exposure untouched.
 3. **Compose one role:** search candidates while preserving selected items →
    preserve existing member order → add/remove candidates → explicitly reorder
    members → set strategy/config → expose the Combo → verify the Combo, and

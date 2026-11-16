@@ -1,351 +1,219 @@
-# TUI interaction and model-management design
+# TUI interaction and physical-first management
 
-Status: interaction contract and implementation guide. The main pane owns a
-Provider/Connection/Discovered/Physical/Combo workspace, including its cursor,
-filter, selection and parent stack. Source/member editors are the persistent
-main view, not separate legacy dialogs. Advanced batch/recovery/access controls
-remain partial; see [operation inventory](TUI_OPERATIONS.md).
+Status: target interaction contract. This document describes the intended
+physical-first TUI, not a claim that every interaction is implemented today.
+For current implementation coverage and the disposition of earlier controls,
+see [TUI operations](TUI_OPERATIONS.md). Source-control mapping is recorded in
+the [UI task audit](reviews/2026-11-16-source-ui-task-mapping.md).
+The [canonical spec](superpowers/specs/2026-11-16-physical-first-management.md)
+owns lifecycle, automatic membership and acceptance semantics.
 
-## Mental model
+## Management model
 
-The TUI follows the user's workflow and keeps its management layers distinct:
-
-```text
-provider
-  -> connection
-  -> discovered model route
-  -> physical model
-  -> combo model
-  -> optional discovery through /v1/models
-```
-
-- **Discovered** is provider inventory: upstream IDs returned by `/models` or
-  entered manually.
-- **Physical** is a user-managed identity for one real model implemented by one
-  or more discovered routes. `qwen-3.7-max` can contain XKiro, OCG and g4f
-  routes without adopting any provider prefix as its identity.
-- **Combo** is a real model with ordered model members and an execution policy.
-  Role names such as `junior`, `senior` and `tech-lead` are combos.
-- **Exposure** is a property on a physical/combo model. It is not a fourth
-  management catalog. Exposed models form the `/v1/models` projection.
-
-These layers belong to one Models workspace, but they are not merged into one
-list. A shared domain does not imply a shared management operation.
-
-## LazyGit interaction grammar
-
-GoBroom adopts LazyGit's separation between blocks, items, tabs and nested
-contexts:
+The TUI is organized around the work users do: manage provider accounts,
+reconcile their upstream inventories into Physical models, compose explicit
+role Combos, and understand requests. Provider catalogs are evidence feeding
+that work; they are not a user-curated root catalog.
 
 ```text
-h / l       previous / next block
-j / k       previous / next item in the focused block
-[ / ]       previous / next tab in the focused block
-Enter       go into the selected context/main view
-Esc         return to the parent context
-Space       select or toggle the focused item
-/           filter the focused view
-n / N       next / previous filter match
-1..6        jump directly to a side block
-0           focus the main view
-?           context-sensitive actions and keybindings
-+ / _       next / previous screen mode
-H / L       horizontal scroll
+Providers + accounts
+  └─ explicit Discover/Reconcile
+       └─ upstream catalog and source evidence → Physical identities/sources
+                                                └─ manually ordered Combo members
+Requests ← effective Physical/Combo routing and constraints
 ```
 
-`j/k` never changes blocks. Moving the cursor to the last row does not activate
-the next frame. `h/l` traverses blocks in layout order even when side blocks are
-stacked vertically. Each block preserves its own active tab, cursor, filter,
-selection and scroll state when focus moves away.
+- **Provider/account** is an upstream integration and one credentialed or
+  otherwise configured account. Provider activation affects its accounts;
+  account and source preferences remain independently meaningful.
+- **Physical** is a stable model identity with zero or more account-bound
+  upstream sources. The daemon assigns catalog entries to Physical identities
+  as part of reconciliation. Users can inspect and manage Physical models and
+  their source evidence without curating raw catalog rows.
+- **Combo** is a manually authored, ordered role/use-case model made from
+  Physical models and, where supported, other Combos. Discovery never adds,
+  removes, or reorders Combo members.
+- **Exposure** is staged model metadata/action state, not a separate catalog.
+- **Request** is the evidence view for what was selected, attempted, constrained,
+  and returned, including the relevant account/source and policy context.
 
-The key map is a context grammar, not a bag of global shortcuts. `Enter`,
-`Space`, `d`, `e` and other actions resolve against the focused context; modal
-or input modes guard unrelated bindings.
+There is no root Discovered screen and no global Connections CRUD layer.
+Account management belongs to its Provider. Endpoint/access, Network, System,
+and Transforms remain available as contextual tasks or through the command
+palette; they do not consume permanent root frames.
 
-Reference behavior:
+## Root workspaces and layout
 
-- LazyGit universal navigation: <https://github.com/jesseduffield/lazygit/blob/master/docs/Config.md>
-- LazyGit generated keybinding reference: <https://github.com/jesseduffield/lazygit/blob/master/docs/keybindings/Keybindings_en.md>
-
-## Top-level layout
+The left rail is compact and the main area is wide. The main area always owns
+the selected workspace's useful work surface, not a generic detail dump.
 
 ```text
-┌─ [1] Status ─────────────────┐ ┌─ Main view ──────────────────────────────┐
-│ daemon / endpoint           │ │                                          │
-└──────────────────────────────┘ │ content for the focused block, tab and   │
-┌─ [2] Providers·Connections ─┐ │ selected item                            │
-│ provider and account state │ │                                          │
-└──────────────────────────────┘ │                                          │
-┌─ [3] Discovered·Physical·Combos ─┐                                      │
-│ model-management layer      │ │                                          │
-└──────────────────────────────┘ │                                          │
-┌─ [4] Usage·Quota ────────────┐ │                                          │
-│ operational accounting     │ │                                          │
-└──────────────────────────────┘ │                                          │
-┌─ [5] Runtime·Logs ───────────┐ │                                          │
-│ health / cooldown / events │ │                                          │
-└──────────────────────────────┘ ┌─ [6] Transforms·Bindings·Catalog ───┐   │
-                                 │ scoped extension policies           │   │
-                                 └──────────────────────────────────────┘   │
-                                 └──────────────────────────────────────────┘
+┌─ Workspaces ───────┐ ┌─ Main work area ─────────────────────────────────┐
+│ Status             │ │ Providers: account table / reconcile task         │
+│ Providers          │ │ Physical: source table / effective settings       │
+│ Physical           │ │ Combos: ordered members / policy / exposure       │
+│ Combos             │ │ Requests: request evidence / attempts / causes    │
+└────────────────────┘ └──────────────────────────────────────────────────┘
 ```
 
-The dot-separated names in a frame are tabs in one panel, analogous to
-LazyGit's Files/Worktrees/Submodules or Branches/Remotes/Tags groups. A layer
-may later be promoted to its own block without changing its context contract.
+The five root workspaces are **Status** (compact daemon state), **Providers**,
+**Physical**, **Combos**, and **Requests**. Status stays compact and does not
+compete with the active task. Optional inspectors supplement the main work
+area. A Combo member picker appears only while adding members; it does not
+permanently split the ordered member table.
 
-The Transforms block separates active bindings from the versioned transform
-catalog. From Catalog, `n` opens a binding form generated from the selected
-descriptor's options schema; from Bindings, `e` edits and `d` deletes. The
-form derives top-level option fields, defaults, primitive types and required
-fields from the schema; structured values are entered as JSON. The daemon
-validates exact refs/options and the full binding set before publish.
+Selecting an item in the left rail previews the corresponding real workspace
+rows in the main area. `Enter` focuses or drills into the selected work;
+`Esc` returns to the parent workspace/context. Provider work opens its account
+table and task results; Physical work opens the source table; Combo work opens
+the ordered member table; Requests opens request evidence. Empty and loading
+states explain the next available action.
 
-## Provider and connection onboarding
+## Navigation and editing grammar
 
-### Interactive auth actions
+Bindings are focus-aware and visible in contextual help/footer text.
 
-On a connection, `D` starts setup or resumes the active input action. A newly
-opened TUI reattaches by connection through the daemon, without remembering the
-old session ID or repeating provider authorization. This does not preserve
-pending challenges across daemon restart. Public
-URL/code/callback instructions stay in the inspector. The TUI renders the exact
-registered input schema using existing Bubbles text inputs; schema compilation
-runs off the Tea update loop. Closed object shapes expose named fields,
-including optional fields in conditional schemas. Compound values use JSON;
-open, reference-heavy or very large shapes retain a lossless JSON-object editor.
-Validation is the same local-only JSON Schema library used by the daemon, which
-still makes the final decision.
+| Key | Target behavior |
+|---|---|
+| `Tab` / `Shift+Tab` | Move focus between left rail and main work area |
+| `h` / `l`, `1..5` | Choose root blocks only while navigation is focused |
+| `j` / `k` | Move rows in the focused list |
+| `[` / `]` | Move between named subviews inside the same workspace |
+| `Space` | Toggle stable multiselection in a supported list |
+| `Enter` | Focus or drill into the selected row/task |
+| `Esc` | Return one context; for dirty drafts, ask before discarding |
+| `/` | Search/filter the focused view |
+| `?` | Show actions and bindings for the focused context |
+| `:` | Open the command palette, including System tasks |
+| `v` | Open an optional inspector for the focused item |
+| `J` / `K` | Change explicit source/member order in an editable ordered table |
 
-Inside setup input: `Tab`/`Shift+Tab` move fields, `Ctrl+n/p` cycle declared enum
-choices, `Ctrl+o` chooses the next offered input action, and `Ctrl+s` submits.
-`Esc` closes and clears the editor while the daemon session continues; `D`
-reopens it. `Ctrl+x` cancels setup from the editor; `O` cancels from browse mode.
-An in-flight start can also be canceled before its session handle arrives.
+Selection remains attached to stable row identities across filtering and
+refresh. Filtering changes visibility only. `J/K` changes persisted order only
+inside a draft and the new order is committed with that draft. Text fields and
+forms own their input: while editing, ordinary text and navigation characters
+are not interpreted as workspace shortcuts.
 
-All entered text is masked. Only schema-declared public enum choices may be
-shown as selection feedback. Inputs are cleared/detached on submit, close,
-cancel, transition or TUI exit, never copied into the inspector or error/status
-history. This drops owned references; it does not promise to erase immutable Go
-strings or copies held by an in-flight IPC request.
+`r` performs a local read refresh. It does not contact providers, probe health,
+or reconcile inventory. `R` explicitly starts upstream Discover/Reconcile in
+the relevant Provider/account context and presents progress, results, and
+errors as a task. Network calls are never hidden behind selection, navigation,
+opening a screen, or local refresh.
 
-Replies bind session, client epoch, revision and the offered action/schema.
-Unchanged polls preserve a draft. Changed actions invalidate it; old replies
-and errors cannot retarget a new editor. Poll/compile work is coalesced, and
-background setup does not replace unrelated resource forms. Remote rejection
-clears submitted input and refreshes public state; retry is explicit and never
-replays the secret. The daemon owns setup expiry, callbacks, credential commit
-and activation even when no editor is open.
+## Provider and account tasks
 
-The intended setup is account-specific and inspectable:
+Providers presents one list of provider definitions and their accounts. Select
+a provider to work with its account table, connection status, priority, setup,
+and task results. Credential setup uses typed forms and masks secret input.
+OAuth/device/callback flows are daemon-owned tasks that can be inspected,
+resumed, or canceled where supported; leaving a form does not transfer session
+ownership to the TUI.
 
-```text
-Providers: create provider + endpoint
-  -> Connections: create account/credential
-  -> select that connection, press t
-  -> read-only /models test and bounded model preview
-  -> if no model-list operation exists, press T for a one-output-token chat probe, or P to choose a registered non-chat operation and provide its JSON payload
-  -> press i to review the connection catalog; select IDs and import a subset
-  -> add a custom ID if the provider omitted it
-```
+`a` starts the account setup/add task from its provider context. `e` edits
+metadata for the focused provider/account; the action help names the exact
+target before a mutation is applied.
 
-The selected-account flow keeps test, review and mutation separate. A complete
-catalog snapshot can establish both available and not-listed evidence for that
-connection; an incomplete snapshot can establish only positive availability.
-Unknown entitlement is not the same as absent. Custom upstream IDs are assigned
-to explicit connection IDs; they are not provider-wide routes. Press `m` on a
-connection to create a custom ID for that account, then tab to Assigned
-connections and press `a` to review/select additional same-provider accounts.
-The custom route becomes executable only through assigned, enabled connections.
-Returned IDs start checked and existing catalog IDs are labeled; deselect
-unwanted route imports. Clearing all and
-applying records connection availability without importing route IDs. The
-existing development catalog is not backfilled to accounts automatically;
-review/refresh each connection to establish evidence. The provider-row `t`
-shortcut remains a
-convenience operation using the highest-priority enabled connection and imports
-all returned IDs; it is not a substitute for reviewing a selected account.
-CLI equivalents: `gobroom connections test --connection-id ID`,
-`gobroom connections test-inference --connection-id ID --model-id UPSTREAM_ID`
-for an explicit, potentially billable one-token inference probe,
-`gobroom connections test-operation --connection-id ID --operation OP --model-id MODEL --payload-file FILE`
-for a registered non-chat JSON operation (payload schema is checked before
-dispatch; the call may be billable or create a provider-side resource),
-`gobroom connections preview-models --connection-id ID`, and
-`gobroom connections refresh-models --node-id NODE --connection-id ID` with
-repeated `--model-id UPSTREAM_ID` flags to import a reviewed subset; omit
-`--model-id` to import all IDs returned by that connection, or use
-`--entitlements-only` to update evidence without adding IDs to the catalog.
-In the Connections pane, `P` offers only registered non-chat operation bindings
-that have endpoint, transport, request-codec and response-decoder primitives.
-The probe sends the exact model ID and schema-validated JSON payload; it does
-not retain the response body or mutate catalog, health or usage. Operations
-requiring file/artifact inputs still need their declared artifact workflow and
-are rejected if required inputs are absent.
-Custom IDs can be bound explicitly with repeated
-`gobroom models upsert --connection-id ID` flags; they never inherit access
-from every connection on the provider.
-Catalog review/import only adds Discovered routes; it does not create Physical
-models, Combos or expose models. After apply, the Discovered, Physical and
-Combo views refresh so the imported routes are immediately available for the
-next curation step. The UI must identify the selected connection, show
-entitlement certainty and preserve model IDs exactly.
+Provider activation is an explicit action and its result reports per-account
+outcomes. Disabling a provider changes inherited eligibility without erasing
+account/source preferences. Deleting a provider removes its owned accounts and
+source memberships atomically; it preserves other providers' sources. Physical
+identities referenced by Combos remain explicitly unavailable when they have
+no source; deletion or disable never silently rewrites Combo membership/order.
 
-For direct OpenAI and Anthropic API-key setup, the provider form starts with
-the OpenAI preset; press `Ctrl+P` to cycle OpenAI → Anthropic → Custom. The
-presets fill name, prefix, base URL, protocol, models path and API-key auth
-mode. Leave the provider definition blank so the daemon derives it from the
-protocol:
+### Discover and reconcile
 
-| Field | OpenAI | Anthropic |
-|---|---|---|
-| Name / prefix | `OpenAI` / `openai` | `Anthropic` / `anthropic` |
-| Base URL | `https://api.openai.com/v1` | `https://api.anthropic.com/v1` |
-| Protocol | `openai_chat` | `anthropic` |
-| Models path | `/models` | `/models` |
-| Auth mode | `api_key` (daemon default) | `api_key` (daemon default) |
+`R` is the explicit upstream Discover/Reconcile action for the selected provider
+or account. The task fetches available catalog evidence, automatically resolves
+upstream entries to Physical identities, and reports created, updated,
+unavailable, conflicted, and failed outcomes. Exact upstream IDs are preserved
+for dispatch. Unresolved or unavailable sources remain visible with an explicit
+state; the user is not asked to approve each returned ID or create a Physical
+group for every catalog row.
 
-Create the connection from the selected provider row; the TUI masks the key.
-OpenAI discovery uses Bearer auth. Anthropic discovery uses `x-api-key` and
-`anthropic-version`. These settings cover the provider/model route, not full
-protocol parity; see the [compatibility matrix](COMPATIBILITY_MATRIX.md).
+Catalog evidence may be incomplete. Results distinguish a complete snapshot
+from positive-only evidence; an unknown entitlement is not reported as absent.
+Reconciliation does not alter Combo membership, order, policy, or exposure.
+Correcting an exceptional identity is an explicit resolver/Physical action and
+the correction persists across later reconciliations.
 
-## Models workspace
+An upstream ID omitted by `/models` may be entered through an exceptional
+provider/account action. It enters the same automatic reconciliation pipeline;
+it is not a separate raw-route management workflow. No routine per-ID import
+picker or manual grouping-suggestion step is part of onboarding.
 
-### Discovered tab
+## Physical workspace
 
-Shows provider routes, grouped and searchable by provider/prefix. Its main view
-supports rediscovery, custom upstream IDs, source inspection and assignment to
-a physical model. Discovery never silently creates the final user model graph.
+Physical is a first-class root workspace. Its main table shows model identity,
+source/account rows, availability, relevant capability or pricing context, and
+exposure state. Selecting a Physical opens its ordered source table and
+effective controls in the main area. Source IDs remain exact upstream values;
+display names never rewrite dispatch identifiers.
 
-### Physical tab
+Users can inspect source evidence, edit Physical metadata, and explicitly add
+or remove eligible sources where that action is supported. `a` adds a source
+from a candidate picker opened for that action. The picker is scoped to the
+current task and is not a permanent pane. Missing sources and references are
+shown as unavailable instead of being silently dropped. Physical changes are
+staged in a model draft; `Ctrl+S` saves and a dirty `Esc` asks whether to discard.
 
-Shows physical model identities independently from combos. Selecting
-`deepseek-v4-flash` opens its ordered provider routes, capabilities, source
-policy, reverse references and exposure state. Adding a source opens a filtered
-Discovered picker; it does not turn the top-level view into raw provider rows.
-Pressing `f` on a selected Discovered route proposes a canonical name only if
-the conservative normalizer finds a stable identity. For example,
-`qwen/qwen3.7-max:free`, `qwen3.7-max` and `Qwen:qwen3.7-max` suggest
-`qwen-3.7-max`. The review draft preloads every currently discovered route with
-that same normalized identity, even when it was not selected in the list; the
-matching rows are deterministic and remain visible/editable before save. The
-suggestion is never persisted automatically. If that name already exists, the
-editor preloads its current policy and routes, then adds only missing matches,
-preserving existing configuration. Different normalized IDs receive no
-automatic grouping suggestion.
-`make test-model-workflow` includes a fake-provider acceptance that creates two
-providers and API-key connections through TUI forms, then tests each endpoint,
-previews/imports routes, reviews their Discovered equivalence, creates Physical
-and Combo models, exposes the Combo and verifies `/v1/models`. It exercises the
-TUI, IPC, SQLite and API boundaries without provider charges.
-The profile, evidence, source-fidelity and aggregate views follow the
-[Physical model contract](PHYSICAL_MODELS.md).
+`e` edits metadata for the focused object. `p` stages exposure edits in the
+model draft. `b` is the explicit activation action in provider/account
+contexts; it is not an implicit consequence of editing a model. Reconcile does
+not create, reorder, or repair Combo membership on the user's behalf.
 
-On a clean Physical members pane, select a proper subset with Space and press
-`s` to split it into another Physical. Enter the target name and optionally a
-different canonical identity, then review the ordinary target workspace.
-Selections retain their exact route IDs across filters; the new review shows
-the complete chosen subset. Preview does not write configuration. Source order,
-fidelity/evidence and metadata stay visible and editable. Target metadata and
-exposure edits remain staged; only Ctrl-S commits the split. Esc discards it.
+## Combo workspace
 
-The daemon commits source removal and target creation in one fenced transaction.
-A changed source or existing destination rejects the stale draft. The original
-Physical retains the remaining ordered sources, configuration and Combo links;
-the target defaults hidden. A different canonical identity clears inherited
-intrinsic profile/limits/reasoning and makes exact/alias claims explicit user
-assertions. Unknown/compatible/dynamic evidence is not promoted to exact.
-Adding the new Physical to role Combos is a separate explicit action.
+Combos are named manual role configurations. The main work area shows the
+ordered member table, policy, and exposure state together. The member table
+uses the available width. `a` opens a candidate picker only when adding a
+member; candidates are canonical Physical/Combo identities, with source names
+available as search context. `Space` selects supported rows, `J/K` changes
+member order, and `e` edits Combo metadata. Policy, membership, ordering, and
+exposure edits are a draft committed by `Ctrl+S`; dirty `Esc` prompts before
+discard. Reconciliation leaves all Combo fields untouched.
 
-### Combos tab
+The candidate picker is filtered to eligible identities. Filtering and
+selection do not alter member order. Missing references remain visible and
+require an explicit user action to remove. Strategy options and member-edge
+properties remain distinct typed fields; editing one preserves the others.
+The focused context explains its available policy and weight actions.
 
-Shows role/use-case models independently from physical models. Selecting
-`junior` opens its ordered physical/combo members, execution strategy, reverse
-references and exposure state. A combo is a routable model and may be returned
-by `/v1/models` when exposed.
+## Requests and operational workspaces
 
-Runtime and source rows display derived cause, scope, deadline, confidence and
-the explanation for effective order; they do not reduce passive evidence to a
-generic health badge. See
-[the passive health contract](PASSIVE_HEALTH_ROUTING.md).
+Requests makes the actual request path inspectable: request/model identity,
+selected Physical and source/account, attempts, effective ordering, policy or
+capability constraints, errors, and response/accounting details when retained.
+Logs distinguish request history from translator/debug output. Local refresh
+does not trigger probes. Explicit tests and provider quota operations identify
+their target and show progress/results; billable or stateful probes are labeled
+before dispatch where applicable.
 
-## Filtering
+Usage and quota remain useful tasks reachable from Requests, Providers, or the
+command palette. Preserve date/provider filters, sorting, grouping, request
+drilldown, quota/reset provenance, account context, and history where
+implemented. Pricing overrides remain explicit accounting controls associated
+with the relevant Physical/source or accounting context.
 
-`/` filters only the focused view. It must search the fields meaningful to that
-context:
+Network profiles/pools and account assignment remain typed daemon tasks,
+reachable from the selected account or palette. Endpoint and access tasks
+distinguish upstream credentials from incoming client keys and preserve
+allowlists, listener/auth state, and remote-access controls where implemented.
+Transforms remain optional typed configuration under System or selected scope;
+they are not a permanent root panel. System includes daemon configuration,
+backup/lifecycle, logging, and local TUI preferences as supported.
 
-```text
-Discovered    provider name, prefix, upstream ID, capabilities
-Physical      physical name, source routes/prefixes, capabilities, exposure
-Combos        combo name, member names, strategy, exposure
-Members       current ordered members
-Picker        eligible canonical Physical/Combo members; Physical sources are prefix-search keys, not duplicate rows
-```
+## Current behavior versus target
 
-Typing a known prefix such as `g4f/`, `orca/` or `ocg/` immediately narrows
-provider routes in Discovered/source selection. In a Combo candidate picker,
-those prefixes match through each Physical model's discovered routes, while the
-result remains one prefix-free Physical row. Filtering is a projection: it
-does not mutate membership or order. Selected items stay selected when hidden
-by a filter, and the UI states the total and matching counts. A matched source
-may appear as secondary context, never as a separate Combo candidate.
+The existing implementation has provider, connection, Discovered, Physical,
+and Combo navigation concepts, model forms, task handlers, and historical
+acceptance coverage. Those facts do not establish that the new task-oriented
+interaction is implemented or usable. In particular, the current root tabs,
+per-model catalog import/grouping flow, permanently split candidate editor,
+and key semantics are not this target contract. Read
+[TUI_OPERATIONS.md](TUI_OPERATIONS.md) for the operation-by-operation status
+and historical test boundaries.
 
-The Combo editor splits the main view into ordered members and candidates:
-
-```text
-┌─ Combo members ──────────────┬─ Physical/combo picker ─────────┐
-│ 1 glm-5.3-flash             │ / qwen                          │
-│ 2 deepseek-v4-flash         │ [ ] qwen-3.8-max                │
-│ 3 hy3                        │ [x] qwen-3.7-max                │
-└──────────────────────────────┴──────────────────────────────────┘
-```
-
-This is the default Combo main workspace. `Enter`/`0` focuses it; `m` is a
-shortcut focusing its candidate column, not a separate editor. `h/l` changes
-member/candidate column and `j/k` moves only within that collection. `Space`
-selects member rows or toggles candidates into/out of the draft; `d` removes
-selected members (the focused member when none are selected). `K/J` reorders
-only the focused member in the ordered list. `Enter` drills into a child;
-`Esc` returns through the parent stack. `v` opens secondary details. Dirty
-exit confirms discard; `ctrl+s` saves. `E` explicitly opens owner metadata,
-and `e` edits a focused child that has a metadata editor.
-Filtering is scoped to the focused list and never mutates membership/order.
-Existing order survives opening the editor, filtering, adding/removing
-candidates and saving. New candidates append in selection order; the saved
-Combo order is exactly the visible member sequence, not candidate sort order.
-
-Strategy is an execution primitive on the Combo. Primitive-level options are a
-JSON object and must round-trip unchanged when editing another field. Member
-weight is a typed property of each ordered member edge, not a synthetic key in
-the strategy-options object; weighted fallback reads that property, and other
-strategies ignore it. The member pane makes weight visible and `+/-` changes
-the focused member's weight without changing identity/order. The Combo form
-binds strategy options as a JSON object. Focusing the strategy field and
-pressing `Enter` opens the searchable registered-strategy catalog. `j/k`
-navigates, `/` filters, `Enter` selects, and the inspector shows semantics plus
-option schema/defaults. Selecting a primitive replaces incompatible options
-with that primitive's defaults; validation errors keep the form open and point
-to the offending option.
-
-## Acceptance rules
-
-- Discovered, Physical and Combos are separately manageable tabs in the Models
-  workspace.
-- No provider route is presented as a physical model identity merely because
-  it was discovered.
-- No separate Published Models panel is required; exposure is edited on the
-  model.
-- A combo appears as an OpenAI-compatible model when exposed.
-- Testing a selected connection is read-only; importing is a separate action
-  and uses that same connection.
-- Combo candidates are canonical Physical/Combo identities. Prefix search may
-  match a Physical model's source routes, but it never creates duplicate
-  provider-route rows in the Combo member list.
-- Combo membership edits use separate ordered-member and candidate panes;
-  filtering cannot reorder or remove members, and only `ctrl+s` persists the
-  edited order.
-- Cursor, filter and selection state are local to a context.
-- Help and footer actions are generated from the focused context.
-- Narrow layouts preserve the same context graph even when blocks are stacked
-  or the main view becomes fullscreen.
+Historical accepted tests remain evidence for the behavior they tested at the
+time, such as setup, discovery/import, Physical/Combo editing, exposure, or
+request serving. They are historical evidence, not normative requirements to
+retain old tabs, user-mediated catalog curation, or old keybindings.

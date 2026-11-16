@@ -1,9 +1,18 @@
 # Product progress
 
-Snapshot: 2026-11-11. This is a use-case-level review, not a completion
+Snapshot: 2026-11-16. This is a use-case-level review, not a completion
 percentage or a parity claim. The [roadmap](IMPLEMENTATION_PLAN.md) owns
 milestone status, [use cases](USE_CASES.md) own product acceptance, and
 [M15 conformance](M15_CONFORMANCE.md) records architecture evidence.
+
+The [Physical-first spec](superpowers/specs/2026-11-16-physical-first-management.md)
+now owns the target management flow; its [plan](superpowers/plans/2026-11-16-physical-first-management.md)
+is pending. Current handlers and earlier fixtures do not deliver automatic
+catalog→Physical lifecycle or a usable task-oriented TUI. User management starts
+at Physical; manual role Combos stay independent. This correction changes the
+acceptance bar, not the implementation status of completed semantic primitives.
+The dated receipts below remain historical; no new live/installed/performance
+pass is claimed by this planning checkpoint.
 
 Latest installed curation checkpoint: `baf92ba` adds a typed, read-only split
 preview and fenced atomic source-to-new-Physical transaction, consumed by CLI

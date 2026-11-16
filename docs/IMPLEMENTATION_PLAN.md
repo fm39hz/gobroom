@@ -1,5 +1,24 @@
 # Implementation roadmap
 
+## Governing next delivery — 2026-11-16
+
+The [Physical-first spec](superpowers/specs/2026-11-16-physical-first-management.md)
+and [implementation plan](superpowers/plans/2026-11-16-physical-first-management.md)
+supersede the routine Discovered/import/group-suggestion management workflow.
+Discover/Reconcile is manually triggered but automatically maintains Physical
+membership. Provider/account lifecycle propagates to owned sources; manual
+Combos are never rewritten. The five-root task-oriented TUI replaces the
+inspector/CRUD-centered shell. This is planned work, not a readiness claim.
+
+Deliver D0–D6 with client verticals: typed ownership/identity; first reconcile
+through CLI/TUI; lifecycle; persistent corrections/manual roles; task shell;
+operational contexts; integrated installed/live/resource acceptance. M2 remains
+partial. Earlier source/installed gates remain bounded historical evidence and
+do not authorize retaining the old workflow as compatibility behavior.
+
+The remaining roadmap below describes previous implementation checkpoints;
+where its interaction prose differs, the dated spec above governs the target.
+
 Status is based on the repository implementation and tests inspected on
 2026-10-08. This is the project roadmap and the source of truth for milestone
 status. Architecture and compatibility documents describe contracts/evidence;
