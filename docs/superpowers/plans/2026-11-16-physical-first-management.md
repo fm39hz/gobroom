@@ -19,7 +19,32 @@ rejection; do not write a substitute for an available maintained primitive.
 **Spec:** [Physical-first management](../specs/2026-11-16-physical-first-management.md).
 Read it and [source UI mapping](../../reviews/2026-11-16-source-ui-task-mapping.md)
 before implementation. The spec decides semantics; this plan decides seams,
-order and verification. All tasks below are pending.
+order and verification. D0 foundation is in progress; no delivery is complete.
+
+### Execution checkpoint — 2026-11-16
+
+Three small-model workers delivered disjoint typed graph/source-state contracts,
+a pure identity resolver, and a storage/compiler transition audit. The coordinator
+integrates and verifies them. The public provider SDK reuses the domain types by
+alias; the independent consumer exercises exact alias resolution.
+
+This foundation does not yet replace name-keyed Physical/Combo storage, register
+identity rules with runtime modules, create Physical rows, or change TUI workflows.
+Tasks 1 and 2 remain open until those integrations and their acceptance gates pass.
+No real DB transition has been executed. The next integration must separate
+stable IDs from names across schema, bundle, compiler and clients together.
+
+The resolver's asserted `CanonicalKey` is descriptive; automatic grouping uses
+`GroupingKey`, derived from structured identity namespace and material variants.
+An unresolved singleton never shares a namespace with a provider declaration.
+Unknown request compatibility/health/quota assessments remain distinct from
+observed failure and do not rewrite configured source flags.
+
+Verification: 20 domain tests pass; focused store/controlplane/kernel/public SDK
+tests pass uncached; domain/SDK race tests and the independent Go-module
+consumer pass. `make install-all` succeeded and the installed CLI reported
+`status: ok`, control=serving=588 after restart. That CLI check is a regression
+smoke test, not proof of reconciliation commands (which do not exist yet).
 
 ## Global constraints
 
