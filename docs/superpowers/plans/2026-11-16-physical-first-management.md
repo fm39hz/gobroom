@@ -34,7 +34,9 @@ bundle export/apply/diff. Bundle rename preserves IDs and dependent edges.
 Existing unresolved Combo references abort the ID migration transaction.
 Task 1 remains open: IDs are unique columns rather than primary keys, source
 ownership rows still use the Physical display name, and clients do not yet expose
-stable-ID rename operations. No real user DB transition has been executed.
+all graph operations through stable IDs. CLI and daemon now accept stable IDs
+for model upsert/rename/delete, and ID lookup returns member/source details.
+No primary-key table rebuild has been performed.
 Identity rules are not yet registered with runtime modules and automatic
 reconciliation does not yet create Physical rows.
 
@@ -54,6 +56,11 @@ Stable-ID store/compiler/bundle changes passed `go test ./internal/store
 ./internal/controlplane -count=1`, including a bundle round-trip and a Physical
 and Combo display rename that preserves IDs and Combo membership. These changes
 are not yet installed in the user daemon.
+
+The stable-ID CLI/daemon slice passes store, controlplane and CLI packages.
+The daemon package's broad run had one unrelated usage-history restart failure;
+the isolated test passed on immediate rerun. No stable-ID daemon failure was
+observed.
 
 ## Global constraints
 

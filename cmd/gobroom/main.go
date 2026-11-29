@@ -264,7 +264,7 @@ func resourceCommands() []*cobra.Command {
 	models.AddCommand(custom, idCommand("delete", "delete catalog model", "custom_models.delete", "id", &modelID))
 
 	physical := &cobra.Command{Use: "physical-models", Short: "manage physical model identities"}
-	var physicalName, physicalPolicy, physicalPolicyOptions string
+	var physicalID, physicalName, physicalPolicy, physicalPolicyOptions string
 	var physicalPolicyVersion uint64
 	var physicalSources []string
 	var physicalAllowedLosses, physicalDeniedLosses []string
@@ -286,8 +286,9 @@ func resourceCommands() []*cobra.Command {
 				return fmt.Errorf("policy options: %w", err)
 			}
 		}
-		return invoke("physical_models.upsert", map[string]any{"name": physicalName, "sources": sources, "policy": store.StrategySpec{Ref: kernel.StrategyRef(physicalPolicy, physicalPolicyVersion), Config: policyOptions}, "lossPolicy": map[string]any{"allow": physicalAllowedLosses, "deny": physicalDeniedLosses}, "allowCompatibleSources": allowCompatibleSources, "allowDynamicSources": allowDynamicSources, "discoverable": physicalDiscoverable, "enabled": true})
+		return invoke("physical_models.upsert", map[string]any{"id": physicalID, "name": physicalName, "sources": sources, "policy": store.StrategySpec{Ref: kernel.StrategyRef(physicalPolicy, physicalPolicyVersion), Config: policyOptions}, "lossPolicy": map[string]any{"allow": physicalAllowedLosses, "deny": physicalDeniedLosses}, "allowCompatibleSources": allowCompatibleSources, "allowDynamicSources": allowDynamicSources, "discoverable": physicalDiscoverable, "enabled": true})
 	}}
+	physicalUpsert.Flags().StringVar(&physicalID, "id", "", "stable Physical ID; include to rename without changing identity")
 	physicalUpsert.Flags().StringVar(&physicalName, "name", "", "physical model name")
 	physicalUpsert.Flags().StringArrayVar(&physicalSources, "source", nil, "discovered route ID (repeat for multiple sources)")
 	physicalUpsert.Flags().StringVar(&physicalPolicy, "policy", "ordered-fallback", "source policy primitive ID")
@@ -298,10 +299,10 @@ func resourceCommands() []*cobra.Command {
 	physicalUpsert.Flags().BoolVar(&allowDynamicSources, "allow-dynamic-sources", false, "allow dynamic upstream routing sources")
 	physicalUpsert.Flags().StringArrayVar(&physicalAllowedLosses, "allow-loss", nil, "allow a named semantic loss on this model path (repeatable)")
 	physicalUpsert.Flags().StringArrayVar(&physicalDeniedLosses, "deny-loss", nil, "deny a named semantic loss on this model path (repeatable; denial wins)")
-	physical.AddCommand(physicalUpsert, idCommand("delete", "delete physical model", "physical_models.delete", "name", &physicalName))
+	physical.AddCommand(physicalUpsert, idCommand("delete", "delete physical model", "physical_models.delete", "id", &physicalID))
 
 	typedCombos := &cobra.Command{Use: "combo-models", Short: "manage typed combo models"}
-	var typedComboName, typedComboStrategy string
+	var typedComboID, typedComboName, typedComboStrategy string
 	var typedComboStrategyVersion uint64
 	var typedComboOptions string
 	var typedMembers []string
@@ -338,8 +339,9 @@ func resourceCommands() []*cobra.Command {
 				return fmt.Errorf("strategy options: %w", err)
 			}
 		}
-		return invoke("combo_models.upsert", map[string]any{"name": typedComboName, "members": members, "strategy": store.StrategySpec{Ref: kernel.StrategyRef(typedComboStrategy, typedComboStrategyVersion), Config: options}, "lossPolicy": map[string]any{"allow": comboAllowedLosses, "deny": comboDeniedLosses}, "discoverable": comboDiscoverable, "enabled": true})
+		return invoke("combo_models.upsert", map[string]any{"id": typedComboID, "name": typedComboName, "members": members, "strategy": store.StrategySpec{Ref: kernel.StrategyRef(typedComboStrategy, typedComboStrategyVersion), Config: options}, "lossPolicy": map[string]any{"allow": comboAllowedLosses, "deny": comboDeniedLosses}, "discoverable": comboDiscoverable, "enabled": true})
 	}}
+	typedComboUpsert.Flags().StringVar(&typedComboID, "id", "", "stable Combo ID; include to rename without changing identity")
 	typedComboUpsert.Flags().StringVar(&typedComboName, "name", "", "combo model name")
 	typedComboUpsert.Flags().StringArrayVar(&typedMembers, "member", nil, `ordered typed member JSON, e.g. {"kind":"physical","id":"qwen-3.7-max","weight":3}`)
 	typedComboUpsert.Flags().StringVar(&typedComboStrategy, "strategy", "ordered-fallback", "execution strategy primitive ID")
@@ -348,7 +350,7 @@ func resourceCommands() []*cobra.Command {
 	typedComboUpsert.Flags().BoolVar(&comboDiscoverable, "discoverable", false, "include this combo in /v1/models")
 	typedComboUpsert.Flags().StringArrayVar(&comboAllowedLosses, "allow-loss", nil, "allow a named semantic loss on this model path (repeatable)")
 	typedComboUpsert.Flags().StringArrayVar(&comboDeniedLosses, "deny-loss", nil, "deny a named semantic loss on this model path (repeatable; denial wins)")
-	typedCombos.AddCommand(typedComboUpsert, idCommand("delete", "delete combo model", "combo_models.delete", "name", &typedComboName))
+	typedCombos.AddCommand(typedComboUpsert, idCommand("delete", "delete combo model", "combo_models.delete", "id", &typedComboID))
 
 	return []*cobra.Command{providers, connections, models, physical, typedCombos}
 }

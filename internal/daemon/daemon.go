@@ -1862,22 +1862,28 @@ func (d *Daemon) handleIPC(ctx context.Context, request IPCRequest) IPCResponse 
 		if err := d.store.UpsertPhysicalModel(item); err != nil {
 			return fail(request, err.Error())
 		}
+		stored, err := d.store.PhysicalModel(item.ID)
+		if item.ID == "" { stored, err = d.store.PhysicalModel(item.Name) }
+		if err != nil { return fail(request, err.Error()) }
 		if _, err := d.server.Reload(); err != nil {
 			return fail(request, err.Error())
 		}
-		return success(request, item)
+		return success(request, stored)
 	case "physical_models.delete":
-		name := stringParam(request.Params, "name")
-		if name == "" {
-			return fail(request, "name is required")
+		id := stringParam(request.Params, "id")
+		if id == "" {
+			id = stringParam(request.Params, "name")
 		}
-		if err := d.store.DeletePhysicalModel(name); err != nil {
+		if id == "" {
+			return fail(request, "id is required")
+		}
+		if err := d.store.DeletePhysicalModel(id); err != nil {
 			return fail(request, err.Error())
 		}
 		if _, err := d.server.Reload(); err != nil {
 			return fail(request, err.Error())
 		}
-		return success(request, map[string]string{"deleted": name})
+		return success(request, map[string]string{"deleted": id})
 	case "combo_models.list":
 		items, err := d.store.ComboModels()
 		if err != nil {
@@ -1900,22 +1906,28 @@ func (d *Daemon) handleIPC(ctx context.Context, request IPCRequest) IPCResponse 
 		if err := d.store.UpsertComboModel(item); err != nil {
 			return fail(request, err.Error())
 		}
+		stored, err := d.store.ComboModel(item.ID)
+		if item.ID == "" { stored, err = d.store.ComboModel(item.Name) }
+		if err != nil { return fail(request, err.Error()) }
 		if _, err := d.server.Reload(); err != nil {
 			return fail(request, err.Error())
 		}
-		return success(request, item)
+		return success(request, stored)
 	case "combo_models.delete":
-		name := stringParam(request.Params, "name")
-		if name == "" {
-			return fail(request, "name is required")
+		id := stringParam(request.Params, "id")
+		if id == "" {
+			id = stringParam(request.Params, "name")
 		}
-		if err := d.store.DeleteComboModel(name); err != nil {
+		if id == "" {
+			return fail(request, "id is required")
+		}
+		if err := d.store.DeleteComboModel(id); err != nil {
 			return fail(request, err.Error())
 		}
 		if _, err := d.server.Reload(); err != nil {
 			return fail(request, err.Error())
 		}
-		return success(request, map[string]string{"deleted": name})
+		return success(request, map[string]string{"deleted": id})
 	case "custom_models.upsert":
 		var item store.UpsertCatalogModelInput
 		if err := decodeParams(request.Params, &item); err != nil {

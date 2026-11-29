@@ -84,6 +84,47 @@ func TestTypedModelLayersReuseCatalog(t *testing.T) {
 	}
 }
 
+func TestStableModelIDsRenameWithoutRewritingComboEdges(t *testing.T) {
+	s, err := Open(t.TempDir() + "/stable-ids.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.UpsertPhysicalModel(PhysicalModel{Name: "physical-old", Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	physical, err := s.PhysicalModel("physical-old")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpsertComboModel(ComboModel{Name: "combo-old", Members: []ModelReference{{Kind: PhysicalReference, ID: physical.ID}}, Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	combo, err := s.ComboModel("combo-old")
+	if err != nil {
+		t.Fatal(err)
+	}
+	physical.Name = "physical-new"
+	if err := s.UpsertPhysicalModel(physical); err != nil {
+		t.Fatal(err)
+	}
+	combo.Name = "combo-new"
+	if err := s.UpsertComboModel(combo); err != nil {
+		t.Fatal(err)
+	}
+	gotPhysical, err := s.PhysicalModel(physical.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotCombo, err := s.ComboModel(combo.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotPhysical.ID != physical.ID || gotPhysical.Name != "physical-new" || gotCombo.ID != combo.ID || gotCombo.Name != "combo-new" || len(gotCombo.Members) != 1 || gotCombo.Members[0].ID != physical.ID {
+		t.Fatalf("rename did not preserve graph identity: physical=%#v combo=%#v", gotPhysical, gotCombo)
+	}
+}
+
 func TestModelLayerUpsertsAreAtomicAndValidateReferences(t *testing.T) {
 	s, err := Open(t.TempDir() + "/models.db")
 	if err != nil {

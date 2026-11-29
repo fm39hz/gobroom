@@ -136,7 +136,7 @@ func TestPhysicalSplitControlPreservesGraphAndRejectsStaleDraft(t *testing.T) {
 	if err := json.Unmarshal(call("combo_models.list", nil), &combos); err != nil {
 		t.Fatal(err)
 	}
-	if len(combos) != 1 || len(combos[0].Members) != 1 || combos[0].Members[0].ID != "split-source" {
+	if len(combos) != 1 || len(combos[0].Members) != 1 || combos[0].Members[0].ID != left.ID {
 		t.Fatal("split rewrote role membership")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)

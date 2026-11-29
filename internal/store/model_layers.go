@@ -289,7 +289,7 @@ func readPhysicalModel(reader physicalModelReader, name string) (PhysicalModel, 
 	}
 	item.Discoverable, item.Enabled = discoverable != 0, enabled != 0
 	item.AllowCompatibleSources, item.AllowDynamicSources = allowCompatible != 0, allowDynamic != 0
-	item.Sources, err = physicalSources(reader, name)
+	item.Sources, err = physicalSources(reader, item.Name)
 	return item, err
 }
 
@@ -345,6 +345,18 @@ func upsertPhysicalModelTx(tx physicalModelExecutor, item PhysicalModel) error {
 			item.ID = string(modelgraph.NewPhysicalID())
 		}
 	}
+	var priorName string
+	if err := tx.QueryRow(`SELECT name FROM physical_models WHERE id=?`, item.ID).Scan(&priorName); err == nil && priorName != item.Name {
+		if _, err := tx.Exec(`PRAGMA defer_foreign_keys=ON`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE physical_models SET name=? WHERE id=?`, item.Name, item.ID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE physical_model_sources SET physical_name=? WHERE physical_name=?`, item.Name, priorName); err != nil {
+			return err
+		}
+	}
 	if err := kernel.ValidateLossPolicy(item.LossPolicy); err != nil {
 		return fmt.Errorf("physical model %q loss policy: %w", item.Name, err)
 	}
@@ -382,7 +394,7 @@ func upsertPhysicalModelTx(tx physicalModelExecutor, item PhysicalModel) error {
 		return fmt.Errorf("encode physical model limits: %w", err)
 	}
 	if _, err = tx.Exec(`INSERT INTO physical_models(name,identity_json,reasoning_json,loss_policy_json,allow_compatible_sources,allow_dynamic_sources,policy_json,capabilities_json,limits_json,discoverable,enabled,updated_at,id) VALUES(?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,?)
-ON CONFLICT(name) DO UPDATE SET id=excluded.id,identity_json=excluded.identity_json,reasoning_json=excluded.reasoning_json,loss_policy_json=excluded.loss_policy_json,allow_compatible_sources=excluded.allow_compatible_sources,allow_dynamic_sources=excluded.allow_dynamic_sources,policy_json=excluded.policy_json,capabilities_json=excluded.capabilities_json,limits_json=excluded.limits_json,discoverable=excluded.discoverable,enabled=excluded.enabled,updated_at=CURRENT_TIMESTAMP`, item.Name, string(identity), string(reasoning), string(lossPolicy), boolInt(item.AllowCompatibleSources), boolInt(item.AllowDynamicSources), string(policy), string(caps), string(limits), boolInt(item.Discoverable), boolInt(item.Enabled), item.ID); err != nil {
+ON CONFLICT(id) DO UPDATE SET name=excluded.name,identity_json=excluded.identity_json,reasoning_json=excluded.reasoning_json,loss_policy_json=excluded.loss_policy_json,allow_compatible_sources=excluded.allow_compatible_sources,allow_dynamic_sources=excluded.allow_dynamic_sources,policy_json=excluded.policy_json,capabilities_json=excluded.capabilities_json,limits_json=excluded.limits_json,discoverable=excluded.discoverable,enabled=excluded.enabled,updated_at=CURRENT_TIMESTAMP`, item.Name, string(identity), string(reasoning), string(lossPolicy), boolInt(item.AllowCompatibleSources), boolInt(item.AllowDynamicSources), string(policy), string(caps), string(limits), boolInt(item.Discoverable), boolInt(item.Enabled), item.ID); err != nil {
 		return err
 	}
 	if _, err = tx.Exec(`DELETE FROM physical_model_sources WHERE physical_name=?`, item.Name); err != nil {
@@ -494,7 +506,7 @@ func (s *Store) ComboModel(name string) (ComboModel, error) {
 		return item, fmt.Errorf("combo model %q loss policy: %w", name, err)
 	}
 	item.Discoverable, item.Enabled = discoverable != 0, enabled != 0
-	item.Members, err = s.comboMembers(name)
+	item.Members, err = s.comboMembers(item.Name)
 	return item, err
 }
 
@@ -559,8 +571,20 @@ func (s *Store) UpsertComboModel(item ComboModel) error {
 		return err
 	}
 	defer tx.Rollback()
+	var priorName string
+	if err := tx.QueryRow(`SELECT name FROM combo_models WHERE id=?`, item.ID).Scan(&priorName); err == nil && priorName != item.Name {
+		if _, err := tx.Exec(`PRAGMA defer_foreign_keys=ON`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE combo_models SET name=? WHERE id=?`, item.Name, item.ID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE combo_model_members SET combo_name=? WHERE combo_name=?`, item.Name, priorName); err != nil {
+			return err
+		}
+	}
 	if _, err = tx.Exec(`INSERT INTO combo_models(name,reasoning_json,loss_policy_json,strategy_json,discoverable,enabled,updated_at,id) VALUES(?,?,?,?,?,?,CURRENT_TIMESTAMP,?)
-ON CONFLICT(name) DO UPDATE SET id=excluded.id,reasoning_json=excluded.reasoning_json,loss_policy_json=excluded.loss_policy_json,strategy_json=excluded.strategy_json,discoverable=excluded.discoverable,enabled=excluded.enabled,updated_at=CURRENT_TIMESTAMP`, item.Name, string(reasoning), string(lossPolicy), string(strategy), boolInt(item.Discoverable), boolInt(item.Enabled), item.ID); err != nil {
+ON CONFLICT(id) DO UPDATE SET name=excluded.name,reasoning_json=excluded.reasoning_json,loss_policy_json=excluded.loss_policy_json,strategy_json=excluded.strategy_json,discoverable=excluded.discoverable,enabled=excluded.enabled,updated_at=CURRENT_TIMESTAMP`, item.Name, string(reasoning), string(lossPolicy), string(strategy), boolInt(item.Discoverable), boolInt(item.Enabled), item.ID); err != nil {
 		return err
 	}
 	if _, err = tx.Exec(`DELETE FROM combo_model_members WHERE combo_name=?`, item.Name); err != nil {
