@@ -19,6 +19,7 @@ import (
 
 	"github.com/fm39hz/gobroom/internal/extensions"
 	"github.com/fm39hz/gobroom/internal/kernel"
+	"github.com/fm39hz/gobroom/internal/modelgraph"
 	"github.com/fm39hz/gobroom/internal/quota"
 	_ "modernc.org/sqlite"
 )
@@ -317,6 +318,9 @@ CREATE INDEX IF NOT EXISTS idx_combo_members_reference ON combo_model_members(re
 	if err := s.migrateCustomModelAssignments(); err != nil {
 		return err
 	}
+	if err := s.migrateModelGraphIDs(); err != nil {
+		return err
+	}
 	// Additive migration for databases created before prefix became a first-class field.
 	_, _ = s.DB.Exec(`ALTER TABLE provider_nodes ADD COLUMN prefix TEXT NOT NULL DEFAULT ''`)
 	_, _ = s.DB.Exec(`ALTER TABLE provider_nodes ADD COLUMN definition_id TEXT NOT NULL DEFAULT ''`)
@@ -343,6 +347,74 @@ CREATE INDEX IF NOT EXISTS idx_combo_members_reference ON combo_model_members(re
 	_, _ = s.DB.Exec(`ALTER TABLE physical_models ADD COLUMN allow_dynamic_sources INTEGER NOT NULL DEFAULT 0`)
 	_, _ = s.DB.Exec(`UPDATE provider_nodes SET definition_id=CASE protocol WHEN 'openai_chat' THEN 'openai-compatible-chat' WHEN 'chat' THEN 'openai-compatible-chat' WHEN 'openai_responses' THEN 'openai-compatible-responses' WHEN 'responses' THEN 'openai-compatible-responses' WHEN 'anthropic' THEN 'anthropic-messages' ELSE definition_id END WHERE definition_id=''`)
 	return err
+}
+
+// migrateModelGraphIDs assigns permanent typed IDs to existing Physical and
+// Combo records and converts graph edges in one transaction. Names remain
+// display/public names; model_catalog route IDs are a separate namespace.
+func (s *Store) migrateModelGraphIDs() error {
+	for _, item := range []struct{ table, column string }{{"physical_models", "id"}, {"combo_models", "id"}} {
+		var exists int
+		err := s.DB.QueryRow(`SELECT count(*) FROM pragma_table_info(?) WHERE name=?`, item.table, item.column).Scan(&exists)
+		if err != nil {
+			return err
+		}
+		if exists == 0 {
+			if _, err := s.DB.Exec(`ALTER TABLE ` + item.table + ` ADD COLUMN id TEXT NOT NULL DEFAULT ''`); err != nil {
+				return err
+			}
+		}
+	}
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, item := range []struct{ table, prefix string }{{"physical_models", "phy_"}, {"combo_models", "cmb_"}} {
+		rows, err := tx.Query(`SELECT name FROM ` + item.table + ` WHERE id='' OR id IS NULL`)
+		if err != nil {
+			return err
+		}
+		var names []string
+		for rows.Next() {
+			var name string
+			if err := rows.Scan(&name); err != nil {
+				rows.Close()
+				return err
+			}
+			names = append(names, name)
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
+		}
+		rows.Close()
+		for _, name := range names {
+			id := string(modelgraph.NewPhysicalID())
+			if item.prefix == "cmb_" {
+				id = string(modelgraph.NewComboID())
+			}
+			if _, err := tx.Exec(`UPDATE `+item.table+` SET id=? WHERE name=? AND (id='' OR id IS NULL)`, id, name); err != nil {
+				return err
+			}
+		}
+	}
+	if _, err := tx.Exec(`UPDATE combo_model_members SET ref_id=(SELECT id FROM physical_models WHERE name=ref_id) WHERE ref_kind='physical' AND EXISTS(SELECT 1 FROM physical_models WHERE name=ref_id)`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE combo_model_members SET ref_id=(SELECT id FROM combo_models WHERE name=ref_id) WHERE ref_kind='combo' AND EXISTS(SELECT 1 FROM combo_models WHERE name=ref_id)`); err != nil {
+		return err
+	}
+	var dangling int
+	if err := tx.QueryRow(`SELECT count(*) FROM combo_model_members m WHERE (m.ref_kind='physical' AND NOT EXISTS(SELECT 1 FROM physical_models p WHERE p.id=m.ref_id)) OR (m.ref_kind='combo' AND NOT EXISTS(SELECT 1 FROM combo_models c WHERE c.id=m.ref_id))`).Scan(&dangling); err != nil { return err }
+	if dangling != 0 { return fmt.Errorf("model graph migration found %d unresolved combo references", dangling) }
+	if _, err := tx.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_physical_models_id ON physical_models(id)`); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_combo_models_id ON combo_models(id)`); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) migrateCustomModelAssignments() error {

@@ -102,7 +102,11 @@ INSERT INTO model_connection_assignments(model_id,connection_id,source) VALUES('
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := snapshot.Nodes["junior"].LossPolicy; !reflect.DeepEqual(got, (kernel.LossPolicy{Deny: []string{"tools.history.loss"}})) {
+	role, err := s.ComboModel("junior")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := snapshot.Nodes[role.ID].LossPolicy; !reflect.DeepEqual(got, (kernel.LossPolicy{Deny: []string{"tools.history.loss"}})) {
 		t.Fatalf("combo loss policy did not reach immutable snapshot: %#v", got)
 	}
 	if !reflect.DeepEqual(snapshot.LossCeiling, ceiling) {
@@ -111,7 +115,11 @@ INSERT INTO model_connection_assignments(model_id,connection_id,source) VALUES('
 	if _, ok := snapshot.PublicModels["junior"]; !ok {
 		t.Fatal("discoverable combo was not projected as a public model")
 	}
-	physical := snapshot.Nodes["model-a"]
+	physicalModel, err := s.PhysicalModel("model-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	physical := snapshot.Nodes[physicalModel.ID]
 	if physical.Kind != kernel.ModelPhysical || len(physical.Members) != 1 || physical.Members[0].Kind != kernel.MemberRouteGroup {
 		t.Fatalf("physical node=%#v", physical)
 	}
@@ -130,8 +138,12 @@ INSERT INTO model_connection_assignments(model_id,connection_id,source) VALUES('
 	if mediaRoute.Protocol != "vendor.audio.v1" || len(mediaBinding.AdapterIDs) != 1 || mediaBinding.AdapterIDs[0] != mediaAdapterRef || mediaBinding.Idempotency[mediaAdapterRef] != (kernel.IdempotencyPolicy{Header: "X-Idempotency-Key", MinRetentionSeconds: 60}) {
 		t.Fatalf("namespaced operation binding did not reach the route snapshot: %#v", mediaRoute)
 	}
-	combo := snapshot.Nodes["junior"]
-	if combo.Strategy != kernel.StrategyRoundRobinFallback || combo.StickyLimit != 2 || len(combo.Members) != 1 || combo.Members[0].ID != "model-a" || combo.Members[0].Weight != 4 {
+	comboModel, err := s.ComboModel("junior")
+	if err != nil {
+		t.Fatal(err)
+	}
+	combo := snapshot.Nodes[comboModel.ID]
+	if combo.Strategy != kernel.StrategyRoundRobinFallback || combo.StickyLimit != 2 || len(combo.Members) != 1 || combo.Members[0].ID != physicalModel.ID || combo.Members[0].Weight != 4 {
 		t.Fatalf("combo node=%#v", combo)
 	}
 }

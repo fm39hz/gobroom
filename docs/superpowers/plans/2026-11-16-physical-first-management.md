@@ -28,11 +28,15 @@ a pure identity resolver, and a storage/compiler transition audit. The coordinat
 integrates and verifies them. The public provider SDK reuses the domain types by
 alias; the independent consumer exercises exact alias resolution.
 
-This foundation does not yet replace name-keyed Physical/Combo storage, register
-identity rules with runtime modules, create Physical rows, or change TUI workflows.
-Tasks 1 and 2 remain open until those integrations and their acceptance gates pass.
-No real DB transition has been executed. The next integration must separate
-stable IDs from names across schema, bundle, compiler and clients together.
+Stable Physical/Combo IDs are backfilled in SQLite, included in store DTOs,
+used by Combo graph edges and snapshot node references, and carried through
+bundle export/apply/diff. Bundle rename preserves IDs and dependent edges.
+Existing unresolved Combo references abort the ID migration transaction.
+Task 1 remains open: IDs are unique columns rather than primary keys, source
+ownership rows still use the Physical display name, and clients do not yet expose
+stable-ID rename operations. No real user DB transition has been executed.
+Identity rules are not yet registered with runtime modules and automatic
+reconciliation does not yet create Physical rows.
 
 The resolver's asserted `CanonicalKey` is descriptive; automatic grouping uses
 `GroupingKey`, derived from structured identity namespace and material variants.
@@ -45,6 +49,11 @@ tests pass uncached; domain/SDK race tests and the independent Go-module
 consumer pass. `make install-all` succeeded and the installed CLI reported
 `status: ok`, control=serving=588 after restart. That CLI check is a regression
 smoke test, not proof of reconciliation commands (which do not exist yet).
+
+Stable-ID store/compiler/bundle changes passed `go test ./internal/store
+./internal/controlplane -count=1`, including a bundle round-trip and a Physical
+and Combo display rename that preserves IDs and Combo membership. These changes
+are not yet installed in the user daemon.
 
 ## Global constraints
 

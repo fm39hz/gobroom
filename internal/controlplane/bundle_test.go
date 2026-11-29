@@ -113,6 +113,14 @@ func TestModelLossPoliciesRoundTripThroughConfigBundle(t *testing.T) {
 	if err := s.UpsertComboModel(combo); err != nil {
 		t.Fatal(err)
 	}
+	physicalBefore, err := s.PhysicalModel("physical")
+	if err != nil {
+		t.Fatal(err)
+	}
+	comboBefore, err := s.ComboModel("role")
+	if err != nil {
+		t.Fatal(err)
+	}
 	ceiling := kernel.LossPolicyCeiling{AllowOnly: true, Allow: []string{"reasoning.effort.clamped"}, Deny: []string{"tools.arguments.dropped"}}
 	if err := s.SetCompatibilityLossCeiling(ceiling); err != nil {
 		t.Fatal(err)
@@ -136,6 +144,9 @@ func TestModelLossPoliciesRoundTripThroughConfigBundle(t *testing.T) {
 	if err := ValidateBundleWithStrategies(portable, catalog); err != nil {
 		t.Fatal(err)
 	}
+	if portable.Physical[0].ID != physicalBefore.ID || portable.Combos[0].ID != comboBefore.ID || portable.Combos[0].Members[0].ID != physicalBefore.ID {
+		t.Fatalf("bundle export lost stable graph IDs: physical=%#v combo=%#v", portable.Physical, portable.Combos)
+	}
 	if err := ApplyBundle(s, portable, catalog); err != nil {
 		t.Fatal(err)
 	}
@@ -146,6 +157,25 @@ func TestModelLossPoliciesRoundTripThroughConfigBundle(t *testing.T) {
 	gotCombo, err := s.ComboModel("role")
 	if err != nil || !reflect.DeepEqual(gotCombo.LossPolicy, combo.LossPolicy) {
 		t.Fatalf("combo loss policy round trip=%#v err=%v", gotCombo.LossPolicy, err)
+	}
+	if gotPhysical.ID != physicalBefore.ID || gotCombo.ID != comboBefore.ID || gotCombo.Members[0].ID != physicalBefore.ID {
+		t.Fatalf("bundle apply changed stable graph identity: physical=%#v combo=%#v", gotPhysical, gotCombo)
+	}
+	portable.Physical[0].Name = "renamed-physical"
+	portable.Combos[0].Name = "renamed-role"
+	if err := ApplyBundle(s, portable, catalog); err != nil {
+		t.Fatal(err)
+	}
+	renamedPhysical, err := s.PhysicalModel("renamed-physical")
+	if err != nil {
+		t.Fatal(err)
+	}
+	renamedCombo, err := s.ComboModel("renamed-role")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if renamedPhysical.ID != physicalBefore.ID || renamedCombo.ID != comboBefore.ID || renamedCombo.Members[0].ID != physicalBefore.ID {
+		t.Fatalf("display rename changed model identities or graph edge: physical=%#v combo=%#v", renamedPhysical, renamedCombo)
 	}
 	gotCeiling, configured, err := s.CompatibilityLossCeiling()
 	if err != nil || !configured || !reflect.DeepEqual(gotCeiling, ceiling) {

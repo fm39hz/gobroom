@@ -36,6 +36,10 @@ func splitFixture(t *testing.T) (*Store, PhysicalModel) {
 	if err := s.UpsertPhysicalModel(model); err != nil {
 		t.Fatal(err)
 	}
+	model, err = s.PhysicalModel("source")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := s.UpsertComboModel(ComboModel{Name: "combo", Members: []ModelReference{{Kind: PhysicalReference, ID: "source"}}, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +66,7 @@ func TestPhysicalSplitPreservesOrderMetadataAndCombo(t *testing.T) {
 		t.Fatalf("target=%#v", result.Target)
 	}
 	combo, err := s.ComboModel("combo")
-	if err != nil || !reflect.DeepEqual(combo.Members, []ModelReference{{Kind: PhysicalReference, ID: "source"}}) {
+	if err != nil || !reflect.DeepEqual(combo.Members, []ModelReference{{Kind: PhysicalReference, ID: original.ID}}) {
 		t.Fatalf("combo=%#v err=%v", combo, err)
 	}
 }

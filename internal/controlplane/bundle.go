@@ -13,6 +13,7 @@ import (
 
 	"github.com/fm39hz/gobroom/internal/extensions"
 	"github.com/fm39hz/gobroom/internal/kernel"
+	"github.com/fm39hz/gobroom/internal/modelgraph"
 	"github.com/fm39hz/gobroom/internal/netpolicy"
 	"github.com/fm39hz/gobroom/internal/provider"
 	"github.com/fm39hz/gobroom/internal/store"
@@ -341,6 +342,9 @@ func ValidateBundle(bundle ConfigBundle) error {
 			return fmt.Errorf("duplicate physical model %q", item.Name)
 		}
 		physical[item.Name] = true
+		if item.ID != "" {
+			physical[item.ID] = true
+		}
 		for _, source := range item.Sources {
 			if !models[source.RouteID] {
 				return fmt.Errorf("physical %q references unknown route %q", item.Name, source.RouteID)
@@ -364,6 +368,9 @@ func ValidateBundle(bundle ConfigBundle) error {
 			return fmt.Errorf("duplicate combo %q", item.Name)
 		}
 		combos[item.Name] = item
+		if item.ID != "" {
+			combos[item.ID] = item
+		}
 		for _, member := range item.Members {
 			if member.Kind == store.PhysicalReference && !physical[member.ID] {
 				return fmt.Errorf("combo %q references unknown physical %q", item.Name, member.ID)
@@ -792,11 +799,14 @@ func applyBundle(s *store.Store, bundle ConfigBundle, includeNetwork bool, strat
 	if err != nil {
 		return err
 	}
-	if err := ValidateBundleWithStrategies(bundle, strategies); err != nil {
-		return err
-	}
 	current, err := ExportBundle(s, strategies.Extensions())
 	if err != nil {
+		return err
+	}
+	if err := bindBundleModelIDs(&bundle, current); err != nil {
+		return err
+	}
+	if err := ValidateBundleWithStrategies(bundle, strategies); err != nil {
 		return err
 	}
 	var networkRevision uint64
@@ -830,6 +840,9 @@ func applyBundle(s *store.Store, bundle ConfigBundle, includeNetwork bool, strat
 		return err
 	}
 	defer tx.Rollback()
+	if _, err := tx.Exec(`PRAGMA defer_foreign_keys=ON`); err != nil {
+		return err
+	}
 	if includeNetwork {
 		// Reserve the writer, then ensure the configuration validated above has
 		// not changed. Read only the revision; private options stay host-local.
@@ -914,7 +927,13 @@ func applyBundle(s *store.Store, bundle ConfigBundle, includeNetwork bool, strat
 		policy, _ := json.Marshal(item.Policy)
 		profile, _ := json.Marshal(item.Profile)
 		limits, _ := json.Marshal(item.Limits)
-		if _, err = tx.Exec(`INSERT INTO physical_models(name,identity_json,reasoning_json,loss_policy_json,allow_compatible_sources,allow_dynamic_sources,policy_json,capabilities_json,limits_json,discoverable,enabled,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(name) DO UPDATE SET identity_json=excluded.identity_json,reasoning_json=excluded.reasoning_json,loss_policy_json=excluded.loss_policy_json,allow_compatible_sources=excluded.allow_compatible_sources,allow_dynamic_sources=excluded.allow_dynamic_sources,policy_json=excluded.policy_json,capabilities_json=excluded.capabilities_json,limits_json=excluded.limits_json,discoverable=excluded.discoverable,enabled=excluded.enabled,updated_at=CURRENT_TIMESTAMP`, item.Name, string(identity), string(reasoning), string(lossPolicy), boolInt(item.AllowCompatibleSources), boolInt(item.AllowDynamicSources), string(policy), string(profile), string(limits), boolInt(item.Discoverable), boolInt(item.Enabled)); err != nil {
+		if _, err = tx.Exec(`UPDATE physical_models SET name=? WHERE id=?`, item.Name, item.ID); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(`UPDATE physical_model_sources SET physical_name=? WHERE physical_name=(SELECT name FROM physical_models WHERE id=?)`, item.Name, item.ID); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(`INSERT INTO physical_models(name,identity_json,reasoning_json,loss_policy_json,allow_compatible_sources,allow_dynamic_sources,policy_json,capabilities_json,limits_json,discoverable,enabled,updated_at,id) VALUES(?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,identity_json=excluded.identity_json,reasoning_json=excluded.reasoning_json,loss_policy_json=excluded.loss_policy_json,allow_compatible_sources=excluded.allow_compatible_sources,allow_dynamic_sources=excluded.allow_dynamic_sources,policy_json=excluded.policy_json,capabilities_json=excluded.capabilities_json,limits_json=excluded.limits_json,discoverable=excluded.discoverable,enabled=excluded.enabled,updated_at=CURRENT_TIMESTAMP`, item.Name, string(identity), string(reasoning), string(lossPolicy), boolInt(item.AllowCompatibleSources), boolInt(item.AllowDynamicSources), string(policy), string(profile), string(limits), boolInt(item.Discoverable), boolInt(item.Enabled), item.ID); err != nil {
 			return err
 		}
 		if _, err = tx.Exec(`DELETE FROM physical_model_sources WHERE physical_name=?`, item.Name); err != nil {
@@ -934,7 +953,10 @@ func applyBundle(s *store.Store, bundle ConfigBundle, includeNetwork bool, strat
 		reasoning, _ := json.Marshal(item.Reasoning)
 		lossPolicy, _ := json.Marshal(item.LossPolicy)
 		strategy, _ := json.Marshal(item.Strategy)
-		if _, err = tx.Exec(`INSERT INTO combo_models(name,reasoning_json,loss_policy_json,strategy_json,discoverable,enabled,updated_at) VALUES(?,?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(name) DO UPDATE SET reasoning_json=excluded.reasoning_json,loss_policy_json=excluded.loss_policy_json,strategy_json=excluded.strategy_json,discoverable=excluded.discoverable,enabled=excluded.enabled,updated_at=CURRENT_TIMESTAMP`, item.Name, string(reasoning), string(lossPolicy), string(strategy), boolInt(item.Discoverable), boolInt(item.Enabled)); err != nil {
+		if _, err = tx.Exec(`UPDATE combo_model_members SET combo_name=? WHERE combo_name=(SELECT name FROM combo_models WHERE id=?)`, item.Name, item.ID); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(`INSERT INTO combo_models(name,reasoning_json,loss_policy_json,strategy_json,discoverable,enabled,updated_at,id) VALUES(?,?,?,?,?,?,CURRENT_TIMESTAMP,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,reasoning_json=excluded.reasoning_json,loss_policy_json=excluded.loss_policy_json,strategy_json=excluded.strategy_json,discoverable=excluded.discoverable,enabled=excluded.enabled,updated_at=CURRENT_TIMESTAMP`, item.Name, string(reasoning), string(lossPolicy), string(strategy), boolInt(item.Discoverable), boolInt(item.Enabled), item.ID); err != nil {
 			return err
 		}
 		if _, err = tx.Exec(`DELETE FROM combo_model_members WHERE combo_name=?`, item.Name); err != nil {
@@ -948,14 +970,14 @@ func applyBundle(s *store.Store, bundle ConfigBundle, includeNetwork bool, strat
 	}
 	// Remove objects absent from the desired bundle only after all references are rebuilt.
 	for _, item := range current.Combos {
-		if !containsCombo(bundle.Combos, item.Name) {
+		if !containsComboID(bundle.Combos, item.ID) {
 			if _, err = tx.Exec(`DELETE FROM combo_models WHERE name=?`, item.Name); err != nil {
 				return err
 			}
 		}
 	}
 	for _, item := range current.Physical {
-		if !containsPhysical(bundle.Physical, item.Name) {
+		if !containsPhysicalID(bundle.Physical, item.ID) {
 			if _, err = tx.Exec(`DELETE FROM physical_models WHERE name=?`, item.Name); err != nil {
 				return err
 			}
@@ -983,6 +1005,60 @@ func applyBundle(s *store.Store, bundle ConfigBundle, includeNetwork bool, strat
 		}
 	}
 	return tx.Commit()
+}
+
+// bindBundleModelIDs carries existing identity across display-name edits and
+// assigns IDs only to genuinely new graph objects. It also resolves readable
+// name references to their typed stable IDs before validation and persistence.
+func bindBundleModelIDs(bundle *ConfigBundle, current ConfigBundle) error {
+	physicalIDs, comboIDs := map[string]string{}, map[string]string{}
+	for _, model := range current.Physical {
+		physicalIDs[model.Name] = model.ID
+		physicalIDs[model.ID] = model.ID
+	}
+	for _, model := range current.Combos {
+		comboIDs[model.Name] = model.ID
+		comboIDs[model.ID] = model.ID
+	}
+	for i := range bundle.Physical {
+		item := &bundle.Physical[i]
+		if item.ID == "" {
+			item.ID = physicalIDs[item.Name]
+		}
+		if item.ID == "" {
+			item.ID = string(modelgraph.NewPhysicalID())
+		}
+		if old := physicalIDs[item.Name]; old != "" && old != item.ID {
+			return fmt.Errorf("physical %q cannot change its stable ID", item.Name)
+		}
+		physicalIDs[item.Name], physicalIDs[item.ID] = item.ID, item.ID
+	}
+	for i := range bundle.Combos {
+		item := &bundle.Combos[i]
+		if item.ID == "" {
+			item.ID = comboIDs[item.Name]
+		}
+		if item.ID == "" {
+			item.ID = string(modelgraph.NewComboID())
+		}
+		if old := comboIDs[item.Name]; old != "" && old != item.ID {
+			return fmt.Errorf("combo %q cannot change its stable ID", item.Name)
+		}
+		comboIDs[item.Name], comboIDs[item.ID] = item.ID, item.ID
+	}
+	for i := range bundle.Combos {
+		for j := range bundle.Combos[i].Members {
+			member := &bundle.Combos[i].Members[j]
+			ids := physicalIDs
+			if member.Kind == store.ComboReference {
+				ids = comboIDs
+			}
+			if id := ids[member.ID]; id != "" {
+				member.ID = id
+			}
+		}
+	}
+	return nil
 }
 
 func boolInt(value bool) int {
@@ -1031,6 +1107,22 @@ func containsCombo(items []store.ComboModel, id string) bool {
 	}
 	return false
 }
+func containsPhysicalID(items []store.PhysicalModel, id string) bool {
+	for _, item := range items {
+		if item.ID == id {
+			return true
+		}
+	}
+	return false
+}
+func containsComboID(items []store.ComboModel, id string) bool {
+	for _, item := range items {
+		if item.ID == id {
+			return true
+		}
+	}
+	return false
+}
 
 func countDelta(current, desired map[string]bool, kind string, changes *[]string) (int, int) {
 	added, removed := 0, 0
@@ -1072,14 +1164,14 @@ func modelIDs(items []store.Model) map[string]bool {
 func physicalIDs(items []store.PhysicalModel) map[string]bool {
 	result := map[string]bool{}
 	for _, item := range items {
-		result[item.Name] = true
+		result[item.ID] = true
 	}
 	return result
 }
 func comboIDs(items []store.ComboModel) map[string]bool {
 	result := map[string]bool{}
 	for _, item := range items {
-		result[item.Name] = true
+		result[item.ID] = true
 	}
 	return result
 }

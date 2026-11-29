@@ -74,7 +74,7 @@ func TestTypedModelLayersReuseCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(gotCombo.Members, combo.Members) || gotCombo.Strategy.Ref != combo.Strategy.Ref || !reflect.DeepEqual(gotCombo.LossPolicy, combo.LossPolicy) || !gotCombo.Discoverable {
+	if len(gotCombo.Members) != 1 || gotCombo.Members[0].ID != gotPhysical.ID || gotCombo.Members[0].Weight != 3 || gotCombo.Strategy.Ref != combo.Strategy.Ref || !reflect.DeepEqual(gotCombo.LossPolicy, combo.LossPolicy) || !gotCombo.Discoverable {
 		t.Fatalf("combo=%#v", gotCombo)
 	}
 
@@ -119,8 +119,12 @@ func TestModelLayerUpsertsAreAtomicAndValidateReferences(t *testing.T) {
 	if err := s.UpsertComboModel(ComboModel{Name: "child", Members: []ModelReference{{Kind: ComboReference, ID: "parent"}}, Enabled: true}); err == nil {
 		t.Fatal("expected cycle validation error")
 	}
+	physical, err := s.PhysicalModel("model-a")
+	if err != nil {
+		t.Fatal(err)
+	}
 	child, err := s.ComboModel("child")
-	if err != nil || !reflect.DeepEqual(child.Members, []ModelReference{{Kind: PhysicalReference, ID: "model-a"}}) {
+	if err != nil || !reflect.DeepEqual(child.Members, []ModelReference{{Kind: PhysicalReference, ID: physical.ID}}) {
 		t.Fatalf("cycle update was not rolled back: combo=%#v err=%v", child, err)
 	}
 

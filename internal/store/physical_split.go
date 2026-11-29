@@ -80,6 +80,9 @@ func (s *Store) PreviewPhysicalSplit(ctx context.Context, input PhysicalSplitPre
 	}
 	target := source
 	target.Name, target.Discoverable, target.Enabled = input.TargetName, false, source.Enabled
+	// A split creates a distinct Physical identity even when it copies the
+	// source's policy and metadata.
+	target.ID = ""
 	target.Sources = nil
 	remaining := make([]RouteReference, 0, len(source.Sources))
 	for _, edge := range source.Sources {

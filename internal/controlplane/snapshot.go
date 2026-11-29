@@ -133,13 +133,17 @@ func (l Loader) LoadSnapshot(version uint64) (kernel.Snapshot, error) {
 		if row.Policy.Config == nil {
 			strategyConfig = json.RawMessage(`{}`)
 		}
-		node := kernel.ModelNode{ID: row.Name, Kind: kernel.ModelPhysical, Strategy: definition.Runtime, StrategyRef: row.Policy.Ref, StrategyConfig: strategyConfig, StickyLimit: stickyLimit, Identity: row.Identity, Reasoning: row.Reasoning, LossPolicy: row.LossPolicy, AllowCompatibleSources: row.AllowCompatibleSources, AllowDynamicSources: row.AllowDynamicSources}
+		nodeID := row.ID
+		if nodeID == "" {
+			return kernel.Snapshot{}, fmt.Errorf("physical model %q is missing its stable ID", row.Name)
+		}
+		node := kernel.ModelNode{ID: nodeID, Kind: kernel.ModelPhysical, Strategy: definition.Runtime, StrategyRef: row.Policy.Ref, StrategyConfig: strategyConfig, StickyLimit: stickyLimit, Identity: row.Identity, Reasoning: row.Reasoning, LossPolicy: row.LossPolicy, AllowCompatibleSources: row.AllowCompatibleSources, AllowDynamicSources: row.AllowDynamicSources}
 		for _, source := range row.Sources {
 			node.Members = append(node.Members, kernel.MemberRef{Kind: kernel.MemberRouteGroup, ID: source.RouteID, Fidelity: source.Fidelity, Evidence: source.Evidence})
 		}
 		input.Nodes = append(input.Nodes, node)
 		if row.Discoverable {
-			input.PublicModels = append(input.PublicModels, kernel.PublicModel{Name: row.Name, TargetRef: row.Name, OwnedBy: "gobroom"})
+			input.PublicModels = append(input.PublicModels, kernel.PublicModel{Name: row.Name, TargetRef: nodeID, OwnedBy: "gobroom"})
 		}
 	}
 	for _, row := range typedComboRows {
@@ -154,13 +158,17 @@ func (l Loader) LoadSnapshot(version uint64) (kernel.Snapshot, error) {
 		if row.Strategy.Config == nil {
 			strategyConfig = json.RawMessage(`{}`)
 		}
-		node := kernel.ModelNode{ID: row.Name, Kind: kernel.ModelCombo, Strategy: definition.Runtime, StrategyRef: row.Strategy.Ref, StrategyConfig: strategyConfig, StickyLimit: stickyLimit, Reasoning: row.Reasoning, LossPolicy: row.LossPolicy}
+		nodeID := row.ID
+		if nodeID == "" {
+			return kernel.Snapshot{}, fmt.Errorf("combo model %q is missing its stable ID", row.Name)
+		}
+		node := kernel.ModelNode{ID: nodeID, Kind: kernel.ModelCombo, Strategy: definition.Runtime, StrategyRef: row.Strategy.Ref, StrategyConfig: strategyConfig, StickyLimit: stickyLimit, Reasoning: row.Reasoning, LossPolicy: row.LossPolicy}
 		for _, member := range row.Members {
 			node.Members = append(node.Members, kernel.MemberRef{Kind: kernel.MemberModel, ID: member.ID, Weight: member.Weight})
 		}
 		input.Nodes = append(input.Nodes, node)
 		if row.Discoverable {
-			input.PublicModels = append(input.PublicModels, kernel.PublicModel{Name: row.Name, TargetRef: row.Name, OwnedBy: "gobroom"})
+			input.PublicModels = append(input.PublicModels, kernel.PublicModel{Name: row.Name, TargetRef: nodeID, OwnedBy: "gobroom"})
 		}
 	}
 	return kernel.BuildSnapshot(input, version)
