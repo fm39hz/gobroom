@@ -9,8 +9,9 @@ The [Physical-first spec](superpowers/specs/2026-11-16-physical-first-management
 now owns the target management flow; its [plan](superpowers/plans/2026-11-16-physical-first-management.md)
 has typed graph/source-state and identity-resolution foundations. Stable
 Physical/Combo IDs flow through store, snapshot compilation, bundle round-trip,
-and rename. CLI/daemon upsert and delete accept stable IDs. Reconciliation jobs
-and TUI workflows remain pending; the current changes are awaiting installation.
+and rename. Installed CLI/daemon upsert and delete accept stable IDs; a temporary
+installed-CLI create/rename/list/delete sequence passed against the user daemon.
+Reconciliation jobs and TUI workflows remain pending.
 Current handlers and earlier fixtures do not deliver automatic
 catalog→Physical lifecycle or a usable task-oriented TUI. User management starts
 at Physical; manual role Combos stay independent. This correction changes the

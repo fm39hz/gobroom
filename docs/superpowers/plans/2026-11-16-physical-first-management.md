@@ -62,6 +62,10 @@ The daemon package's broad run had one unrelated usage-history restart failure;
 the isolated test passed on immediate rerun. No stable-ID daemon failure was
 observed.
 
+Installed `make install-all` completed; daemon status is healthy at serving
+revision 599. The installed CLI created an empty temporary Physical, renamed it
+using `--id`, confirmed the same ID in list output, and deleted it by ID.
+
 ## Global constraints
 
 - Work in the existing master checkout; preserve unrelated changes. Commit each
