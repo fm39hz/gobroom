@@ -21,6 +21,7 @@ import (
 	"github.com/fm39hz/gobroom/internal/extensions"
 	"github.com/fm39hz/gobroom/internal/kernel"
 	"github.com/fm39hz/gobroom/internal/provider"
+	"github.com/fm39hz/gobroom/internal/store"
 )
 
 type sectionID int
@@ -92,6 +93,12 @@ type dashboardBlockDef struct {
 
 // Blocks group related management tabs. Each flattened tab owns its own list
 // model so filtering, cursor position and selection survive tab changes.
+const (
+	physicalTab = iota
+	comboTab
+	discoveredTab
+)
+
 var dashboardPanes = []dashboardBlockDef{
 	{key: "1", label: "Status", tabs: []dashboardPaneDef{{id: dashboardStatus, key: "status", label: "Status", sources: []sectionID{sectionStatus}, view: "status"}}},
 	{key: "2", label: "Providers", tabs: []dashboardPaneDef{
@@ -99,9 +106,9 @@ var dashboardPanes = []dashboardBlockDef{
 		{id: dashboardConnections, key: "connections", label: "Connections", sources: []sectionID{sectionProviders, sectionConnections}, view: "connections"},
 	}},
 	{key: "3", label: "Models", tabs: []dashboardPaneDef{
+		{id: dashboardModels, key: "physical", label: "Physical", sources: []sectionID{sectionPhysical, sectionDiscovered, sectionComboModels, sectionConnections}, view: "physical"},
+		{id: dashboardModels, key: "combos", label: "Combos", sources: []sectionID{sectionPhysical, sectionDiscovered, sectionComboModels, sectionConnections}, view: "combos"},
 		{id: dashboardModels, key: "discovered", label: "Discovered", sources: []sectionID{sectionDiscovered}, view: "discovered"},
-		{id: dashboardModels, key: "physical", label: "Physical", sources: []sectionID{sectionPhysical, sectionDiscovered, sectionComboModels}, view: "physical"},
-		{id: dashboardModels, key: "combos", label: "Combos", sources: []sectionID{sectionPhysical, sectionDiscovered, sectionComboModels}, view: "combos"},
 	}},
 	{key: "4", label: "Usage", tabs: []dashboardPaneDef{
 		{id: dashboardRuntime, key: "usage", label: "Usage", sources: []sectionID{sectionUsage}, view: "usage"},
@@ -670,7 +677,7 @@ func (m *app) updateModelImportKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.status = fmt.Sprintf("importing %d selected model IDs with %s…", len(selected), m.importPreview.ConnectionID)
 		}
 		m.resize()
-		return m, m.scopeWorkspaceCommand(m.invoke("providers.refresh_models", map[string]any{"nodeID": m.importPreview.ProviderNodeID, "connectionID": m.importPreview.ConnectionID, "modelIDs": selected}), m.workspace)
+		return m, m.scopeWorkspaceCommand(m.invoke("providers.refresh_models", map[string]any{"nodeID": m.importPreview.ProviderNodeID, "connectionID": m.importPreview.ConnectionID, "modelIDs": selected, "reconcile": true}), m.workspace)
 	}
 	updated, cmd := updateSearchList(m.importPicker, msg)
 	m.importPicker = updated
@@ -683,7 +690,17 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.handleWorkspaceAction(message)
 	case workspaceCommandMsg:
 		if message.workspace != m.workspace || message.mode != m.mode || message.form != m.form {
+			if message.result.method == "routes.explain" {
+				return m, nil
+			}
 			return m, m.refreshAfter(message.result.method)
+		}
+		if message.result.method == "routes.explain" {
+			if message.base != "" && (message.base != string(m.workspace.base) || message.epoch != m.workspace.epoch) {
+				return m, nil
+			}
+			m.showWorkspaceRoutes(message.result)
+			return m, nil
 		}
 		return m.Update(message.result)
 	case physicalSplitPreviewMsg:
@@ -951,20 +968,30 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 		}
+		if message.method == "physical_models.reconcile" {
+			var result store.PhysicalReconcileResult
+			if json.Unmarshal(message.result, &result) == nil {
+				m.status = reconcileSummary(result)
+			}
+		}
 		if message.method == "providers.refresh_models" {
 			var result struct {
-				Models        int    `json:"models"`
-				Available     int    `json:"available"`
-				CatalogModels int    `json:"catalogModels"`
-				Evidence      string `json:"evidence"`
-				Complete      bool   `json:"complete"`
-				URL           string `json:"url"`
+				Models        int                            `json:"models"`
+				Available     int                            `json:"available"`
+				CatalogModels int                            `json:"catalogModels"`
+				Reconcile     *store.PhysicalReconcileResult `json:"reconcile"`
+				Evidence      string                         `json:"evidence"`
+				Complete      bool                           `json:"complete"`
+				URL           string                         `json:"url"`
 			}
 			if json.Unmarshal(message.result, &result) == nil {
 				if result.Evidence == string(provider.ModelCatalogProviderRegistry) {
 					m.status = fmt.Sprintf("assigned %d selected models to this connection · %d catalog candidates · upstream access unverified", result.Models, result.CatalogModels)
 				} else {
 					m.status = fmt.Sprintf("imported %d selected IDs · %d endpoint-listed for this connection", result.Models, result.Available)
+				}
+				if result.Reconcile != nil {
+					m.status += " · " + reconcileSummary(*result.Reconcile)
 				}
 				if !result.Complete && result.Evidence != string(provider.ModelCatalogProviderRegistry) {
 					m.status += " · incomplete catalog: absence remains unknown"
@@ -1078,6 +1105,9 @@ func (m *app) updateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if save {
+			if m.form.method == "routes.preflight.input" {
+				return m, m.submitWorkspacePreflight(params)
+			}
 			if m.form.method == "physical_models.split.input" {
 				if pending, _ := m.form.extra["previewPending"].(bool); pending {
 					return m, nil
@@ -1116,8 +1146,8 @@ func (m *app) updateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				m.status = "submitting setup input…"
 				return m, m.invokeSetup("auth.setup.advance", params)
 			}
-			if m.workspace != nil && m.workspace.splitDraft != nil && m.form.method == "physical_models.upsert" {
-				if err := m.stagePhysicalSplitMetadata(params); err != nil {
+			if ownerEdit, _ := m.form.extra["workspaceOwnerEdit"].(bool); ownerEdit {
+				if err := m.stageWorkspaceMetadata(params); err != nil {
 					m.status = err.Error()
 				}
 				return m, nil
@@ -1301,6 +1331,12 @@ func (m *app) updateFocusedAction(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "enter":
 		m.focusWorkspace()
 		return m, nil
+	case "R":
+		if current.definition.id == dashboardModels && !m.loading {
+			m.loading = true
+			m.status = "Reconciling catalog into private Physical models…"
+			return m, m.invoke("physical_models.reconcile", nil)
+		}
 	case "r":
 		return m, m.refreshPane(m.activePanel)
 	case "m":
@@ -1795,7 +1831,7 @@ func (m *app) rebuildDashboardPane(index int) tea.Cmd {
 	case "discovered":
 		items, err = makeDiscoveredEntries(m.raw[sectionDiscovered], m.providers)
 	case "physical", "combos":
-		workspace, buildErr := (modelWorkspaceClient{providers: m.providers}).Build(m.raw[sectionDiscovered], m.raw[sectionPhysical], m.raw[sectionComboModels])
+		workspace, buildErr := (modelWorkspaceClient{providers: m.providers, connections: m.raw[sectionConnections]}).Build(m.raw[sectionDiscovered], m.raw[sectionPhysical], m.raw[sectionComboModels])
 		err = buildErr
 		if definition.view == "physical" {
 			items = workspace.Physical
@@ -2283,7 +2319,7 @@ func (m *app) testAndDiscover() tea.Cmd {
 	}
 	m.loading = true
 	m.status = "testing endpoint and importing model sources…"
-	return m.invoke("providers.refresh_models", map[string]any{"nodeID": node.ID})
+	return m.invoke("providers.refresh_models", map[string]any{"nodeID": node.ID, "reconcile": true})
 }
 
 func (m *app) testConnection(value connection) tea.Cmd {
@@ -2345,6 +2381,10 @@ func (m *app) refreshPane(index int) tea.Cmd {
 	return tea.Batch(commands...)
 }
 
+func reconcileSummary(result store.PhysicalReconcileResult) string {
+	return fmt.Sprintf("%d routes · %d new Physical · %d consolidated · %d need identity review · %d missing", result.Total, result.Created, result.Retired, result.Unresolved, result.Missing)
+}
+
 func (m *app) refreshAfter(method string) tea.Cmd {
 	resources := []sectionID{}
 	switch method {
@@ -2352,8 +2392,10 @@ func (m *app) refreshAfter(method string) tea.Cmd {
 		return nil
 	case "auth.setup.start", "auth.setup.get", "auth.setup.advance", "auth.setup.cancel":
 		return nil
+	case "physical_models.reconcile":
+		resources = []sectionID{sectionPhysical, sectionDiscovered}
 	case "providers.refresh_models":
-		resources = []sectionID{sectionProviders, sectionModels, sectionDiscovered}
+		resources = []sectionID{sectionProviders, sectionModels, sectionDiscovered, sectionPhysical}
 	case "providers.create", "providers.update", "providers.delete":
 		resources = []sectionID{sectionProviders, sectionConnections, sectionModels}
 	case "connections.create", "connections.update", "connections.delete":
@@ -2677,7 +2719,7 @@ func (m *app) renderMainView() string {
 	case modeConfirm:
 		return lipgloss.JoinVertical(lipgloss.Left, errorStyle.Bold(true).Render(m.confirmTitle), "", "This change is applied to the daemon immediately.", "", keyLine("y / enter", "confirm"), keyLine("n / esc", "cancel"))
 	case modeHelp:
-		return lipgloss.JoinVertical(lipgloss.Left, lipgloss.NewStyle().Bold(true).Render("Keyboard map"), "", "h / l  previous / next block", "j / k  move inside active context", "[ / ]  previous / next tab", "enter  open selected context in main view", "esc    return to parent view", "space  select item", "1–5    focus a block · 0 main view", "/      filter this context · n/N next match", "f      create Physical from discovered routes / cycle fidelity in picker", "m      edit Physical sources or Combo members", "x      explain effective route order", "c      compose selected Physical models", "p      toggle exposure inline", "n/e/d  new / edit / delete", "t      test provider /models and import", "r      refresh current tab", "+ / _  cycle screen layout · H/L horizontal scroll", ":      command palette", "q      quit", "", muted.Render("Each tab retains its cursor, filter and selection."))
+		return lipgloss.JoinVertical(lipgloss.Left, lipgloss.NewStyle().Bold(true).Render("Keyboard map"), "", "h / l  previous / next block", "j / k  move inside active context", "[ / ]  previous / next tab", "enter  open selected context in main view", "esc    return to parent view", "space  select item", "1–5    focus a block · 0 main view", "/      filter this context · n/N next match", "f      create Physical from discovered routes / cycle fidelity in picker", "m      edit Physical sources or Combo members", "x      explain effective route order", "c      compose selected Physical models", "p      toggle exposure inline", "n/e/d  new / edit / delete", "t      test provider /models and import", "r      refresh current tab", "R      reconcile catalog into private Physical models", "+ / _  cycle screen layout · H/L horizontal scroll", ":      command palette", "q      quit", "", muted.Render("Each tab retains its cursor, filter and selection."))
 	default:
 		if m.mode == modeCommand {
 			message := m.command.View()
@@ -2707,7 +2749,21 @@ func (m *app) renderForm() string {
 		if spec.key == "strategy" || spec.key == "policy" {
 			label += " · Enter opens registered strategy catalog"
 		}
-		lines = append(lines, selectedStyle.Render(marker)+muted.Render(label), "   "+m.form.inputs[index].View())
+		value := m.form.inputs[index].View()
+		switch spec.key {
+		case "strategyOptions", "policyOptions":
+			if ref, _ := m.form.extra["strategyRef"].(extensions.Ref); ref == kernel.StrategyRef("round-robin-fallback", 1) {
+				label = "Requests per starting member · 1–1000"
+			}
+		case "discoverable", "allowCompatibleSources", "allowDynamicSources":
+			value = "[ ] Off"
+			if m.form.inputs[index].Value() == "true" {
+				value = "[x] On"
+			}
+			lines = append(lines, selectedStyle.Render(marker)+value+"  "+label)
+			continue
+		}
+		lines = append(lines, selectedStyle.Render(marker)+muted.Render(label), "   "+value)
 	}
 	if m.form.hasMembers() {
 		memberTitle := "Ordered model members"
@@ -2746,7 +2802,14 @@ func (m *app) renderForm() string {
 		lines = append(lines, "", keyLine("tab / shift+tab", "next / previous field"), keyLine("ctrl+n / ctrl+p", "cycle declared options"), keyLine("ctrl+s", "submit input"), keyLine("ctrl+o", "next offered input action"), keyLine("esc", "close input; session continues"), keyLine("ctrl+x", "cancel daemon setup"), muted.Render("All setup input is masked; submitted values are not retained."))
 		return strings.Join(lines, "\n")
 	}
-	lines = append(lines, "", keyLine("tab / shift+tab", "next / previous"), keyLine("ctrl+s", "save"), keyLine("esc", "cancel"))
+	save := "save"
+	if m.form.method == "routes.preflight.input" {
+		save = "check routes"
+	}
+	if ownerEdit, _ := m.form.extra["workspaceOwnerEdit"].(bool); ownerEdit {
+		save = "stage settings in draft"
+	}
+	lines = append(lines, "", keyLine("tab / shift+tab", "next / previous"), keyLine("ctrl+s", save), keyLine("esc", "cancel"))
 	return strings.Join(lines, "\n")
 }
 
@@ -2787,6 +2850,19 @@ func (m *app) renderFooter(width int) string {
 	}
 	if m.mode == modeModelImport {
 		return lipgloss.NewStyle().Width(width).Render(muted.Render("j/k move  ·  / filter  ·  Space toggle  ·  a select visible  ·  A clear  ·  Enter apply/import  ·  Esc cancel"))
+	}
+	if m.mode == modeBrowse && m.focus == focusDashboard && m.active().definition.id == dashboardModels {
+		status = "R reconcile catalog · " + status
+	}
+	if m.mode == modeForm && m.form != nil {
+		if m.form.method == "routes.preflight.input" {
+			return lipgloss.JoinVertical(lipgloss.Left, muted.Render(status), muted.Render("Tab move · Ctrl+S check routes · Esc cancel"))
+		}
+		if ownerEdit, _ := m.form.extra["workspaceOwnerEdit"].(bool); ownerEdit {
+			return lipgloss.JoinVertical(lipgloss.Left,
+				muted.Render(ansi.Truncate(status, width, "…")),
+				muted.Render(ansi.Truncate("Tab move · Space toggle · Ctrl+S stage · Esc cancel", width, "…")))
+		}
 	}
 	if m.mode == modeForm || m.mode == modeSourcePicker {
 		return lipgloss.NewStyle().Width(width).Render(muted.Render("tab/shift+tab move  ·  Space toggles  ·  K/J reorder Combo members  ·  ctrl+s save  ·  esc cancel"))

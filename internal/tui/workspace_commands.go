@@ -1,12 +1,106 @@
 package tui
 
 import (
+	"encoding/json"
+	"fmt"
+	"strings"
+
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"github.com/fm39hz/gobroom/internal/extensions"
+	"github.com/fm39hz/gobroom/internal/runtime"
 )
 
+func (w *mainWorkspace) modelID() string {
+	if w.physical != nil {
+		return w.physical.ID
+	}
+	if w.combo != nil {
+		return w.combo.ID
+	}
+	return ""
+}
+
+func (m *app) explainWorkspaceRoutes() tea.Cmd {
+	w := m.workspace
+	if w.dirty || w.busy || w.conflict || w.unavailable {
+		w.err = "Save or reload the model before checking live routes"
+		return nil
+	}
+	if !w.owner.exposed && w.modelID() == "" {
+		w.err = "Expose this model with p and save before checking routes"
+		return nil
+	}
+	w.err = ""
+	m.status = "Checking live routes…"
+	params := map[string]any{"model": w.owner.publicName}
+	if id := w.modelID(); id != "" {
+		params["modelId"] = id
+	}
+	return m.invoke("routes.explain", params)
+}
+
+func (m *app) showWorkspaceRoutes(result actionMsg) {
+	w := m.workspace
+	if w.dirty || w.busy || w.conflict || w.unavailable || w.details || w.leaving {
+		return
+	}
+	var routes []runtime.RouteExplanation
+	if result.err != nil || json.Unmarshal(result.result, &routes) != nil {
+		w.err = "Could not check live routes · retry with x"
+		m.status = w.err
+		return
+	}
+	lines := []string{"Live route ranking · " + w.owner.publicName}
+	if len(routes) == 0 {
+		lines = append(lines, "No routes available")
+	}
+	for _, item := range routes {
+		route := item.Route
+		name := route.ExternalModel
+		if route.DisplayPrefix != "" {
+			name = route.DisplayPrefix + "/" + name
+		}
+		if name == "" {
+			name = route.ID
+		}
+		state := "Blocked"
+		if item.Usable {
+			state = "Ready"
+		}
+		if len(item.Compatibility) > 0 {
+			compatible := false
+			for _, check := range item.Compatibility {
+				compatible = compatible || check.Compatible
+			}
+			if !compatible {
+				state = "Incompatible"
+			}
+		}
+		lines = append(lines, "", fmt.Sprintf("%d. %s · %s · priority %d", item.Rank, name, state, route.Priority), item.Reason)
+		for _, check := range item.Compatibility {
+			if check.Compatible {
+				lines = append(lines, "Request supported")
+			} else {
+				lines = append(lines, "Rejected · "+check.Reason)
+			}
+		}
+		if item.Health.LastCause != "" {
+			lines = append(lines, fmt.Sprintf("Last failure · %s", item.Health.LastCause))
+		}
+		if !item.Usable && !item.Health.CooldownUntil.IsZero() {
+			lines = append(lines, "Cooldown until "+item.Health.CooldownUntil.Local().Format("2006-01-02 15:04:05 MST"))
+		}
+	}
+	w.details = true
+	m.detail.SetContent(strings.Join(lines, "\n"))
+	m.detail.GotoTop()
+	m.status = "Live routes · Esc returns to the editor"
+}
+
 type workspaceCommandMsg struct {
+	base      string
+	epoch     uint64
 	workspace *mainWorkspace
 	mode      appMode
 	form      *formState
@@ -21,10 +115,11 @@ func (m *app) scopeWorkspaceCommand(cmd tea.Cmd, w *mainWorkspace) tea.Cmd {
 		return cmd
 	}
 	mode, form := m.mode, m.form
+	base, epoch := string(w.base), w.epoch
 	return func() tea.Msg {
 		message := cmd()
 		if result, ok := message.(actionMsg); ok {
-			return workspaceCommandMsg{workspace: w, mode: mode, form: form, result: result}
+			return workspaceCommandMsg{workspace: w, mode: mode, form: form, result: result, base: base, epoch: epoch}
 		}
 		return message
 	}
@@ -38,6 +133,7 @@ func (m *app) workspaceHelp() []key.Binding {
 		key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "filter focused list")),
 	}
 	if w.physical != nil || w.combo != nil {
+		bindings = append(bindings, key.NewBinding(key.WithKeys("x", "X"), key.WithHelp("x/X", "routes/check request")))
 		bindings = append(bindings, key.NewBinding(key.WithKeys("h/l"), key.WithHelp("h/l", "members/candidates")), key.NewBinding(key.WithKeys("space/d/J/K"), key.WithHelp("space/d/J/K", "select/add/remove/order")), key.NewBinding(key.WithKeys("ctrl+s"), key.WithHelp("ctrl+s", "save draft")))
 	}
 	switch w.owner.payload.(type) {
@@ -48,6 +144,7 @@ func (m *app) workspaceHelp() []key.Binding {
 	case discoveredRoute:
 		bindings = append(bindings, key.NewBinding(key.WithKeys("T/f"), key.WithHelp("T/f", "probe account/create Physical")))
 	case physicalModel:
+		bindings = append(bindings, key.NewBinding(key.WithKeys("C"), key.WithHelp("C", "matching/all routes")))
 		bindings = append(bindings, key.NewBinding(key.WithKeys("f/p/s"), key.WithHelp("f/p/s", "fidelity/exposure/split selected sources")))
 	case comboModel:
 		bindings = append(bindings, key.NewBinding(key.WithKeys("+/-/p"), key.WithHelp("+/-/p", "weight/exposure")))

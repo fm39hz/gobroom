@@ -99,7 +99,15 @@ func TestTUIProviderWorkflowActions(t *testing.T) {
 	if err := json.Unmarshal(encoded, &physicals); err != nil {
 		t.Fatal(err)
 	}
-	if len(physicals) != 1 || len(physicals[0].Sources) != 1 {
+	var reviewed *physicalModel
+	for i := range physicals {
+		if physicals[i].Name == item.PhysicalName {
+			reviewed = &physicals[i]
+		} else if physicals[i].Discoverable {
+			t.Fatal("reconciliation exposed an unreviewed model")
+		}
+	}
+	if reviewed == nil || len(reviewed.Sources) != 1 {
 		t.Fatal("provider acceptance silently included additional suggested upstream variants")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -207,6 +215,7 @@ func runLiveProviderCase(t *testing.T, ipcPath, baseURL string, client *http.Cli
 	t.Logf("%s: selected model imported through TUI", item.Label)
 
 	model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: '3', Text: "3"})
+	model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: '[', Text: "["})
 	routeIndex := -1
 	for index, row := range model.active().items {
 		route, ok := row.payload.(discoveredRoute)
@@ -236,7 +245,9 @@ func runLiveProviderCase(t *testing.T, ipcPath, baseURL string, client *http.Cli
 		for range 5 {
 			model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: tea.KeyTab})
 		}
-		model = liveReplaceActiveField(t, model, "true")
+		if model.form.inputs[model.form.active].Value() != "true" {
+			model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: tea.KeySpace})
+		}
 	}
 	model, command = liveTUIKey(t, model, tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 	model = liveTUICommand(t, model, command)
@@ -261,6 +272,7 @@ func runLiveProviderCase(t *testing.T, ipcPath, baseURL string, client *http.Cli
 		model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: 'd', Text: "d"})
 	}
 	model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: 'l', Text: "l"})
+	model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: 'C', Text: "C"})
 	model = liveFilterSelect(t, model, item.UpstreamID, func(row entry) bool {
 		route, ok := row.payload.(discoveredRoute)
 		return ok && route.ID == selectedRouteID

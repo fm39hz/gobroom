@@ -1,5 +1,68 @@
 package tui
 
+import (
+	"strconv"
+	"strings"
+
+	"charm.land/bubbles/v2/list"
+)
+
+func (m *app) addVisibleWorkspaceCandidates() {
+	w := m.workspace
+	if w == nil {
+		return
+	}
+	if w.combo == nil {
+		w.err = "bulk adding visible candidates is available only for Combo models"
+		return
+	}
+	if w.column != 1 {
+		w.err = "focus the candidates pane before adding visible candidates"
+		return
+	}
+	if w.busy || w.conflict || w.unavailable {
+		w.err = "workspace is saving, changed or unavailable; reload/discard before editing"
+		return
+	}
+	if w.candidates.FilterState() != list.FilterApplied || strings.TrimSpace(w.candidates.FilterValue()) == "" {
+		w.err = "apply a nonempty candidate filter before bulk adding"
+		return
+	}
+
+	visible := w.candidates.VisibleItems()
+	added := 0
+	existing := make(map[string]bool, len(w.combo.Members))
+	for _, member := range w.combo.Members {
+		existing[modelReferenceKey(member)] = true
+	}
+	for _, item := range visible {
+		row, ok := item.(entry)
+		if !ok || (row.modelKind != "physical" && row.modelKind != "combo") || row.modelRef == "" {
+			continue
+		}
+		ref := row.memberReference()
+		key := modelReferenceKey(ref)
+		if existing[key] {
+			continue
+		}
+		if comboUsesWeights(*w.combo) {
+			ref.Weight = 1
+		}
+		w.combo.Members = append(w.combo.Members, ref)
+		existing[key] = true
+		added++
+	}
+	if added == 0 {
+		w.err = ""
+		m.status = "no new visible candidates to add"
+		return
+	}
+	w.dirty = true
+	w.err = ""
+	m.buildWorkspace(w)
+	m.status = "added " + strconv.Itoa(added) + " visible candidate(s); Ctrl-S commits, Esc discards"
+}
+
 func (m *app) toggleWorkspaceMember(row entry) {
 	w := m.workspace
 	if _, missing := row.payload.(workspaceMissingReference); missing {
@@ -23,7 +86,7 @@ func (m *app) toggleWorkspaceMember(row entry) {
 		if row.modelKind != "physical" && row.modelKind != "combo" {
 			return
 		}
-		ref := modelReference{Kind: row.modelKind, ID: row.modelRef}
+		ref := row.memberReference()
 		for i, member := range w.combo.Members {
 			if member.Kind == ref.Kind && member.ID == ref.ID {
 				w.combo.Members = append(w.combo.Members[:i], w.combo.Members[i+1:]...)

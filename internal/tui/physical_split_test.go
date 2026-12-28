@@ -25,7 +25,7 @@ func TestSplitDraftParamsPreservesLargePolicyIntegers(t *testing.T) {
 func splitFixture(t *testing.T) *app {
 	t.Helper()
 	m := workspaceFixture(t)
-	m.activeTabs[dashboardModels] = 1
+	m.activeTabs[dashboardModels] = physicalTab
 	m.raw[sectionDiscovered] = json.RawMessage(`[{"ID":"route-a","ProviderNodeID":"provider","ProviderPrefix":"vendor","ExternalID":"a","Enabled":true},{"ID":"route-b","ProviderNodeID":"provider","ProviderPrefix":"vendor","ExternalID":"b","Enabled":true}]`)
 	m.raw[sectionPhysical] = json.RawMessage(`[{"name":"source","sources":[{"routeId":"route-a","fidelity":"exact","evidence":[{"source":"review"}]},{"routeId":"route-b","fidelity":"compatible"}],"policy":{"ref":{"kind":"strategy","id":"ordered-fallback","contractVersion":1}},"enabled":true}]`)
 	m.rebuildDashboardPane(m.activeContextIndex())

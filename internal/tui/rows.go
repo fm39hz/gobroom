@@ -21,9 +21,10 @@ type providerNode struct {
 }
 
 type capability struct {
-	State    string   `json:"state"`
-	Formats  []string `json:"formats,omitempty"`
-	MaxItems int      `json:"maxItems,omitempty"`
+	State       string          `json:"state"`
+	Formats     []string        `json:"formats,omitempty"`
+	MaxItems    int             `json:"maxItems,omitempty"`
+	Constraints json.RawMessage `json:"constraints,omitempty"`
 }
 
 type connection struct {
@@ -73,6 +74,7 @@ type strategySpec struct {
 }
 
 type physicalModel struct {
+	ID                     string                `json:"id,omitempty"`
 	Name                   string                `json:"name"`
 	Identity               map[string]any        `json:"identity,omitempty"`
 	Sources                []routeReference      `json:"sources"`
@@ -89,6 +91,7 @@ type physicalModel struct {
 }
 
 type comboModel struct {
+	ID           string            `json:"id,omitempty"`
 	Name         string            `json:"name"`
 	Members      []modelReference  `json:"members"`
 	Strategy     strategySpec      `json:"strategy"`
@@ -184,11 +187,30 @@ type modelWorkspace struct {
 }
 
 type modelWorkspaceClient struct {
-	providers []providerNode
+	providers   []providerNode
+	connections json.RawMessage
+}
+
+func (e entry) memberReference() modelReference {
+	id := e.modelRef
+	switch model := e.payload.(type) {
+	case physicalModel:
+		id = modelIdentity(model.ID, id)
+	case comboModel:
+		id = modelIdentity(model.ID, id)
+	}
+	return modelReference{Kind: e.modelKind, ID: id}
+}
+
+func modelIdentity(id, name string) string {
+	if id != "" {
+		return id
+	}
+	return name
 }
 
 func (c modelWorkspaceClient) Build(discoveredJSON, physicalJSON, comboJSON json.RawMessage) (modelWorkspace, error) {
-	discovered, err := makeDiscoveredEntries(discoveredJSON, c.providers)
+	discovered, err := makeDiscoveredEntries(discoveredJSON, c.providers, c.connections)
 	if err != nil {
 		return modelWorkspace{}, err
 	}
@@ -200,15 +222,22 @@ func (c modelWorkspaceClient) Build(discoveredJSON, physicalJSON, comboJSON json
 	if err := json.Unmarshal(comboJSON, &comboModels); err != nil {
 		return modelWorkspace{}, fmt.Errorf("decode combo models: %w", err)
 	}
-	routes := make(map[string]discoveredRoute, len(discovered))
+	routes := make(map[string]entry, len(discovered))
 	for _, row := range discovered {
 		if route, ok := row.payload.(discoveredRoute); ok {
-			routes[route.ID] = route
+			routes[route.ID] = row
 		}
 	}
 	physical, combos := make([]entry, 0, len(physicalModels)), make([]entry, 0, len(comboModels))
 	routePhysical := map[string][]string{}
 	physicalUsers := map[string][]string{}
+	names := map[string]string{}
+	for _, value := range physicalModels {
+		names[modelReferenceKey(modelReference{Kind: "physical", ID: value.ID})] = value.Name
+	}
+	for _, value := range comboModels {
+		names[modelReferenceKey(modelReference{Kind: "combo", ID: value.ID})] = value.Name
+	}
 	for _, value := range physicalModels {
 		for _, source := range value.Sources {
 			routePhysical[source.RouteID] = append(routePhysical[source.RouteID], value.Name)
@@ -217,37 +246,57 @@ func (c modelWorkspaceClient) Build(discoveredJSON, physicalJSON, comboJSON json
 	for _, value := range comboModels {
 		for _, member := range value.Members {
 			if member.Kind == "physical" {
-				physicalUsers[member.ID] = append(physicalUsers[member.ID], value.Name)
+				name := modelIdentity(names[modelReferenceKey(member)], member.ID)
+				physicalUsers[name] = append(physicalUsers[name], value.Name)
 			}
 		}
 	}
 	for _, value := range physicalModels {
 		members := make([]string, 0, len(value.Sources))
+		var sources []string
+		unresolved := 0
 		for _, source := range value.Sources {
 			if route, ok := routes[source.RouteID]; ok {
-				label := route.ProviderPrefix + "/" + route.ExternalID
+				label := route.title
+				sources = append(sources, route.summary)
+				if !route.payload.(discoveredRoute).hasAvailableAccount() {
+					unresolved++
+				}
 				if source.Fidelity != "" {
 					label += " [" + source.Fidelity + "]"
 				}
 				if len(source.Evidence) > 0 {
 					label += " {" + evidenceSummary(source.Evidence) + "}"
 				}
-				members = append(members, label)
+				members = append(members, label+"\n    "+route.summary)
 			} else {
-				members = append(members, "route-id:"+source.RouteID)
+				unresolved++
+				members = append(members, "Missing route "+source.RouteID)
 			}
 		}
 		visibility := "hidden from /models"
 		if value.Discoverable {
 			visibility = "exposed in /models"
 		}
-		detail := fmt.Sprintf("Physical model\n\nName         %s\nSource policy %s\nCapabilities %s\nExposure     %s\nEnabled      %t\nReasoning    %s\nReferenced by %s\n\nEffective projection\n%s\n\nOrdered discovered routes\n  %s", value.Name, value.Policy.Ref.Key(), capabilitySummary(value.Profile), visibility, value.Enabled, pretty(value.Reasoning), strings.Join(physicalUsers[value.Name], ", "), pretty(value.Projection), strings.Join(members, "\n  ↓  "))
-		physical = append(physical, entry{key: value.Name, title: value.Name, summary: fmt.Sprintf("%s · %d routes · %s", value.Policy.Ref.ID, len(value.Sources), visibility), detail: detail, modelRef: value.Name, modelKind: "physical", publicName: value.Name, exposed: value.Discoverable, payload: value})
+		status := fmt.Sprintf("%s · %d routes · %s", value.Policy.Ref.ID, len(value.Sources), visibility)
+		if unresolved > 0 {
+			status += fmt.Sprintf(" · %d unresolved", unresolved)
+		}
+		if len(value.Sources) == 0 {
+			status += " · no sources"
+		}
+		limits := physicalLimits(value)
+		summary := status + " · " + strings.ReplaceAll(limits, "\n", " · ")
+		if len(sources) > 0 {
+			summary += " · " + strings.Join(sources, " / ")
+		}
+		detail := fmt.Sprintf("Physical model  %s\n%s\n%s\n\nOrdered sources\n  %s\n\nSource policy %s\nCapabilities %s\nEnabled      %t\nReasoning    %s\nReferenced by %s\n\nEffective projection\n%s", value.Name, status, limits, strings.Join(members, "\n  ↓  "), value.Policy.Ref.Key(), capabilitySummary(value.Profile), value.Enabled, pretty(value.Reasoning), strings.Join(physicalUsers[value.Name], ", "), pretty(value.Projection))
+		physical = append(physical, entry{key: value.Name, title: value.Name, summary: summary, detail: detail, modelRef: value.Name, modelKind: "physical", publicName: value.Name, exposed: value.Discoverable, payload: value})
 	}
 	for _, value := range comboModels {
 		members := make([]string, 0, len(value.Members))
 		for _, member := range value.Members {
-			label := member.Kind + ":" + member.ID
+			label := member.Kind + ":" + modelIdentity(names[modelReferenceKey(member)], member.ID)
 			if value.Strategy.Ref.ID == "weighted-fallback" {
 				weight := member.Weight
 				if weight < 1 {
@@ -272,6 +321,53 @@ func (c modelWorkspaceClient) Build(discoveredJSON, physicalJSON, comboJSON json
 	sort.Slice(physical, func(i, j int) bool { return physical[i].title < physical[j].title })
 	sort.Slice(combos, func(i, j int) bool { return combos[i].title < combos[j].title })
 	return modelWorkspace{Discovered: discovered, Physical: physical, Combos: combos}, nil
+}
+
+func (route discoveredRoute) hasAvailableAccount() bool {
+	return route.Enabled && slices.ContainsFunc(route.ConnectionAvailability, connectionEvidenceAllowsRoute)
+}
+
+func tokenSummary(limits map[string]any) string {
+	size := func(key string) string {
+		if n, ok := limits[key].(float64); ok && n > 0 {
+			return fmt.Sprintf("%.0f", n)
+		}
+		return "unknown"
+	}
+	return "context " + size("maxTotalTokens") + " · output " + size("maxOutputTokens") + " · input " + size("maxInputTokens")
+}
+
+func physicalLimits(value physicalModel) string {
+	guaranteed, _ := value.Projection["guaranteedLimits"].(map[string]any)
+	available, _ := value.Projection["availableLimits"].(map[string]any)
+	if guaranteed == nil && available == nil {
+		return "Declared · " + tokenSummary(value.Limits)
+	}
+	return "Guaranteed · " + tokenSummary(guaranteed) + "\nAvailable · " + tokenSummary(available)
+}
+
+func effortSummary(profile map[string]capability) string {
+	reasoning := profile[kernel.CapabilityReasoning]
+	if reasoning.State == "unsupported" {
+		return "unsupported"
+	}
+	if reasoning.State != "native" {
+		return "unknown"
+	}
+	var constraints struct {
+		Supported *bool    `json:"supported"`
+		Effort    []string `json:"effort"`
+	}
+	if json.Unmarshal(reasoning.Constraints, &constraints) != nil {
+		return "unknown"
+	}
+	if constraints.Supported != nil && !*constraints.Supported {
+		return "unsupported"
+	}
+	if len(constraints.Effort) == 0 {
+		return "unknown"
+	}
+	return strings.Join(constraints.Effort, ", ")
 }
 
 func capabilitySummary(value map[string]capability) string {
@@ -687,7 +783,7 @@ func makeSourceEntries(catalogJSON json.RawMessage, knownProviders []providerNod
 	return items, nil
 }
 
-func makeDiscoveredEntries(raw json.RawMessage, knownProviders []providerNode) ([]entry, error) {
+func makeDiscoveredEntries(raw json.RawMessage, knownProviders []providerNode, connectionJSON ...json.RawMessage) ([]entry, error) {
 	var values []discoveredRoute
 	if err := json.Unmarshal(raw, &values); err != nil {
 		return nil, err
@@ -696,6 +792,15 @@ func makeDiscoveredEntries(raw json.RawMessage, knownProviders []providerNode) (
 	for _, provider := range knownProviders {
 		providerNames[provider.ID] = provider.Name
 	}
+	priorities := map[string]int{}
+	if len(connectionJSON) > 0 {
+		var accounts []connection
+		if json.Unmarshal(connectionJSON[0], &accounts) == nil {
+			for _, account := range accounts {
+				priorities[account.ID] = account.Priority
+			}
+		}
+	}
 	items := make([]entry, 0, len(values))
 	for _, value := range values {
 		name := value.ProviderPrefix + "/" + value.ExternalID
@@ -703,7 +808,11 @@ func makeDiscoveredEntries(raw json.RawMessage, knownProviders []providerNode) (
 		if provider == "" {
 			provider = value.ProviderPrefix
 		}
+		if provider == "" {
+			provider = "unknown provider"
+		}
 		availability := "unknown (not yet checked per connection)"
+		var accounts []string
 		if value.Kind == "custom" {
 			availability = "unassigned to connections"
 		}
@@ -714,10 +823,21 @@ func makeDiscoveredEntries(raw json.RawMessage, knownProviders []providerNode) (
 				if label == "" {
 					label = evidence.ConnectionID
 				}
-				state := label + "=" + evidence.Status
+				if label == "" {
+					label = "unknown account"
+				}
+				if priority, ok := priorities[evidence.ConnectionID]; ok {
+					label += fmt.Sprintf(" (priority %d)", priority)
+				}
+				status := evidence.Status
+				if status == "" {
+					status = "unknown"
+				}
+				state := label + "=" + status
 				if !evidence.Enabled {
 					state += " (disabled)"
 				}
+				accounts = append(accounts, state)
 				if evidence.Source != "" {
 					state += " via " + evidence.Source
 				}
@@ -728,8 +848,20 @@ func makeDiscoveredEntries(raw json.RawMessage, knownProviders []providerNode) (
 			}
 			availability = strings.Join(states, ", ")
 		}
-		detail := fmt.Sprintf("Discovered provider route\n\nProvider     %s\nPrefix       %s\nUpstream ID  %s\nKind         %s\nEnabled      %t\nRoute ID     %s\nConnection entitlement %s\nCapabilities %s", provider, value.ProviderPrefix, value.ExternalID, value.Kind, value.Enabled, value.ID, availability, capabilitySummary(value.Profile))
-		items = append(items, entry{key: value.ID, title: name, summary: fmt.Sprintf("%s · %s", provider, capabilitySummary(value.Profile)), detail: detail, parentID: value.ProviderNodeID, routeRef: name, modelRef: "", kind: "source", payload: value})
+		accountSummary := strings.Join(accounts, ", ")
+		if accountSummary == "" {
+			accountSummary = availability
+		}
+		if !value.hasAvailableAccount() {
+			accountSummary = "unresolved · " + accountSummary
+		}
+		if !value.Enabled {
+			accountSummary = "disabled route · " + accountSummary
+		}
+		metadata := "efforts " + effortSummary(value.Profile) + " · " + tokenSummary(value.Limits)
+		summary := provider + " · " + accountSummary + " · " + metadata
+		detail := fmt.Sprintf("Discovered provider route\n\nProvider     %s\nPrefix       %s\nUpstream ID  %s\nKind         %s\nEnabled      %t\nRoute ID     %s\nConnection entitlement %s\n%s\nCapabilities %s", provider, value.ProviderPrefix, value.ExternalID, value.Kind, value.Enabled, value.ID, availability, metadata, capabilitySummary(value.Profile))
+		items = append(items, entry{key: value.ID, title: name, summary: summary, detail: detail, parentID: value.ProviderNodeID, routeRef: name, modelRef: "", kind: "source", payload: value})
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].title < items[j].title })
 	return items, nil

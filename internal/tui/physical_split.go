@@ -40,32 +40,6 @@ func splitDraftParams(draft physicalSplitDraft, target physicalModel) (map[strin
 	return params, err
 }
 
-func (m *app) stagePhysicalSplitMetadata(params map[string]any) error {
-	w := m.workspace
-	data, err := json.Marshal(params)
-	if err != nil {
-		return err
-	}
-	var target physicalModel
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.UseNumber()
-	if err := decoder.Decode(&target); err != nil {
-		return err
-	}
-	if w == nil || w.splitDraft == nil || w.physical == nil || target.Name != w.physical.Name {
-		return fmt.Errorf("metadata does not belong to the split target")
-	}
-	w.physical = &target
-	w.owner.payload = target
-	w.dirty = true
-	m.form = nil
-	m.mode = modeBrowse
-	m.buildWorkspace(w)
-	m.resize()
-	m.status = "split metadata staged; Ctrl-S commits, Esc discards"
-	return nil
-}
-
 func (m *app) beginPhysicalSplit() tea.Cmd {
 	w := m.workspace
 	if w == nil || w.physical == nil {

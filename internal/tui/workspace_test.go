@@ -13,7 +13,7 @@ func workspaceFixture(t *testing.T) *app {
 	m := newApp("/tmp/workspace-test.sock")
 	m.width, m.height = 140, 42
 	m.activePanel = int(dashboardModels)
-	m.activeTabs[dashboardModels] = 2
+	m.activeTabs[dashboardModels] = comboTab
 	m.providers = []providerNode{{ID: "provider", Prefix: "vendor"}}
 	m.raw[sectionConnections] = json.RawMessage(`[{"ID":"account-a","ProviderNodeID":"provider","Name":"Account A","CredentialType":"api_key","Enabled":true},{"ID":"account-b","ProviderNodeID":"provider","Name":"Account B","CredentialType":"api_key","Enabled":true}]`)
 	m.raw[sectionDiscovered] = json.RawMessage(`[{"ID":"route-a","ProviderNodeID":"provider","ProviderPrefix":"vendor","ExternalID":"model-a","Enabled":true,"connectionAvailability":[{"connectionId":"account-a","status":"available","enabled":true}]},{"ID":"route-b","ProviderNodeID":"provider","ProviderPrefix":"vendor","ExternalID":"model-b","Enabled":true,"connectionAvailability":[{"connectionId":"account-b","status":"available","enabled":true}]}]`)

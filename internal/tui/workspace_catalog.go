@@ -16,7 +16,7 @@ type workspaceMissingReference struct {
 	Kind, ID string
 }
 
-func buildWorkspaceCatalog(owner entry, raw map[sectionID]json.RawMessage, providers []providerNode) (workspaceCatalog, error) {
+func buildWorkspaceCatalog(owner entry, raw map[sectionID]json.RawMessage, providers []providerNode, showAll ...bool) (workspaceCatalog, error) {
 	title := owner.title
 	if title == "" {
 		title = owner.key
@@ -30,7 +30,7 @@ func buildWorkspaceCatalog(owner entry, raw map[sectionID]json.RawMessage, provi
 		return value
 	}
 	buildModels := func() (modelWorkspace, error) {
-		return (modelWorkspaceClient{providers: providers}).Build(
+		return (modelWorkspaceClient{providers: providers, connections: sectionJSON(sectionConnections)}).Build(
 			sectionJSON(sectionDiscovered),
 			sectionJSON(sectionPhysical),
 			sectionJSON(sectionComboModels),
@@ -118,8 +118,20 @@ func buildWorkspaceCatalog(owner entry, raw map[sectionID]json.RawMessage, provi
 				routesByID[payload.ID] = route
 			}
 		}
+		matches := map[string]bool{}
+		canonical, _ := value.Identity["canonicalName"].(string)
+		if canonical == "" {
+			canonical = value.Name
+		}
+		if canonical != "" {
+			matches[strings.ToLower(canonical)] = true
+		}
 		for _, source := range value.Sources {
 			if route, ok := routesByID[source.RouteID]; ok {
+				discovered := route.payload.(discoveredRoute)
+				if discovered.ExternalID != "" {
+					matches[strings.ToLower(discovered.ExternalID)] = true
+				}
 				catalog.Rows = append(catalog.Rows, route)
 				continue
 			}
@@ -131,7 +143,13 @@ func buildWorkspaceCatalog(owner entry, raw map[sectionID]json.RawMessage, provi
 				payload:  workspaceMissingReference{Kind: "route", ID: source.RouteID},
 			})
 		}
-		catalog.Candidates = append(catalog.Candidates, models.Discovered...)
+		// Callers without a scope still receive the complete catalog.
+		for _, row := range models.Discovered {
+			route := row.payload.(discoveredRoute)
+			if len(showAll) == 0 || showAll[0] || matches[strings.ToLower(route.ExternalID)] {
+				catalog.Candidates = append(catalog.Candidates, row)
+			}
+		}
 		return catalog, nil
 
 	case comboModel:
@@ -146,12 +164,12 @@ func buildWorkspaceCatalog(owner entry, raw map[sectionID]json.RawMessage, provi
 		physicalByKey := make(map[string]entry, len(models.Physical))
 		comboByKey := make(map[string]entry, len(models.Combos))
 		for _, row := range models.Physical {
-			physicalByKey[modelReferenceKey(modelReference{Kind: "physical", ID: row.modelRef})] = row
+			physicalByKey[modelReferenceKey(row.memberReference())] = row
 		}
 		for _, row := range models.Combos {
-			comboByKey[modelReferenceKey(modelReference{Kind: "combo", ID: row.modelRef})] = row
+			comboByKey[modelReferenceKey(row.memberReference())] = row
 		}
-		ownerRef := modelReferenceKey(modelReference{Kind: "combo", ID: value.Name})
+		ownerRef := modelReferenceKey(modelReference{Kind: "combo", ID: modelIdentity(value.ID, value.Name)})
 		for _, member := range value.Members {
 			refKey := modelReferenceKey(member)
 			var row entry
@@ -180,12 +198,12 @@ func buildWorkspaceCatalog(owner entry, raw map[sectionID]json.RawMessage, provi
 			catalog.Rows = append(catalog.Rows, row)
 		}
 		for _, row := range models.Physical {
-			refKey := modelReferenceKey(modelReference{Kind: "physical", ID: row.modelRef})
+			refKey := modelReferenceKey(row.memberReference())
 			row.key = refKey
 			catalog.Candidates = append(catalog.Candidates, row)
 		}
 		for _, row := range models.Combos {
-			refKey := modelReferenceKey(modelReference{Kind: "combo", ID: row.modelRef})
+			refKey := modelReferenceKey(row.memberReference())
 			if refKey == ownerRef {
 				continue
 			}

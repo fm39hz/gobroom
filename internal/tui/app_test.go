@@ -561,7 +561,7 @@ func TestModelsOwnMostSideHeightAndEnterOpensMainWorkspace(t *testing.T) {
 	model := newApp("/tmp/gobroom.sock")
 	model.width, model.height = 140, 40
 	model.activePanel = int(dashboardModels)
-	model.activeTabs[dashboardModels] = 1
+	model.activeTabs[dashboardModels] = physicalTab
 	model.resize()
 	heights := model.dashboardFrameHeights(33)
 	for index, height := range heights {
@@ -583,7 +583,7 @@ func TestSpaceSelectsWithinContextAndComboTabComposesSelectedPhysicalModels(t *t
 	model := newApp("/tmp/gobroom.sock")
 	model.width, model.height = 140, 40
 	model.activePanel = int(dashboardModels)
-	model.activeTabs[dashboardModels] = 1
+	model.activeTabs[dashboardModels] = physicalTab
 	model.resize()
 	model.setPaneItems(model.activeContextIndex(), []entry{
 		{key: "qwen-3.7-max", title: "qwen-3.7-max", modelRef: "qwen-3.7-max", modelKind: "physical", payload: physicalModel{Name: "qwen-3.7-max", Enabled: true}},
@@ -609,7 +609,7 @@ func TestComboWorkspaceFiltersViaSourcePrefixButShowsOneCanonicalPhysicalRow(t *
 	model := newApp("/tmp/gobroom.sock")
 	model.width, model.height = 140, 40
 	model.activePanel = int(dashboardModels)
-	model.activeTabs[dashboardModels] = 2
+	model.activeTabs[dashboardModels] = comboTab
 	model.providers = []providerNode{{ID: "node-orca", Name: "Orca", Prefix: "orca"}, {ID: "node-openrouter", Name: "OpenRouter", Prefix: "openrouter"}}
 	model.raw = map[sectionID]json.RawMessage{
 		sectionDiscovered: json.RawMessage(`[
@@ -645,7 +645,7 @@ func TestComboWorkspacePreservesOrderAndSupportsExplicitMemberReorder(t *testing
 	model := newApp("/tmp/gobroom.sock")
 	model.width, model.height = 140, 40
 	model.activePanel = int(dashboardModels)
-	model.activeTabs[dashboardModels] = 2
+	model.activeTabs[dashboardModels] = comboTab
 	model.raw = map[sectionID]json.RawMessage{
 		sectionDiscovered: json.RawMessage(`[]`),
 		sectionPhysical: json.RawMessage(`[
@@ -771,7 +771,7 @@ func TestComboWorkspaceUsesIndependentPanesAndLazyGitNavigation(t *testing.T) {
 		model = newApp("/tmp/gobroom.sock")
 		model.width, model.height = width, 40
 		model.activePanel = int(dashboardModels)
-		model.activeTabs[dashboardModels] = 2
+		model.activeTabs[dashboardModels] = comboTab
 		model.raw = raw
 		model.setPaneItems(model.activeContextIndex(), []entry{{key: "junior", title: "junior", payload: value}})
 		if _, cmd := model.Update(tea.KeyPressMsg{Code: tea.KeyEnter}); cmd != nil {
@@ -818,7 +818,7 @@ func TestComboWorkspaceUsesIndependentPanesAndLazyGitNavigation(t *testing.T) {
 func TestTUIToggleComboExposurePreservesStrategyAndMemberPolicy(t *testing.T) {
 	model := newApp("/tmp/gobroom.sock")
 	model.activePanel = int(dashboardModels)
-	model.activeTabs[dashboardModels] = 2
+	model.activeTabs[dashboardModels] = comboTab
 	value := comboModel{
 		Name: "junior", Members: []modelReference{{Kind: "physical", ID: "qwen", Weight: 3}},
 		Strategy: strategySpec{Ref: kernel.StrategyRef("round-robin-fallback", 1), Config: map[string]any{"stickyLimit": 2}}, Enabled: true,
@@ -914,7 +914,7 @@ func TestComboEditorSaveAndExposureReachOpenAIModelsProjection(t *testing.T) {
 	model := newApp(socket)
 	model.width, model.height = 120, 40
 	model.activePanel = int(dashboardModels)
-	model.activeTabs[dashboardModels] = 2
+	model.activeTabs[dashboardModels] = comboTab
 	model.raw = map[sectionID]json.RawMessage{
 		sectionDiscovered:  json.RawMessage(`[]`),
 		sectionPhysical:    json.RawMessage(`[ {"name":"glm-5.3","sources":[],"policy":{"ref":{"kind":"strategy","id":"ordered-fallback","contractVersion":1}},"enabled":true}, {"name":"qwen-3.7-max","sources":[],"policy":{"ref":{"kind":"strategy","id":"ordered-fallback","contractVersion":1}},"enabled":true} ]`),
@@ -939,7 +939,9 @@ func TestComboEditorSaveAndExposureReachOpenAIModelsProjection(t *testing.T) {
 		t.Fatalf("saving membership unexpectedly exposed Combo: %#v", firstRequest.Params)
 	}
 	saved, err := db.ComboModel("junior")
-	if err != nil || len(saved.Members) != 2 || saved.Members[0].ID != "qwen-3.7-max" || saved.Members[1].ID != "glm-5.3" || saved.Members[0].Weight != 3 || saved.Members[1].Weight != 1 {
+	qwen, qwenErr := db.PhysicalModel("qwen-3.7-max")
+	glm, glmErr := db.PhysicalModel("glm-5.3")
+	if err != nil || qwenErr != nil || glmErr != nil || len(saved.Members) != 2 || saved.Members[0].ID != qwen.ID || saved.Members[1].ID != glm.ID || saved.Members[0].Weight != 3 || saved.Members[1].Weight != 1 {
 		t.Fatalf("saved ordered Combo=%#v err=%v", saved, err)
 	}
 	var savedTUI comboModel
@@ -948,9 +950,13 @@ func TestComboEditorSaveAndExposureReachOpenAIModelsProjection(t *testing.T) {
 		t.Fatal(err)
 	}
 	model.setPaneItems(model.activeContextIndex(), []entry{{key: "junior", title: "junior", modelRef: "junior", modelKind: "combo", payload: savedTUI}})
-	_, expose := model.Update(tea.KeyPressMsg{Code: 'p', Text: "p"})
+	_, staged := model.Update(tea.KeyPressMsg{Code: 'p', Text: "p"})
+	if staged != nil || !model.workspace.dirty {
+		t.Fatal("focused Combo exposure should be staged")
+	}
+	_, expose := model.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 	if expose == nil {
-		t.Fatal("focused Combo exposure action did not submit")
+		t.Fatal("focused Combo exposure did not submit on save")
 	}
 	updated, _ = model.Update(expose())
 	model = updated.(*app)
@@ -1041,7 +1047,7 @@ func TestDiscoveredPhysicalComboOnboardingPublishesThroughModelsAPI(t *testing.T
 	model := newApp(socket)
 	model.width, model.height = 120, 40
 	model.activePanel = int(dashboardModels)
-	model.activeTabs[dashboardModels] = 0
+	model.activeTabs[dashboardModels] = discoveredTab
 	rawRoutes, err := json.Marshal(routes)
 	if err != nil {
 		t.Fatal(err)
@@ -1067,7 +1073,7 @@ func TestDiscoveredPhysicalComboOnboardingPublishesThroughModelsAPI(t *testing.T
 		t.Fatalf("saved Physical=%#v err=%v", physical, err)
 	}
 
-	model.activeTabs[dashboardModels] = 1
+	model.activeTabs[dashboardModels] = physicalTab
 	model.setPaneItems(model.activeContextIndex(), []entry{{key: physical.Name, title: physical.Name, modelRef: physical.Name, modelKind: "physical", payload: physicalModel{Name: physical.Name, Policy: strategySpec{Ref: physical.Policy.Ref, Config: physical.Policy.Config}, Sources: []routeReference{{RouteID: routes[0].ID}, {RouteID: routes[1].ID}}, Enabled: true}}})
 	_, _ = model.Update(tea.KeyPressMsg{Code: tea.KeySpace})
 	_, _ = model.Update(tea.KeyPressMsg{Code: 'c', Text: "c"})
@@ -1085,11 +1091,11 @@ func TestDiscoveredPhysicalComboOnboardingPublishesThroughModelsAPI(t *testing.T
 		t.Fatalf("Combo creation should remain private until explicit exposure: %#v", request)
 	}
 	combo, err := db.ComboModel("junior")
-	if err != nil || !combo.Enabled || combo.Discoverable || len(combo.Members) != 1 || combo.Members[0].ID != physical.Name {
+	if err != nil || !combo.Enabled || combo.Discoverable || len(combo.Members) != 1 || combo.Members[0].ID != physical.ID {
 		t.Fatalf("saved private Combo=%#v err=%v", combo, err)
 	}
 
-	model.activeTabs[dashboardModels] = 2
+	model.activeTabs[dashboardModels] = comboTab
 	var comboTUI comboModel
 	comboData, _ := json.Marshal(combo)
 	if err := json.Unmarshal(comboData, &comboTUI); err != nil {
@@ -1504,7 +1510,7 @@ func TestConnectionModelListToPublicComboOnboardingEndToEnd(t *testing.T) {
 	}
 
 	model.activePanel = int(dashboardModels)
-	model.activeTabs[dashboardModels] = 0
+	model.activeTabs[dashboardModels] = discoveredTab
 	model.active().list.Select(0)
 	_, group := model.Update(tea.KeyPressMsg{Code: 'f', Text: "f"})
 	if group != nil || model.form == nil || model.form.method != "physical_models.upsert" || len(model.form.typedSources) != 2 {
@@ -1522,7 +1528,7 @@ func TestConnectionModelListToPublicComboOnboardingEndToEnd(t *testing.T) {
 		t.Fatalf("persisted imported Physical=%#v err=%v", physical, err)
 	}
 
-	model.activeTabs[dashboardModels] = 1
+	model.activeTabs[dashboardModels] = physicalTab
 	if len(model.active().items) != 1 || model.active().items[0].modelRef != physical.Name {
 		t.Fatalf("saved Physical was not present in its pane: %#v", model.active().items)
 	}
@@ -1534,7 +1540,7 @@ func TestConnectionModelListToPublicComboOnboardingEndToEnd(t *testing.T) {
 	typeIntoActiveField("junior")
 	_, saveCombo := model.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 	run("Combo save", saveCombo)
-	model.activeTabs[dashboardModels] = 2
+	model.activeTabs[dashboardModels] = comboTab
 	if len(model.active().items) != 1 || model.active().items[0].modelRef != "junior" {
 		t.Fatalf("saved Combo was not present in its pane: %#v", model.active().items)
 	}
@@ -1919,9 +1925,10 @@ func TestModelTabsRetainCursorFilterAndSelectionIndependently(t *testing.T) {
 	model := newApp("/tmp/gobroom.sock")
 	model.width, model.height = 120, 40
 	model.activePanel = int(dashboardModels)
-	model.setPaneItems(model.contextIndex(int(dashboardModels), 0), []entry{{key: "route-a", title: "g4f/qwen-a"}, {key: "route-b", title: "orca/qwen-b"}})
-	model.setPaneItems(model.contextIndex(int(dashboardModels), 1), []entry{{key: "physical-a", title: "qwen-a"}})
-	discovered := &model.panels[model.contextIndex(int(dashboardModels), 0)]
+	model.setPaneItems(model.contextIndex(int(dashboardModels), discoveredTab), []entry{{key: "route-a", title: "g4f/qwen-a"}, {key: "route-b", title: "orca/qwen-b"}})
+	model.setPaneItems(model.contextIndex(int(dashboardModels), physicalTab), []entry{{key: "physical-a", title: "qwen-a"}})
+	model.activeTabs[dashboardModels] = discoveredTab
+	discovered := &model.panels[model.contextIndex(int(dashboardModels), discoveredTab)]
 	discovered.list.SetFilterText("g4f/")
 	discovered.list.SetFilterState(list.FilterApplied)
 	discovered.list.Select(1)
@@ -1934,7 +1941,7 @@ func TestModelTabsRetainCursorFilterAndSelectionIndependently(t *testing.T) {
 	if model.active().list.FilterInput.Value() != "g4f/" || model.active().list.Index() != 1 || !model.active().selected["route-b"] {
 		t.Fatalf("discovered context state was not retained: query=%q index=%d selected=%v", model.active().list.FilterInput.Value(), model.active().list.Index(), model.active().selected)
 	}
-	if model.panels[model.contextIndex(int(dashboardModels), 1)].selected["route-b"] {
+	if model.panels[model.contextIndex(int(dashboardModels), physicalTab)].selected["route-b"] {
 		t.Fatal("selection leaked between separate management tabs")
 	}
 }
@@ -2003,7 +2010,7 @@ func TestDiscoveredGroupingSuggestsEquivalentRoutesFromWholeCatalog(t *testing.T
 	model := newApp("/tmp/gobroom.sock")
 	model.width, model.height = 140, 40
 	model.activePanel = int(dashboardModels)
-	model.activeTabs[dashboardModels] = 0
+	model.activeTabs[dashboardModels] = discoveredTab
 	routes := []discoveredRoute{
 		{ID: "xkiro-route", ProviderPrefix: "xkiro", ExternalID: "qwen/qwen3.7-max:free"},
 		{ID: "ocg-route", ProviderPrefix: "ocg", ExternalID: "qwen3.7-max"},
@@ -2035,7 +2042,7 @@ func TestDiscoveredBulkGroupingMergesMatchingPhysicalSourcesForReview(t *testing
 	model := newApp("/tmp/gobroom.sock")
 	model.width, model.height = 140, 40
 	model.activePanel = int(dashboardModels)
-	model.activeTabs[dashboardModels] = 0
+	model.activeTabs[dashboardModels] = discoveredTab
 	model.raw = map[sectionID]json.RawMessage{
 		sectionPhysical: json.RawMessage(`[{"name":"qwen-3.7-max","sources":[{"routeId":"existing-route","fidelity":"exact"}],"policy":{"ref":{"kind":"strategy","id":"ordered-fallback","contractVersion":1}},"discoverable":true,"enabled":true}]`),
 	}

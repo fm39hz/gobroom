@@ -12,6 +12,7 @@ import (
 // A workspace pins its own entity, collection and draft. It never borrows a
 // sidebar cursor to resolve an action. Parent pointers are UI-only navigation.
 type mainWorkspace struct {
+	showAllCandidates                                    bool
 	owner                                                entry
 	parent                                               *mainWorkspace
 	title                                                string
@@ -102,7 +103,7 @@ func (m *app) buildWorkspace(w *mainWorkspace) {
 		w.items = []entry{owner}
 		return
 	}
-	catalog, err := buildWorkspaceCatalog(owner, m.raw, m.providers)
+	catalog, err := buildWorkspaceCatalog(owner, m.raw, m.providers, w.showAllCandidates)
 	if err != nil {
 		w.err = "workspace catalog unavailable"
 		return
@@ -111,6 +112,12 @@ func (m *app) buildWorkspace(w *mainWorkspace) {
 	w.title = catalog.Title
 	clear(w.included)
 	valid := map[string]bool{}
+	totalWeight := 0
+	if w.combo != nil && comboUsesWeights(*w.combo) {
+		for _, member := range w.combo.Members {
+			totalWeight += max(1, member.Weight)
+		}
+	}
 	for i := range catalog.Rows {
 		row := &catalog.Rows[i]
 		valid[row.key] = true
@@ -120,8 +127,11 @@ func (m *app) buildWorkspace(w *mainWorkspace) {
 		}
 		if w.combo != nil {
 			row.title = fmt.Sprintf("%d %s", i+1, row.title)
-			if w.combo.Members[i].Weight > 0 {
-				row.title += fmt.Sprintf(" [w=%d]", w.combo.Members[i].Weight)
+			if totalWeight > 0 {
+				weight := max(1, w.combo.Members[i].Weight)
+				share := 100 * float64(weight) / float64(totalWeight)
+				row.title += fmt.Sprintf(" [w=%d · %.1f%%]", weight, share)
+				row.detail += fmt.Sprintf("\nStarting share with all members eligible · %.1f%%", share)
 			}
 		}
 	}
@@ -171,10 +181,10 @@ func sameWorkspaceEntity(a, b entry) bool {
 		return ok && av.ID == bv.ID
 	case physicalModel:
 		bv, ok := b.payload.(physicalModel)
-		return ok && av.Name == bv.Name
+		return ok && av.Name == bv.Name && (av.ID == "" || bv.ID == "" || av.ID == bv.ID)
 	case comboModel:
 		bv, ok := b.payload.(comboModel)
-		return ok && av.Name == bv.Name
+		return ok && av.Name == bv.Name && (av.ID == "" || bv.ID == "" || av.ID == bv.ID)
 	default:
 		return a.key == b.key
 	}
@@ -227,7 +237,7 @@ func (m *app) currentWorkspaceOwner(owner entry) (entry, bool) {
 		if len(m.raw[resource]) == 0 {
 			return owner, true
 		}
-		catalog, err := (modelWorkspaceClient{providers: m.providers}).Build(workspaceRaw(m.raw, sectionDiscovered), workspaceRaw(m.raw, sectionPhysical), workspaceRaw(m.raw, sectionComboModels))
+		catalog, err := (modelWorkspaceClient{providers: m.providers, connections: m.raw[sectionConnections]}).Build(workspaceRaw(m.raw, sectionDiscovered), workspaceRaw(m.raw, sectionPhysical), workspaceRaw(m.raw, sectionComboModels))
 		if err != nil {
 			return owner, true
 		}
@@ -346,4 +356,43 @@ func (w *mainWorkspace) saveParams() (map[string]any, error) {
 	decoder.UseNumber()
 	err = decoder.Decode(&params)
 	return params, err
+}
+
+func (m *app) stageWorkspaceMetadata(params map[string]any) error {
+	w := m.workspace
+	if w == nil || w.conflict || w.unavailable || w.busy {
+		return fmt.Errorf("workspace changed; reopen the settings")
+	}
+	name, _ := params["name"].(string)
+	exposed, ok := params["discoverable"].(bool)
+	if !ok {
+		return fmt.Errorf("missing model exposure setting")
+	}
+	switch {
+	case w.physical != nil && name == w.physical.Name:
+		policy, ok := params["policy"].(strategySpec)
+		if !ok {
+			return fmt.Errorf("missing source policy")
+		}
+		w.physical.Policy = policy
+		w.physical.Discoverable = exposed
+		w.physical.AllowCompatibleSources, _ = params["allowCompatibleSources"].(bool)
+		w.physical.AllowDynamicSources, _ = params["allowDynamicSources"].(bool)
+	case w.combo != nil && name == w.combo.Name:
+		strategy, ok := params["strategy"].(strategySpec)
+		if !ok {
+			return fmt.Errorf("missing combo strategy")
+		}
+		w.combo.Strategy = strategy
+		w.combo.Discoverable = exposed
+	default:
+		return fmt.Errorf("settings belong to a different model")
+	}
+	w.dirty = true
+	m.form = nil
+	m.mode = modeBrowse
+	m.buildWorkspace(w)
+	m.resize()
+	m.status = "Settings staged · Ctrl+S saves all changes"
+	return nil
 }

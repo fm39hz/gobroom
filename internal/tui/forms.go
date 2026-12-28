@@ -227,8 +227,6 @@ func newResourceForm(section int, selected *entry, providerID string) *formState
 			f.extra["limits"] = value.Limits
 			f.extra["reasoning"] = value.Reasoning
 			f.extra["enabled"] = value.Enabled
-			f.extra["allowCompatibleSources"] = value.AllowCompatibleSources
-			f.extra["allowDynamicSources"] = value.AllowDynamicSources
 			f.typedSources = append([]routeReference(nil), value.Sources...)
 			return f
 		case comboModel:
@@ -256,7 +254,7 @@ func newResourceForm(section int, selected *entry, providerID string) *formState
 	case sectionModels:
 		return newCustomModelForm(providerID, nil, nil)
 	case sectionPhysical:
-		f := buildForm("Create physical model", "physical_models.upsert", physicalModelFields(), map[string]string{"policy": "ordered-fallback", "policyOptions": "{}", "discoverable": "false"})
+		f := buildForm("Create physical model", "physical_models.upsert", physicalModelFields(), map[string]string{"policy": "ordered-fallback", "policyOptions": "{}", "discoverable": "false", "allowCompatibleSources": "false", "allowDynamicSources": "false"})
 		f.extra["strategyRef"] = kernel.StrategyRef("ordered-fallback", 1)
 		return f
 	case sectionComboModels:
@@ -384,13 +382,13 @@ func (f *formState) cycleConnectionAuthMode() {
 }
 
 func physicalModelFields() []fieldSpec {
-	return []fieldSpec{{key: "name", label: "Physical model name", placeholder: "qwen-3.7-max"}, {key: "policy", label: "Source policy primitive", placeholder: "choose registered strategy with Enter"}, {key: "policyOptions", label: "Policy options (JSON object)", placeholder: "{}"}, {key: "discoverable", label: "Expose in /v1/models", placeholder: "true | false"}, {key: "allowCompatibleSources", label: "Allow compatible revisions", placeholder: "true | false"}, {key: "allowDynamicSources", label: "Allow dynamic source routes", placeholder: "true | false"}}
+	return []fieldSpec{{key: "name", label: "Public Physical model name", placeholder: "qwen-3.7-max · stable client-facing identity"}, {key: "policy", label: "Source selection strategy", placeholder: "Enter opens catalog · controls how source routes are selected"}, {key: "policyOptions", label: "Strategy options · JSON or integer", placeholder: "{} · round-robin-fallback also accepts a stickyLimit integer"}, {key: "discoverable", label: "List in /v1/models", placeholder: "true"}, {key: "allowCompatibleSources", label: "Accept compatible source revisions", placeholder: "false"}, {key: "allowDynamicSources", label: "Accept dynamic source routes", placeholder: "false"}}
 }
 
 func physicalModelEditFields() []fieldSpec { return physicalModelFields()[1:] }
 
 func comboModelFields() []fieldSpec {
-	return []fieldSpec{{key: "name", label: "Combo model name", placeholder: "junior"}, {key: "strategy", label: "Strategy primitive", placeholder: "choose registered strategy with Enter"}, {key: "strategyOptions", label: "Strategy options (JSON object)", placeholder: "{}"}, {key: "discoverable", label: "Expose in /v1/models", placeholder: "true | false"}}
+	return []fieldSpec{{key: "name", label: "Public Combo model name", placeholder: "junior · stable client-facing identity"}, {key: "strategy", label: "Member selection strategy", placeholder: "Enter opens catalog · controls how ordered members are used"}, {key: "strategyOptions", label: "Strategy options · JSON or integer", placeholder: "{} · round-robin-fallback also accepts a stickyLimit integer"}, {key: "discoverable", label: "List in /v1/models", placeholder: "false"}}
 }
 
 func comboModelEditFields() []fieldSpec { return comboModelFields()[1:] }
@@ -514,6 +512,19 @@ func (f *formState) Update(msg tea.Msg) (*formState, tea.Cmd, bool, map[string]a
 			f.cycleProviderPreset()
 			return f, nil, false, nil, nil
 		}
+		if !f.memberMode && !f.addingMember && f.active >= 0 && f.active < len(f.fields) {
+			fieldKey := f.fields[f.active].key
+			if fieldKey == "discoverable" || fieldKey == "allowCompatibleSources" || fieldKey == "allowDynamicSources" {
+				if key == "space" {
+					value, _ := strconv.ParseBool(f.inputs[f.active].Value())
+					f.inputs[f.active].SetValue(strconv.FormatBool(!value))
+					return f, nil, false, nil, nil
+				}
+				if keyMsg.Key().Text != "" || key == "backspace" || key == "delete" {
+					return f, nil, false, nil, nil
+				}
+			}
+		}
 		if key == "esc" {
 			if f.addingMember {
 				f.addingMember = false
@@ -530,6 +541,9 @@ func (f *formState) Update(msg tea.Msg) (*formState, tea.Cmd, bool, map[string]a
 			return nil, nil, false, nil, nil
 		}
 		if key == "ctrl+s" {
+			if f.hasMembers() && f.method != "custom_models.upsert" && f.memberCount() == 0 {
+				return f, nil, false, nil, fmt.Errorf("add a source or member before saving")
+			}
 			params, err := f.Params()
 			return f, nil, true, params, err
 		}
@@ -625,6 +639,9 @@ func (f *formState) moveMember(delta int) {
 }
 
 func (f *formState) hasMembers() bool {
+	if f.extra["workspaceOwnerEdit"] == true {
+		return false
+	}
 	return f.method == "physical_models.upsert" || f.method == "combo_models.upsert" || f.method == "custom_models.upsert"
 }
 
@@ -784,6 +801,14 @@ func (f *formState) Params() (map[string]any, error) {
 			params[field.key] = exposed
 			continue
 		}
+		if field.key == "allowCompatibleSources" || field.key == "allowDynamicSources" {
+			allowed, err := strconv.ParseBool(value)
+			if err != nil {
+				return nil, fmt.Errorf("%s must be true or false; press Space to toggle", field.label)
+			}
+			params[field.key] = allowed
+			continue
+		}
 		if field.key == "secret" && value == "" {
 			continue
 		}
@@ -792,6 +817,9 @@ func (f *formState) Params() (map[string]any, error) {
 		}
 	}
 	for key, value := range f.extra {
+		if key == "workspaceOwnerEdit" {
+			continue
+		}
 		params[key] = value
 	}
 	for _, required := range requiredFields(f.method) {
@@ -889,25 +917,20 @@ func (f *formState) Params() (map[string]any, error) {
 		params["connectionIds"] = append([]string(nil), f.typedConnectionIDs...)
 	}
 	if f.method == "physical_models.upsert" {
+		if strings.TrimSpace(fmt.Sprint(params["name"])) == "" {
+			return nil, fmt.Errorf("Physical model name is required")
+		}
 		policyRef, ok := f.extra["strategyRef"].(extensions.Ref)
 		policyName, _ := params["policy"].(string)
 		if !ok || policyName != policyRef.ID {
 			return nil, fmt.Errorf("choose an exact source-policy strategy version")
 		}
 		delete(params, "policy")
-		options, err := strategyOptionsFromParams(params, "policyOptions")
+		options, err := strategyOptionsFromParams(params, "policyOptions", policyRef)
 		if err != nil {
 			return nil, err
 		}
 		params["policy"] = strategySpec{Ref: policyRef, Config: options}
-		for _, key := range []string{"allowCompatibleSources", "allowDynamicSources"} {
-			value, _ := params[key].(string)
-			parsed, err := strconv.ParseBool(value)
-			if err != nil {
-				parsed = false
-			}
-			params[key] = parsed
-		}
 		params["sources"] = append([]routeReference(nil), f.typedSources...)
 		if identity, ok := f.extra["identity"]; ok {
 			params["identity"] = identity
@@ -926,13 +949,16 @@ func (f *formState) Params() (map[string]any, error) {
 		}
 	}
 	if f.method == "combo_models.upsert" {
+		if strings.TrimSpace(fmt.Sprint(params["name"])) == "" {
+			return nil, fmt.Errorf("Combo model name is required")
+		}
 		strategyRef, ok := f.extra["strategyRef"].(extensions.Ref)
 		strategyName, _ := params["strategy"].(string)
 		if !ok || strategyName != strategyRef.ID {
 			return nil, fmt.Errorf("choose an exact combo strategy version")
 		}
 		delete(params, "strategy")
-		options, err := strategyOptionsFromParams(params, "strategyOptions")
+		options, err := strategyOptionsFromParams(params, "strategyOptions", strategyRef)
 		if err != nil {
 			return nil, err
 		}
@@ -1021,18 +1047,34 @@ func (f *formState) transformBindingParams() (map[string]any, error) {
 	}, nil
 }
 
-func strategyOptionsFromParams(params map[string]any, key string) (map[string]any, error) {
-	optionsText, _ := params[key].(string)
+func strategyOptionsFromParams(params map[string]any, key string, ref extensions.Ref) (map[string]any, error) {
+	text, _ := params[key].(string)
 	delete(params, key)
+	text = strings.TrimSpace(text)
 	options := map[string]any{}
-	if strings.TrimSpace(optionsText) == "" {
+	sticky := ref == kernel.StrategyRef("round-robin-fallback", 1)
+	if text != "" {
+		if limit, err := strconv.Atoi(text); sticky && err == nil {
+			options["stickyLimit"] = float64(limit)
+		} else if err := json.Unmarshal([]byte(text), &options); err != nil {
+			return nil, fmt.Errorf("strategy options must be a JSON object: %w", err)
+		}
+		if options == nil {
+			return nil, fmt.Errorf("strategy options must be a JSON object, not null")
+		}
+	}
+	if !sticky {
 		return options, nil
 	}
-	if err := json.Unmarshal([]byte(optionsText), &options); err != nil {
-		return nil, fmt.Errorf("strategy options must be a JSON object: %w", err)
+	catalog, err := kernel.NewBuiltinStrategyCatalog()
+	if err != nil {
+		return nil, err
 	}
-	if options == nil {
-		return nil, fmt.Errorf("strategy options must be a JSON object, not null")
+	if text == "" {
+		return catalog.DefaultOptions(ref)
+	}
+	if err := catalog.Validate(ref, options); err != nil {
+		return nil, fmt.Errorf("strategy options: %w", err)
 	}
 	return options, nil
 }

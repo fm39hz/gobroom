@@ -86,6 +86,7 @@ func (m *app) handleWorkspaceAction(msg workspaceActionMsg) tea.Cmd {
 		var value physicalModel
 		if json.Unmarshal(msg.result, &value) == nil && value.Name == w.physical.Name {
 			w.owner.payload = value
+			w.owner.exposed = value.Discoverable
 			w.physical = &value
 		}
 	}
@@ -93,6 +94,7 @@ func (m *app) handleWorkspaceAction(msg workspaceActionMsg) tea.Cmd {
 		var value comboModel
 		if json.Unmarshal(msg.result, &value) == nil && value.Name == w.combo.Name {
 			w.owner.payload = value
+			w.owner.exposed = value.Discoverable
 			w.combo = &value
 		}
 	}
@@ -242,23 +244,35 @@ func (m *app) updateWorkspaceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, m.beginPhysicalSplit()
 		}
 	case "p":
-		if w.dirty || w.busy || w.conflict || w.unavailable {
-			w.err = "save or discard pending edits before changing exposure"
+		if w.busy || w.conflict || w.unavailable {
+			w.err = "workspace is saving, changed or unavailable; reload/discard before editing"
 			return m, nil
 		}
 		if w.physical != nil {
 			w.physical.Discoverable = !w.physical.Discoverable
 			w.dirty = true
-			if w.splitDraft != nil {
-				m.status = "split exposure staged; Ctrl-S commits, Esc discards"
-				return m, nil
-			}
-			return m, m.saveWorkspace()
+			m.status = "exposure staged with workspace edits; Ctrl-S commits, Esc discards"
+			return m, nil
 		}
 		if w.combo != nil {
 			w.combo.Discoverable = !w.combo.Discoverable
 			w.dirty = true
-			return m, m.saveWorkspace()
+			m.status = "exposure staged with workspace edits; Ctrl-S commits, Esc discards"
+			return m, nil
+		}
+	case "C":
+		if w.physical != nil {
+			w.showAllCandidates = !w.showAllCandidates
+			m.buildWorkspace(w)
+			return m, nil
+		}
+	case "X":
+		if w.physical != nil || w.combo != nil {
+			return m, m.openWorkspacePreflight()
+		}
+	case "x":
+		if w.physical != nil || w.combo != nil {
+			return m, m.explainWorkspaceRoutes()
 		}
 	case "r":
 		return m, m.refreshWorkspace()
@@ -268,6 +282,10 @@ func (m *app) updateWorkspaceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if w.busy || w.conflict || w.unavailable {
 		w.err = "workspace is saving, changed or unavailable; reload/discard before editing"
+		return m, nil
+	}
+	if k == "A" && w.column == 1 && w.combo != nil {
+		m.addVisibleWorkspaceCandidates()
 		return m, nil
 	}
 	if w.leaf {
@@ -386,7 +404,27 @@ func (m *app) editWorkspaceOwner() tea.Cmd {
 	if w == nil {
 		return nil
 	}
-	if w.dirty || w.busy || w.unavailable || w.conflict {
+	if w.busy || w.unavailable || w.conflict {
+		w.err = "save or discard the membership draft before editing metadata"
+		return nil
+	}
+	if w.physical != nil || w.combo != nil {
+		row := w.owner
+		if w.physical != nil {
+			row.payload = *w.physical
+		} else {
+			row.payload = *w.combo
+		}
+		m.openEntryForm(row)
+		if m.form != nil {
+			if m.form.extra == nil {
+				m.form.extra = map[string]any{}
+			}
+			m.form.extra["workspaceOwnerEdit"] = true
+		}
+		return nil
+	}
+	if w.dirty {
 		w.err = "save or discard the membership draft before editing metadata"
 		return nil
 	}

@@ -112,7 +112,7 @@ func TestPhysicalSplitKeyboardUsesRealDaemonContract(t *testing.T) {
 	if err := json.Unmarshal(rpc("combo_models.list", nil), &combos); err != nil {
 		t.Fatal(err)
 	}
-	if len(combos) != 1 || len(combos[0].Members) != 1 || combos[0].Members[0].ID != "source" {
+	if len(combos) != 1 || len(combos[0].Members) != 1 || combos[0].Members[0].ID != before[0].ID {
 		t.Fatal("TUI split changed role graph")
 	}
 }
