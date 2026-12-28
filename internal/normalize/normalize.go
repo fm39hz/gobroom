@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -35,11 +36,23 @@ func Map(path string, headers http.Header, body map[string]any) (Result, error) 
 		return Result{}, err
 	}
 
+	var minimumContext int64
+	if values := headers.Values("X-Gobroom-Min-Context-Tokens"); len(values) > 0 {
+		minimumContext, err = strconv.ParseInt(values[0], 10, 64)
+		if len(values) != 1 || err != nil || minimumContext <= 0 {
+			return Result{}, fmt.Errorf("X-Gobroom-Min-Context-Tokens must be a single positive integer")
+		}
+	}
+	exactEffort := headers.Values("X-Gobroom-Require-Exact-Effort")
+	if len(exactEffort) > 0 && (len(exactEffort) != 1 || exactEffort[0] != "true") {
+		return Result{}, fmt.Errorf("X-Gobroom-Require-Exact-Effort must be supplied once with value true")
+	}
 	toolChoice := normalizeToolChoice(body["tool_choice"], format)
 	if parallel, exists := body["parallel_tool_calls"].(bool); exists && (format == FormatOpenAIChat || format == FormatOpenAIResponses) {
 		toolChoice.DisableParallelTools = !parallel
 	}
 	r := Request{
+		MinimumContextTokens: minimumContext, RequireExactEffort: len(exactEffort) != 0,
 		Model: model, Operation: OperationChatGenerate, OperationContractVersion: 1, SourceFormat: format, Stream: boolValue(body["stream"], false),
 		Tools: normalizeTools(body["tools"], format), ToolChoice: toolChoice,
 		Generation: normalizeGenerationOptions(body, format), Extensions: map[string]any{}, Raw: body,
@@ -114,6 +127,9 @@ func Map(path string, headers http.Header, body map[string]any) (Result, error) 
 		if format == FormatOpenAIResponses {
 			r.UnsupportedFacets = append(r.UnsupportedFacets, unsupportedResponsesReasoningFacets(body)...)
 		}
+	}
+	if r.RequireExactEffort && strings.TrimSpace(r.Thinking.Effort) == "" {
+		return Result{}, fmt.Errorf("X-Gobroom-Require-Exact-Effort requires an explicit reasoning effort")
 	}
 	r.Session = SessionContext{ID: stringValue(headers.Get("x-session-id")), Client: headers.Get("user-agent"), Conversation: stringValue(body["conversation_id"])}
 	r.Continuity = normalizeContinuity(body)

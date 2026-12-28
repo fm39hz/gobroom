@@ -98,6 +98,10 @@ var ErrModelReferenced = errors.New("model is referenced by another model")
 // in model_catalog. Custom provider routes are included alongside discovered
 // routes; no duplicate catalog table or one-time data copy is needed.
 func (s *Store) DiscoveredRoutes(providerNodeID string) ([]DiscoveredRoute, error) {
+	return discoveredRoutes(s.DB, providerNodeID)
+}
+
+func discoveredRoutes(db physicalModelReader, providerNodeID string) ([]DiscoveredRoute, error) {
 	query := `SELECT m.id,COALESCE(m.provider_node_id,''),COALESCE(n.prefix,''),m.kind,m.external_id,m.display_name,m.capabilities_json,m.limits_json,m.enabled,COALESCE(m.last_seen_at,'')
 FROM model_catalog m LEFT JOIN provider_nodes n ON n.id=m.provider_node_id
 WHERE m.provider_node_id IS NOT NULL AND m.kind IN ('discovered','custom')`
@@ -107,7 +111,7 @@ WHERE m.provider_node_id IS NOT NULL AND m.kind IN ('discovered','custom')`
 		args = append(args, providerNodeID)
 	}
 	query += ` ORDER BY n.prefix,m.display_name,m.external_id,m.id`
-	rows, err := s.DB.Query(query, args...)
+	rows, err := db.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -132,7 +136,7 @@ WHERE m.provider_node_id IS NOT NULL AND m.kind IN ('discovered','custom')`
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	connections, err := s.Connections(providerNodeID)
+	connections, err := connectionsForNode(db, providerNodeID)
 	if err != nil {
 		return nil, err
 	}
@@ -143,7 +147,7 @@ WHERE m.provider_node_id IS NOT NULL AND m.kind IN ('discovered','custom')`
 		assignmentQuery += ` WHERE model.provider_node_id=?`
 		assignmentArgs = append(assignmentArgs, providerNodeID)
 	}
-	assignmentRows, err := s.DB.Query(assignmentQuery, assignmentArgs...)
+	assignmentRows, err := db.Query(assignmentQuery, assignmentArgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -166,7 +170,7 @@ WHERE m.provider_node_id IS NOT NULL AND m.kind IN ('discovered','custom')`
 	if err := assignmentRows.Close(); err != nil {
 		return nil, err
 	}
-	entitlements, err := s.ConnectionModelEntitlements(providerNodeID)
+	entitlements, err := connectionModelEntitlements(db, providerNodeID)
 	if err != nil {
 		return nil, err
 	}

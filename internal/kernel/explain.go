@@ -30,10 +30,14 @@ type modelRoutePath struct {
 // ExplainCompatibility preflights the supplied normalized request against
 // each enabled public route without changing scheduler strategy state.
 func (k *Kernel) ExplainCompatibility(ctx context.Context, model string, request NormalizedRequest) ([]RouteCompatibilityExplanation, error) {
+	return k.ExplainSnapshotCompatibility(ctx, k.Snapshots.Load(), model, request)
+}
+
+// ExplainSnapshotCompatibility uses the same immutable snapshot as management ranking.
+func (k *Kernel) ExplainSnapshotCompatibility(ctx context.Context, snapshot Snapshot, model string, request NormalizedRequest) ([]RouteCompatibilityExplanation, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	snapshot := k.Snapshots.Load()
 	public, ok := snapshot.PublicModels[model]
 	if !ok {
 		return nil, ErrModelNotPublished

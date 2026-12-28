@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+ "sort"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -1276,6 +1277,7 @@ func (d *Daemon) handleIPC(ctx context.Context, request IPCRequest) IPCResponse 
 			ConnectionID     string   `json:"connectionID"`
 			ModelIDs         []string `json:"modelIDs"`
 			EntitlementsOnly bool     `json:"entitlementsOnly"`
+ Reconcile bool `json:"reconcile"`
 		}
 		if err := decodeParams(request.Params, &input); err != nil {
 			return fail(request, err.Error())
@@ -1296,6 +1298,13 @@ func (d *Daemon) handleIPC(ctx context.Context, request IPCRequest) IPCResponse 
 		}
 		if err != nil {
 			return fail(request, err.Error())
+		}
+		if input.Reconcile && !input.EntitlementsOnly {
+			report, err := d.store.ReconcilePhysicalModels()
+			if err != nil {
+				return fail(request, "catalog refreshed; Physical reconciliation failed: "+err.Error())
+			}
+			result.Reconcile = &report
 		}
 		if result.Evidence == provider.ModelCatalogConnectionObserved {
 			availableModels := make(map[string]struct{}, len(result.ModelIDs))
@@ -1418,7 +1427,15 @@ func (d *Daemon) handleIPC(ctx context.Context, request IPCRequest) IPCResponse 
 		if model == "" {
 			return fail(request, "model is required")
 		}
-		resolved, err := d.kernel.Resolve(model)
+		snapshot := d.kernel.Snapshots.Load()
+		nodeID := stringParam(request.Params, "modelId")
+		if nodeID != "" {
+			if _, ok := snapshot.Nodes[nodeID]; !ok {
+				return fail(request, "unknown model ID")
+			}
+			snapshot.PublicModels = map[string]kernel.PublicModel{model: {Name: model, TargetRef: nodeID}}
+		}
+		resolved, err := kernel.ResolvePublic(snapshot, model)
 		if err != nil {
 			return fail(request, err.Error())
 		}
@@ -1436,6 +1453,12 @@ func (d *Daemon) handleIPC(ctx context.Context, request IPCRequest) IPCResponse 
 				requestPath = "/v1/chat/completions"
 			}
 			headers := make(http.Header)
+			if minimum, ok := request.Params["minimumContextTokens"]; ok {
+				headers.Set("X-Gobroom-Min-Context-Tokens", fmt.Sprint(minimum))
+			}
+			if exact, ok := request.Params["requireExactEffort"]; ok {
+				headers.Set("X-Gobroom-Require-Exact-Effort", fmt.Sprint(exact))
+			}
 			if sessionID != "" {
 				headers.Set("x-session-id", sessionID)
 			}
@@ -1474,7 +1497,7 @@ func (d *Daemon) handleIPC(ctx context.Context, request IPCRequest) IPCResponse 
 					normalized.Request.Artifacts[index] = artifact.Clone()
 				}
 			}
-			compatibility, explainErr := d.kernel.ExplainCompatibility(ctx, model, normalized.Request)
+			compatibility, explainErr := d.kernel.ExplainSnapshotCompatibility(ctx, snapshot, model, normalized.Request)
 			if explainErr != nil {
 				return fail(request, "explain request compatibility: "+explainErr.Error())
 			}
@@ -1488,6 +1511,14 @@ func (d *Daemon) handleIPC(ctx context.Context, request IPCRequest) IPCResponse 
 			}
 			for index := range explanations {
 				explanations[index].Compatibility = byRoute[explanations[index].Route.ID]
+			}
+		}
+		if resolved.Strategy == kernel.StrategyPriorityFallback {
+			sort.SliceStable(explanations, func(i, j int) bool {
+				return explanations[i].Route.Priority < explanations[j].Route.Priority
+			})
+			for i := range explanations {
+				explanations[i].Rank = i + 1
 			}
 		}
 		return success(request, explanations)
@@ -1821,12 +1852,26 @@ func (d *Daemon) handleIPC(ctx context.Context, request IPCRequest) IPCResponse 
 			return fail(request, err.Error())
 		}
 		return success(request, items)
+	case "physical_models.reconcile":
+		report, err := d.store.ReconcilePhysicalModels()
+		if err != nil {
+			return fail(request, err.Error())
+		}
+		if _, err := d.server.Reload(); err != nil {
+			return fail(request, "Physical models saved; reload failed: "+err.Error())
+		}
+		return success(request, report)
 	case "physical_models.list":
 		items, err := d.store.PhysicalModels()
 		if err != nil {
 			return fail(request, err.Error())
 		}
 		snapshot := d.server.Control().Snapshot()
+		routesBySource := map[string][]kernel.Route{}
+		for id, route := range snapshot.Routes {
+			base, _, _ := strings.Cut(id, "@")
+			routesBySource[base] = append(routesBySource[base], route)
+		}
 		for index := range items {
 			var routes []kernel.Route
 			node := kernel.ModelNode{Kind: kernel.ModelPhysical, AllowCompatibleSources: items[index].AllowCompatibleSources, AllowDynamicSources: items[index].AllowDynamicSources}
@@ -1835,15 +1880,7 @@ func (d *Daemon) handleIPC(ctx context.Context, request IPCRequest) IPCResponse 
 				if !kernel.PhysicalSourceAllowed(node, member) {
 					continue
 				}
-				for id, route := range snapshot.Routes {
-					base := id
-					if at := strings.IndexByte(base, '@'); at >= 0 {
-						base = base[:at]
-					}
-					if base == source.RouteID {
-						routes = append(routes, route)
-					}
-				}
+				routes = append(routes, routesBySource[source.RouteID]...)
 			}
 			items[index].Projection = kernel.ProjectProfiles(items[index].Profile, routes)
 		}

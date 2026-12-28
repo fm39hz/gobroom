@@ -406,8 +406,12 @@ func (s *Store) migrateModelGraphIDs() error {
 		return err
 	}
 	var dangling int
-	if err := tx.QueryRow(`SELECT count(*) FROM combo_model_members m WHERE (m.ref_kind='physical' AND NOT EXISTS(SELECT 1 FROM physical_models p WHERE p.id=m.ref_id)) OR (m.ref_kind='combo' AND NOT EXISTS(SELECT 1 FROM combo_models c WHERE c.id=m.ref_id))`).Scan(&dangling); err != nil { return err }
-	if dangling != 0 { return fmt.Errorf("model graph migration found %d unresolved combo references", dangling) }
+	if err := tx.QueryRow(`SELECT count(*) FROM combo_model_members m WHERE (m.ref_kind='physical' AND NOT EXISTS(SELECT 1 FROM physical_models p WHERE p.id=m.ref_id)) OR (m.ref_kind='combo' AND NOT EXISTS(SELECT 1 FROM combo_models c WHERE c.id=m.ref_id))`).Scan(&dangling); err != nil {
+		return err
+	}
+	if dangling != 0 {
+		return fmt.Errorf("model graph migration found %d unresolved combo references", dangling)
+	}
 	if _, err := tx.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_physical_models_id ON physical_models(id)`); err != nil {
 		return err
 	}
@@ -530,13 +534,17 @@ func (s *Store) DeleteProviderNode(id string) error {
 }
 
 func (s *Store) Connections(nodeID string) ([]ConnectionRecord, error) {
+	return connectionsForNode(s.DB, nodeID)
+}
+
+func connectionsForNode(db physicalModelReader, nodeID string) ([]ConnectionRecord, error) {
 	query := `SELECT id,provider_node_id,name,email,credential_type,priority,enabled FROM connections ORDER BY provider_node_id,priority,id`
 	args := []any{}
 	if nodeID != "" {
 		query = `SELECT id,provider_node_id,name,email,credential_type,priority,enabled FROM connections WHERE provider_node_id=? ORDER BY priority,id`
 		args = append(args, nodeID)
 	}
-	rows, err := s.DB.Query(query, args...)
+	rows, err := db.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -817,6 +825,10 @@ func recordConnectionModelSnapshotTx(tx *sql.Tx, connectionID, providerNodeID st
 }
 
 func (s *Store) ConnectionModelEntitlements(providerNodeID string) ([]ConnectionModelEntitlement, error) {
+	return connectionModelEntitlements(s.DB, providerNodeID)
+}
+
+func connectionModelEntitlements(db physicalModelReader, providerNodeID string) ([]ConnectionModelEntitlement, error) {
 	query := `SELECT connection_id,provider_node_id,external_model_id,status,source,observed_at FROM connection_model_catalog`
 	args := []any{}
 	if providerNodeID != "" {
@@ -824,7 +836,7 @@ func (s *Store) ConnectionModelEntitlements(providerNodeID string) ([]Connection
 		args = append(args, providerNodeID)
 	}
 	query += ` ORDER BY connection_id,external_model_id`
-	rows, err := s.DB.Query(query, args...)
+	rows, err := db.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -1572,6 +1584,7 @@ func (s *Store) Models() ([]Model, error) {
 }
 
 type RouteRecord struct {
+	Priority                                                  int
 	ID, NodeID, Prefix, ExternalModel, Protocol, DefinitionID string
 	DefinitionContractVersion                                 uint64
 	BaseURL, AuthMode, CredentialID, CredentialType           string
@@ -1593,7 +1606,7 @@ func (r RouteRecord) DefinitionRef() extensions.Ref {
 
 func (s *Store) Routes() ([]RouteRecord, error) {
 	rows, err := s.DB.Query(`SELECT m.id,COALESCE(m.provider_node_id,''),COALESCE(n.prefix,''),COALESCE(n.protocol,''),COALESCE(n.definition_id,''),COALESCE(n.definition_contract_version,1),COALESCE(n.base_url,''),COALESCE(n.auth_mode,''),COALESCE(n.models_path,'/models'),m.external_id,m.enabled,
-	COALESCE(c.id,''),COALESCE(c.credential_type,''),COALESCE(cr.revision,''),COALESCE(cp.revision,''),COALESCE(m.capabilities_json,'{}'),COALESCE(m.limits_json,'{}')
+	COALESCE(c.id,''),COALESCE(c.credential_type,''),COALESCE(c.priority,100),COALESCE(cr.revision,''),COALESCE(cp.revision,''),COALESCE(m.capabilities_json,'{}'),COALESCE(m.limits_json,'{}')
 FROM model_catalog m LEFT JOIN provider_nodes n ON n.id=m.provider_node_id
 LEFT JOIN connections c ON c.provider_node_id=m.provider_node_id AND c.enabled=1
 LEFT JOIN connection_credential_revisions cr ON cr.connection_id=c.id
@@ -1611,7 +1624,7 @@ WHERE m.enabled=1 AND ((m.kind='custom' AND assignment.connection_id IS NOT NULL
 		var enabled int
 		var capabilities, limits, modelsPath, credentialRevision, principalRevision string
 		var modelID string
-		if err := rows.Scan(&modelID, &r.NodeID, &r.Prefix, &r.Protocol, &r.DefinitionID, &r.DefinitionContractVersion, &r.BaseURL, &r.AuthMode, &modelsPath, &r.ExternalModel, &enabled, &r.CredentialID, &r.CredentialType, &credentialRevision, &principalRevision, &capabilities, &limits); err != nil {
+		if err := rows.Scan(&modelID, &r.NodeID, &r.Prefix, &r.Protocol, &r.DefinitionID, &r.DefinitionContractVersion, &r.BaseURL, &r.AuthMode, &modelsPath, &r.ExternalModel, &enabled, &r.CredentialID, &r.CredentialType, &r.Priority, &credentialRevision, &principalRevision, &capabilities, &limits); err != nil {
 			return nil, err
 		}
 		r.ID = modelID

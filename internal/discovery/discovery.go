@@ -33,16 +33,17 @@ type Service struct {
 	NetworkContext    func(context.Context, string) (context.Context, error)
 }
 type Result struct {
-	NodeID               string                        `json:"nodeId"`
-	ConnectionID         string                        `json:"connectionId"`
-	Models               int                           `json:"models"`
-	ModelIDs             []string                      `json:"modelIds,omitempty"`
-	Available            int                           `json:"available"`
-	CatalogModels        int                           `json:"catalogModels"`
-	Evidence             provider.ModelCatalogEvidence `json:"evidence"`
-	Complete             bool                          `json:"complete"`
-	URL                  string                        `json:"url"`
-	ConnectionGeneration string                        `json:"-"`
+	Reconcile            *store.PhysicalReconcileResult `json:"reconcile,omitempty"`
+	NodeID               string                         `json:"nodeId"`
+	ConnectionID         string                         `json:"connectionId"`
+	Models               int                            `json:"models"`
+	ModelIDs             []string                       `json:"modelIds,omitempty"`
+	Available            int                            `json:"available"`
+	CatalogModels        int                            `json:"catalogModels"`
+	Evidence             provider.ModelCatalogEvidence  `json:"evidence"`
+	Complete             bool                           `json:"complete"`
+	URL                  string                         `json:"url"`
+	ConnectionGeneration string                         `json:"-"`
 }
 
 type ConnectionTestResult struct {

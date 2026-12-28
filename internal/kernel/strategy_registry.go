@@ -44,6 +44,11 @@ type StrategyDefinition struct {
 
 var builtinStrategyDefinitions = []StrategyDefinition{
 	{
+		Ref: StrategyRef("priority-fallback", 1), ID: "priority-fallback", Label: "Account priority fallback",
+		Description: "For Physical sources, try lower account priority numbers first. Equal priorities retain source order.",
+		Runtime:     StrategyPriorityFallback, Primitive: PriorityFallback{},
+	},
+	{
 		Ref: extensions.Ref{Kind: StrategyExtensionKind, ID: "ordered-fallback", ContractVersion: 1},
 		ID:  "ordered-fallback", Label: "Ordered fallback",
 		Description: "Try members in their configured order; continue only for retryable failures.",

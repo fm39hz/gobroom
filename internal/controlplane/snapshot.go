@@ -57,6 +57,7 @@ func (l Loader) LoadSnapshot(version uint64) (kernel.Snapshot, error) {
 		return kernel.Snapshot{}, err
 	}
 
+	priorities := map[string]int{}
 	input := kernel.SnapshotInput{RouteGroups: map[string][]string{}, TransformBindings: transformBindings, LossCeiling: lossCeiling}
 	// Catalog identity must outlive current connection entitlement. A Physical
 	// model may legitimately reference a discovered route before its account is
@@ -113,7 +114,8 @@ func (l Loader) LoadSnapshot(version uint64) (kernel.Snapshot, error) {
 		}
 		quotaBinding := l.Bindings[provider.RuntimeBindingKey(definitionRef, provider.OperationQuota)]
 		providerGeneration := combineHealthGeneration(row.ProviderGeneration, binding.DefinitionRef.Key(), binding.ErrorClassifierRef.Key(), authMode.FlowID, binding.DefinitionFingerprint)
-		input.Routes = append(input.Routes, kernel.Route{ID: row.ID, NodeID: row.NodeID, DefinitionID: row.DefinitionID, DefinitionRef: binding.DefinitionRef, AuthFlowID: authMode.FlowID, CredentialPresentation: authMode.Presentation, CredentialRecovery: authMode.Recovery, DisplayPrefix: row.Prefix, ExternalModel: row.ExternalModel, Protocol: protocol, OperationBindings: operationBindings, ErrorClassifierRef: binding.ErrorClassifierRef, QuotaSourceRef: quotaBinding.QuotaSourceRef, QuotaEndpointRef: quotaBinding.EndpointRef, QuotaTransportRef: quotaBinding.TransportRef, QuotaEndpointOptions: quotaBinding.EndpointOptions, QuotaWindowName: quotaBinding.QuotaWindowName, UsageSourceRef: binding.UsageSourceRef, UsageOptions: binding.UsageOptions, SessionStoreRef: binding.SessionStoreRef, Profile: row.Profile, Limits: row.Limits, Enabled: row.Enabled, BaseURL: row.BaseURL, CredentialID: row.CredentialID, CredentialType: row.CredentialType, HealthGeneration: kernel.RouteHealthGeneration{Provider: providerGeneration, Connection: row.ConnectionGeneration, Credential: row.CredentialGeneration, Model: row.ModelGeneration}})
+		priorities[row.ID] = row.Priority
+		input.Routes = append(input.Routes, kernel.Route{ID: row.ID, Priority: row.Priority, NodeID: row.NodeID, DefinitionID: row.DefinitionID, DefinitionRef: binding.DefinitionRef, AuthFlowID: authMode.FlowID, CredentialPresentation: authMode.Presentation, CredentialRecovery: authMode.Recovery, DisplayPrefix: row.Prefix, ExternalModel: row.ExternalModel, Protocol: protocol, OperationBindings: operationBindings, ErrorClassifierRef: binding.ErrorClassifierRef, QuotaSourceRef: quotaBinding.QuotaSourceRef, QuotaEndpointRef: quotaBinding.EndpointRef, QuotaTransportRef: quotaBinding.TransportRef, QuotaEndpointOptions: quotaBinding.EndpointOptions, QuotaWindowName: quotaBinding.QuotaWindowName, UsageSourceRef: binding.UsageSourceRef, UsageOptions: binding.UsageOptions, SessionStoreRef: binding.SessionStoreRef, Profile: row.Profile, Limits: row.Limits, Enabled: row.Enabled, BaseURL: row.BaseURL, CredentialID: row.CredentialID, CredentialType: row.CredentialType, HealthGeneration: kernel.RouteHealthGeneration{Provider: providerGeneration, Connection: row.ConnectionGeneration, Credential: row.CredentialGeneration, Model: row.ModelGeneration}})
 		input.Routes[len(input.Routes)-1].ExecutionData = row.ExecutionData
 		baseID := row.ID
 		if at := strings.IndexByte(baseID, '@'); at >= 0 {
@@ -139,7 +141,16 @@ func (l Loader) LoadSnapshot(version uint64) (kernel.Snapshot, error) {
 		}
 		node := kernel.ModelNode{ID: nodeID, Kind: kernel.ModelPhysical, Strategy: definition.Runtime, StrategyRef: row.Policy.Ref, StrategyConfig: strategyConfig, StickyLimit: stickyLimit, Identity: row.Identity, Reasoning: row.Reasoning, LossPolicy: row.LossPolicy, AllowCompatibleSources: row.AllowCompatibleSources, AllowDynamicSources: row.AllowDynamicSources}
 		for _, source := range row.Sources {
-			node.Members = append(node.Members, kernel.MemberRef{Kind: kernel.MemberRouteGroup, ID: source.RouteID, Fidelity: source.Fidelity, Evidence: source.Evidence})
+			member := kernel.MemberRef{Kind: kernel.MemberRouteGroup, ID: source.RouteID, Fidelity: source.Fidelity, Evidence: source.Evidence}
+			if node.Strategy == kernel.StrategyPriorityFallback {
+				for _, id := range input.RouteGroups[source.RouteID] {
+					account := member
+					account.Kind, account.ID, account.Priority = kernel.MemberRoute, id, priorities[id]
+					node.Members = append(node.Members, account)
+				}
+				continue
+			}
+			node.Members = append(node.Members, member)
 		}
 		input.Nodes = append(input.Nodes, node)
 		if row.Discoverable {

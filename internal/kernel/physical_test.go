@@ -83,8 +83,12 @@ func TestProjectProfilesSeparatesGuaranteedAndAvailable(t *testing.T) {
 	if projection.Guaranteed[CapabilityVision].State != SupportUnsupported {
 		t.Fatalf("guaranteed=%#v", projection.Guaranteed)
 	}
-	if projection.Limits.MaxInputTokens != 100000 || projection.AvailableLimits.MaxInputTokens != 200000 {
+	if projection.Limits.MaxInputTokens != 0 || projection.Limits.MaxTotalTokens != 0 || projection.AvailableLimits.MaxInputTokens != 200000 {
 		t.Fatalf("limits=%#v/%#v", projection.Limits, projection.AvailableLimits)
+	}
+	known := ProjectProfiles(declared, routes[:2])
+	if known.Limits.MaxInputTokens != 100000 || known.Limits.MaxTotalTokens != 128000 {
+		t.Fatalf("known limits=%#v", known.Limits)
 	}
 	if len(projection.CapabilitySources[CapabilityVision]) != 2 || len(projection.LimitSources["maxInputTokens"]) != 2 {
 		t.Fatalf("source explanations=%#v/%#v", projection.CapabilitySources, projection.LimitSources)

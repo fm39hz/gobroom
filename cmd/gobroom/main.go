@@ -125,7 +125,7 @@ func resourceCommands() []*cobra.Command {
 	var refreshConnectionID string
 	refresh.Flags().StringVar(&refreshConnectionID, "connection-id", "", "enabled connection to use (defaults to highest priority)")
 	refresh.RunE = func(*cobra.Command, []string) error {
-		return invoke("providers.refresh_models", map[string]any{"nodeID": providerID, "connectionID": refreshConnectionID})
+		return invoke("providers.refresh_models", map[string]any{"nodeID": providerID, "connectionID": refreshConnectionID, "reconcile": true})
 	}
 	providers.AddCommand(refresh)
 
@@ -228,7 +228,7 @@ func resourceCommands() []*cobra.Command {
 	var selectedModelIDs []string
 	var entitlementsOnly bool
 	refreshConnModels := &cobra.Command{Use: "refresh-models", Short: "import all or selected models using one connection", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
-		params := map[string]any{"nodeID": nodeID, "connectionID": connID}
+		params := map[string]any{"nodeID": nodeID, "connectionID": connID, "reconcile": !entitlementsOnly}
 		if entitlementsOnly && len(selectedModelIDs) > 0 {
 			return fmt.Errorf("--entitlements-only cannot be combined with --model-id")
 		}
@@ -272,6 +272,9 @@ func resourceCommands() []*cobra.Command {
 	var allowCompatibleSources, allowDynamicSources bool
 	physical.AddCommand(listCommand("list", "physical_models.list", nil))
 	physical.AddCommand(physicalSplitCommands()...)
+	physical.AddCommand(&cobra.Command{Use: "reconcile", Short: "assign unbound catalog routes to private Physical models", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
+		return invoke("physical_models.reconcile", nil)
+	}})
 	physicalUpsert := &cobra.Command{Use: "upsert", Short: "create or update a physical model", RunE: func(*cobra.Command, []string) error {
 		sources := make([]map[string]any, 0, len(physicalSources))
 		for _, source := range physicalSources {
@@ -418,8 +421,19 @@ func configApplyCommand() *cobra.Command {
 }
 func routeExplainCommand() *cobra.Command {
 	var model, requestClass, sessionID, requestFile, requestPath string
+ var minContext int64
+ var exactEffort bool
 	cmd := &cobra.Command{Use: "route-explain", Short: "explain route order and optional request compatibility", RunE: func(cmd *cobra.Command, _ []string) error {
 		params := map[string]any{"model": model, "requestClass": requestClass, "sessionID": sessionID}
+		if minContext < 0 || (requestFile == "" && (minContext > 0 || exactEffort)) {
+			return fmt.Errorf("context and effort checks require --request-file and a nonnegative context minimum")
+		}
+		if minContext > 0 {
+			params["minimumContextTokens"] = minContext
+		}
+		if exactEffort {
+			params["requireExactEffort"] = true
+		}
 		if requestFile != "" {
 			var body map[string]any
 			var err error
@@ -448,6 +462,8 @@ func routeExplainCommand() *cobra.Command {
 	cmd.Flags().StringVar(&requestClass, "request-class", "", "request class bucket")
 	cmd.Flags().StringVar(&sessionID, "session", "", "session affinity ID")
 	cmd.Flags().StringVar(&requestFile, "request-file", "", "request JSON file to preflight (use - for stdin)")
+	cmd.Flags().Int64Var(&minContext, "min-context-tokens", 0, "minimum total context window required on the selected route")
+	cmd.Flags().BoolVar(&exactEffort, "require-exact-effort", false, "require native support for the sample request effort")
 	cmd.Flags().StringVar(&requestPath, "path", "/v1/chat/completions", "client API path used to normalize the sample request")
 	return cmd
 }

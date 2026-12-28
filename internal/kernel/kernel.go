@@ -346,7 +346,11 @@ func (k *Kernel) executeNode(ctx context.Context, snapshot Snapshot, node ModelN
 		}
 		req.Requirements = mergeRequirements(externalRequirements, prepared.Requirements)
 	}
-	for _, member := range k.Scheduler.Plan(node) {
+	members := k.Scheduler.Plan(node)
+	if node.Kind == ModelPhysical && node.Strategy == StrategyPriorityFallback {
+		members = k.priorityPlan(snapshot, node, req, members)
+	}
+	for _, member := range members {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -1182,7 +1186,9 @@ func requestClass(req NormalizedRequest) string {
 		Format                                   normalize.Format `json:"format"`
 		Stream, Vision, Audio, Video, PDF, Tools bool
 		Thinking, Context                        string
-	}{extensions.Ref{Kind: "operation", ID: string(req.Operation), ContractVersion: req.OperationContractVersion}, req.SourceFormat, req.Stream, req.Modalities.Vision, req.Modalities.AudioInput, req.Modalities.VideoInput, req.Modalities.PDF, len(req.Tools) > 0, req.Thinking.Effort, contextBucket}
+		MinimumContextTokens                     int64
+		RequireExactEffort                       bool
+	}{extensions.Ref{Kind: "operation", ID: string(req.Operation), ContractVersion: req.OperationContractVersion}, req.SourceFormat, req.Stream, req.Modalities.Vision, req.Modalities.AudioInput, req.Modalities.VideoInput, req.Modalities.PDF, len(req.Tools) > 0, req.Thinking.Effort, contextBucket, req.MinimumContextTokens, req.RequireExactEffort}
 	encoded, _ := json.Marshal(class)
 	return string(encoded)
 }

@@ -2,9 +2,12 @@ package kernel
 
 import (
 	"encoding/json"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 
+	"github.com/fm39hz/gobroom/internal/jsonvalue"
 	"github.com/fm39hz/gobroom/internal/normalize"
 )
 
@@ -161,38 +164,20 @@ func capabilityRank(state SupportState) int {
 }
 
 func projectLimits(routes []Route) (TokenLimits, TokenLimits) {
-	guaranteed, available := TokenLimits{}, TokenLimits{}
-	inputMin, outputMin, totalMin := int64(0), int64(0), int64(0)
-	inputMax, outputMax, totalMax := int64(0), int64(0), int64(0)
+	var guaranteed, available TokenLimits
+	if len(routes) > 0 {
+		guaranteed = routes[0].Limits
+	}
 	for _, route := range routes {
 		limits := route.Limits
-		if limits.MaxInputTokens > 0 {
-			if inputMin == 0 || limits.MaxInputTokens < inputMin {
-				inputMin = limits.MaxInputTokens
-			}
-			if limits.MaxInputTokens > inputMax {
-				inputMax = limits.MaxInputTokens
-			}
-		}
-		if limits.MaxOutputTokens > 0 {
-			if outputMin == 0 || limits.MaxOutputTokens < outputMin {
-				outputMin = limits.MaxOutputTokens
-			}
-			if limits.MaxOutputTokens > outputMax {
-				outputMax = limits.MaxOutputTokens
-			}
-		}
-		if limits.MaxTotalTokens > 0 {
-			if totalMin == 0 || limits.MaxTotalTokens < totalMin {
-				totalMin = limits.MaxTotalTokens
-			}
-			if limits.MaxTotalTokens > totalMax {
-				totalMax = limits.MaxTotalTokens
-			}
-		}
+		guaranteed.MaxInputTokens = min(guaranteed.MaxInputTokens, limits.MaxInputTokens)
+		guaranteed.MaxOutputTokens = min(guaranteed.MaxOutputTokens, limits.MaxOutputTokens)
+		guaranteed.MaxTotalTokens = min(guaranteed.MaxTotalTokens, limits.MaxTotalTokens)
+		available.MaxInputTokens = max(available.MaxInputTokens, limits.MaxInputTokens)
+		available.MaxOutputTokens = max(available.MaxOutputTokens, limits.MaxOutputTokens)
+		available.MaxTotalTokens = max(available.MaxTotalTokens, limits.MaxTotalTokens)
 	}
-	guaranteed.MaxInputTokens, guaranteed.MaxOutputTokens, guaranteed.MaxTotalTokens = inputMin, outputMin, totalMin
-	available.MaxInputTokens, available.MaxOutputTokens, available.MaxTotalTokens = inputMax, outputMax, totalMax
+	guaranteed.Tokenizer, guaranteed.CountingMode = "", ""
 	return guaranteed, available
 }
 
@@ -206,11 +191,12 @@ func CapabilityNames(profile CapabilityProfile) []string {
 }
 
 const (
-	CapabilityVision = "input.image"
-	CapabilityAudio  = "input.audio"
-	CapabilityVideo  = "input.video"
-	CapabilityPDF    = "input.pdf"
-	CapabilityTools  = "tools.function"
+	CapabilityVision    = "input.image"
+	CapabilityAudio     = "input.audio"
+	CapabilityVideo     = "input.video"
+	CapabilityPDF       = "input.pdf"
+	CapabilityTools     = "tools.function"
+	CapabilityReasoning = "reasoning"
 )
 
 type RequestRequirements struct {
@@ -220,12 +206,18 @@ type RequestRequirements struct {
 	Features                 []normalize.FeatureRequirement
 	Streaming                bool
 	Reasoning                bool
+	MinimumContextTokens     int64
+	RequireExactEffort       bool
+	ReasoningEffort          string
 	EstimatedInputTokens     int64
 	ReservedOutputTokens     int64
 }
 
 func CompileRequirements(req NormalizedRequest) RequestRequirements {
 	result := RequestRequirements{Operation: req.Operation, OperationContractVersion: req.OperationContractVersion, Features: append([]normalize.FeatureRequirement(nil), req.Requirements...), Streaming: req.Stream, Reasoning: req.Thinking.Effort != "" || req.Thinking.Mode == "level" || req.Thinking.Mode == "budget", EstimatedInputTokens: estimateInputTokens(req), ReservedOutputTokens: requestedOutputTokens(req)}
+	result.MinimumContextTokens = req.MinimumContextTokens
+	result.ReasoningEffort = req.Thinking.Effort
+	result.RequireExactEffort = req.RequireExactEffort || (req.MinimumContextTokens > 0 && req.Thinking.Effort != "")
 	if req.Modalities.Vision {
 		result.Capabilities = append(result.Capabilities, CapabilityVision)
 	}
@@ -274,14 +266,43 @@ func Eligible(route Route, requirements RequestRequirements) (bool, string) {
 		return false, "typed capability profile is unknown"
 	}
 	limits := route.Limits
+	if requirements.MinimumContextTokens < 0 {
+		return false, "minimum context tokens must be nonnegative"
+	}
+	if requirements.MinimumContextTokens > 0 {
+		if limits.MaxTotalTokens <= 0 {
+			return false, "route context window is unknown"
+		}
+		if limits.MaxTotalTokens < requirements.MinimumContextTokens {
+			return false, "route context window is below requested minimum"
+		}
+	}
+	if requirements.RequireExactEffort && !supportsExactEffort(route.Profile[CapabilityReasoning], requirements.ReasoningEffort) {
+		return false, "route lacks native evidence for requested reasoning effort"
+	}
 	if limits.MaxInputTokens > 0 && requirements.EstimatedInputTokens > limits.MaxInputTokens {
 		return false, "input exceeds route limit"
 	}
 	if limits.MaxOutputTokens > 0 && requirements.ReservedOutputTokens > limits.MaxOutputTokens {
 		return false, "output exceeds route limit"
 	}
-	if limits.MaxTotalTokens > 0 && requirements.EstimatedInputTokens+requirements.ReservedOutputTokens > limits.MaxTotalTokens {
+	if limits.MaxTotalTokens > 0 && requirements.EstimatedInputTokens > limits.MaxTotalTokens-requirements.ReservedOutputTokens {
 		return false, "total tokens exceed route limit"
 	}
 	return true, ""
+}
+
+func supportsExactEffort(capability Capability, effort string) bool {
+	if capability.State != SupportNative || strings.TrimSpace(effort) == "" {
+		return false
+	}
+	var constraints struct {
+		Supported *bool    `json:"supported"`
+		Effort    []string `json:"effort"`
+		Toggle    *bool    `json:"toggle"`
+	}
+	if err := jsonvalue.UnmarshalStrict(capability.Constraints, &constraints); err != nil || (constraints.Supported != nil && !*constraints.Supported) {
+		return false
+	}
+	return slices.Contains(constraints.Effort, effort)
 }

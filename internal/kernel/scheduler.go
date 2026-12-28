@@ -157,7 +157,7 @@ func (s *Scheduler) OrderWithPreferred(model ResolvedModel, now time.Time, prefe
 		byID := make(map[string]Route, len(available))
 		for _, route := range available {
 			byID[route.ID] = route
-			node.Members = append(node.Members, MemberRef{Kind: MemberRoute, ID: route.ID, Weight: route.Weight})
+			node.Members = append(node.Members, MemberRef{Kind: MemberRoute, ID: route.ID, Weight: route.Weight, Priority: route.Priority})
 		}
 		planned := s.Plan(node)
 		ordered := make([]Route, 0, len(planned))

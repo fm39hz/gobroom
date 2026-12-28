@@ -28,6 +28,7 @@ type Strategy string
 
 const (
 	StrategyFallback           Strategy = "fallback"
+	StrategyPriorityFallback   Strategy = "priority_fallback"
 	StrategyRotatingFallback   Strategy = "rotating_fallback"
 	StrategyRoundRobin         Strategy = "round_robin"
 	StrategyRoundRobinFallback Strategy = "round_robin_fallback"
@@ -41,6 +42,7 @@ type PublicModel struct {
 }
 
 type Route struct {
+	Priority               int
 	ExecutionData          []extensions.ModelExecutionValue `json:"-"`
 	ID                     string
 	NodeID                 string
@@ -190,6 +192,7 @@ const (
 
 // MemberRef keeps model-policy boundaries distinct from provider routes.
 type MemberRef struct {
+	Priority int
 	Kind     MemberKind
 	ID       string
 	Weight   int

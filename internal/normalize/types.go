@@ -37,6 +37,8 @@ type Request struct {
 	ToolChoice               ToolChoice               `json:"toolChoice,omitempty"`
 	Generation               GenerationOptions        `json:"generation,omitempty"`
 	Thinking                 ThinkingIntent           `json:"thinking,omitempty"`
+	MinimumContextTokens     int64                    `json:"minimumContextTokens,omitempty"`
+	RequireExactEffort       bool                     `json:"requireExactEffort,omitempty"`
 	Session                  SessionContext           `json:"-"`
 	Continuity               ContinuityState          `json:"-"`
 	Modalities               Modalities               `json:"-"`

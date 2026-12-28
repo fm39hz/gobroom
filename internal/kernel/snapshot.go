@@ -191,7 +191,11 @@ func resolveRef(s Snapshot, ref string, stack map[string]bool) ([]Route, error) 
 		defer delete(stack, ref)
 		seen := map[string]bool{}
 		result := make([]Route, 0)
-		for _, member := range node.Members {
+		members := node.Members
+		if node.Strategy == StrategyPriorityFallback {
+			members = (PriorityFallback{}).Plan(node.ID, append([]MemberRef(nil), members...), nil)
+		}
+		for _, member := range members {
 			var items []Route
 			var err error
 			if member.Kind == MemberRouteGroup {

@@ -648,6 +648,10 @@ func (r *RequestTransformRegistry) ApplyScopesWithReport(ctx context.Context, re
 			}
 			return report, fmt.Errorf("request transform %q: %w", definition.Ref.Key(), applyErr)
 		}
+		if updated.MinimumContextTokens != before.MinimumContextTokens || updated.RequireExactEffort != before.RequireExactEffort ||
+			((before.RequireExactEffort || before.MinimumContextTokens > 0) && updated.Thinking.Effort != before.Thinking.Effort) {
+			return report, fmt.Errorf("request transform changed strict context or effort requirements")
+		}
 		if updated.Model != before.Model || updated.Operation != before.Operation || updated.OperationContractVersion != before.OperationContractVersion || updated.SourceFormat != before.SourceFormat || updated.Stream != before.Stream || updated.Session.ID != before.Session.ID || updated.Session.Client != before.Session.Client || updated.Session.Conversation != before.Session.Conversation || !reflect.DeepEqual(updated.Transport, before.Transport) {
 			return report, fmt.Errorf("request transform %q: %w: changed immutable request identity or client contract", definition.Ref.Key(), ErrTransformSafetyViolation)
 		}

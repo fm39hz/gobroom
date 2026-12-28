@@ -1,0 +1,270 @@
+package store
+
+import (
+	"database/sql"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/fm39hz/gobroom/internal/kernel"
+	"github.com/fm39hz/gobroom/internal/modelgraph"
+)
+
+type PhysicalReconcileResult struct {
+	Created            int      `json:"created"`
+	Assigned           int      `json:"assigned"`
+	Retired            int      `json:"retired"`
+	Unresolved         int      `json:"unresolved"`
+	Missing            int      `json:"missing"`
+	Total              int      `json:"total"`
+	UnresolvedRouteIDs []string `json:"unresolvedRouteIds,omitempty"`
+	MissingRouteIDs    []string `json:"missingRouteIds,omitempty"`
+}
+
+// ReconcilePhysicalModels reconciles catalog route IDs in a single snapshot.
+// A route can have multiple account observations and multiple manual owners.
+func (s *Store) ReconcilePhysicalModels() (PhysicalReconcileResult, error) {
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return PhysicalReconcileResult{}, err
+	}
+	defer tx.Rollback()
+
+	result, err := reconcilePhysicalModelsTx(tx)
+	if err != nil {
+		return PhysicalReconcileResult{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return PhysicalReconcileResult{}, err
+	}
+	return result, nil
+}
+
+func reconcilePhysicalModelsTx(tx *sql.Tx) (PhysicalReconcileResult, error) {
+	var result PhysicalReconcileResult
+	routes, err := discoveredRoutes(tx, "")
+	if err != nil {
+		return result, err
+	}
+	result.Total = len(routes)
+	bound := make(map[string]bool)
+	provisional := make(map[string][]string)
+	confirmed := make(map[string]bool)
+	rows, err := tx.Query(`SELECT route_id,physical_name,fidelity,evidence_json FROM physical_model_sources`)
+	if err != nil {
+		return result, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, name, raw string
+		var fidelity kernel.SourceFidelity
+		if err := rows.Scan(&id, &name, &fidelity, &raw); err != nil {
+			return result, err
+		}
+		var evidence []kernel.Evidence
+		if err := decodeJSON(raw, &evidence); err != nil {
+			return result, fmt.Errorf("route %q evidence: %w", id, err)
+		}
+		if hasSingletonEvidence(evidence) {
+			provisional[id] = append(provisional[id], name)
+		} else if fidelity == kernel.FidelityExact || (fidelity == kernel.FidelityAlias && len(evidence) > 0) {
+			confirmed[id] = true
+		}
+		bound[id] = true
+	}
+	if err := rows.Err(); err != nil {
+		return result, err
+	}
+	if err := rows.Close(); err != nil {
+		return result, err
+	}
+	present := make(map[string]bool, len(routes))
+	for _, route := range routes {
+		present[route.ID] = true
+		if physicalRouteMissing(route) {
+			result.MissingRouteIDs = append(result.MissingRouteIDs, route.ID)
+		}
+	}
+	for id := range bound {
+		if !present[id] {
+			result.MissingRouteIDs = append(result.MissingRouteIDs, id)
+		}
+	}
+	sort.Strings(result.MissingRouteIDs)
+	result.Missing = len(result.MissingRouteIDs)
+
+	for _, route := range routes {
+		unresolved := !bound[route.ID]
+		for _, name := range provisional[route.ID] {
+			if confirmed[route.ID] {
+				retired, err := retireProvisionalPhysical(tx, name)
+				if err != nil {
+					return result, err
+				}
+				if retired {
+					result.Retired++
+					continue
+				}
+			}
+			unresolved = true
+		}
+		if unresolved {
+			result.UnresolvedRouteIDs = append(result.UnresolvedRouteIDs, route.ID)
+		}
+		if bound[route.ID] || strings.TrimSpace(route.ExternalID) == "" || strings.TrimSpace(route.ProviderNodeID) == "" {
+			continue
+		}
+		name, err := availablePhysicalName(tx, route)
+		if err != nil {
+			return result, err
+		}
+		source, err := singletonPhysicalSource(route)
+		if err != nil {
+			return result, err
+		}
+		model := PhysicalModel{
+			ID:       string(modelgraph.NewPhysicalID()),
+			Name:     name,
+			Identity: kernel.PhysicalIdentity{CanonicalName: name},
+			Sources:  []RouteReference{source},
+			Policy:   StrategySpec{Ref: kernel.StrategyRef("priority-fallback", 1)},
+			Enabled:  true,
+		}
+		if err := createProvisionalPhysical(tx, model); err != nil {
+			return result, fmt.Errorf("reconcile route %q: %w", route.ID, err)
+		}
+		result.Created++
+		result.Assigned++
+	}
+	sort.Strings(result.UnresolvedRouteIDs)
+	result.Unresolved = len(result.UnresolvedRouteIDs)
+	return result, nil
+}
+
+func physicalRouteMissing(route DiscoveredRoute) bool {
+	if route.Kind != "discovered" || len(route.ConnectionAvailability) == 0 {
+		return false
+	}
+	for _, account := range route.ConnectionAvailability {
+		if account.Status != EntitlementNotListed {
+			return false
+		}
+	}
+	return true
+}
+
+func availablePhysicalName(tx *sql.Tx, route DiscoveredRoute) (string, error) {
+	prefix := strings.TrimSpace(route.ProviderPrefix)
+	if prefix == "" {
+		prefix = route.ProviderNodeID
+	}
+	base := prefix + "/" + route.ExternalID
+	name := base
+	for suffix := 2; ; suffix++ {
+		var taken bool
+		err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM physical_models WHERE name=? OR id=?
+			UNION ALL SELECT 1 FROM combo_models WHERE name=? OR id=?)`, name, name, name, name).Scan(&taken)
+		if err != nil || !taken {
+			return name, err
+		}
+		name = fmt.Sprintf("%s-%d", base, suffix)
+	}
+}
+
+const singletonIdentityEvidence = "modelgraph:unresolved-singleton"
+
+func hasSingletonEvidence(evidence []kernel.Evidence) bool {
+	for _, item := range evidence {
+		if item.Source == singletonIdentityEvidence {
+			return true
+		}
+	}
+	return false
+}
+
+// Record the original configuration, including the stable ID and account
+// evidence. Ordinary upserts also replace the high-resolution creation stamp,
+// so even a later edit that restores the original values protects the model.
+func createProvisionalPhysical(tx *sql.Tx, model PhysicalModel) error {
+	marker := &model.Sources[0].Evidence[0]
+	marker.ObservedAt = time.Now().UTC()
+	revision, err := physicalConfigRevision(model)
+	if err != nil {
+		return err
+	}
+	marker.Note += ":" + revision
+	if err := upsertPhysicalModelTx(tx, model); err != nil {
+		return err
+	}
+	_, err = tx.Exec(`UPDATE physical_models SET updated_at=? WHERE id=?`, marker.ObservedAt.Format(time.RFC3339Nano), model.ID)
+	return err
+}
+
+func retireProvisionalPhysical(tx *sql.Tx, name string) (bool, error) {
+	model, err := readPhysicalModel(tx, name)
+	if err != nil {
+		return false, err
+	}
+	if model.Name != name || model.Discoverable || !model.Enabled || len(model.Sources) != 1 {
+		return false, nil
+	}
+	source := model.Sources[0]
+	if source.Fidelity != kernel.FidelityExact || len(source.Evidence) == 0 {
+		return false, nil
+	}
+	marker := &source.Evidence[0]
+	reason := string(modelgraph.IdentityReasonSingleton)
+	original, ok := strings.CutPrefix(marker.Note, reason+":")
+	if marker.Source != singletonIdentityEvidence || !ok || marker.ObservedAt.IsZero() {
+		return false, nil
+	}
+	marker.Note = reason
+	revision, err := physicalConfigRevision(model)
+	if err != nil || revision != original {
+		return false, err
+	}
+	result, err := tx.Exec(`DELETE FROM physical_models WHERE id=? AND name=? AND updated_at=?
+		AND NOT EXISTS (SELECT 1 FROM combo_model_members WHERE ref_kind='physical' AND ref_id IN (?,?))
+		AND NOT EXISTS (SELECT 1 FROM transform_bindings WHERE scope_id IN (?,?))`,
+		model.ID, model.Name, marker.ObservedAt.Format(time.RFC3339Nano),
+		model.ID, model.Name, model.ID, model.Name)
+	if err != nil {
+		return false, err
+	}
+	count, err := result.RowsAffected()
+	return count == 1, err
+}
+
+// Exact fidelity applies only to the route itself. Account availability does
+// not establish equivalence to another route or a provider-declared identity.
+func singletonPhysicalSource(route DiscoveredRoute) (RouteReference, error) {
+	source := RouteReference{
+		RouteID: route.ID, Fidelity: kernel.FidelityExact,
+		Evidence: []kernel.Evidence{{Source: singletonIdentityEvidence, Note: string(modelgraph.IdentityReasonSingleton)}},
+	}
+	key := modelgraph.ProviderModelKey{
+		ProviderID: modelgraph.ProviderID(route.ProviderNodeID),
+		UpstreamID: modelgraph.UpstreamModelID(route.ExternalID),
+	}
+	for _, account := range route.ConnectionAvailability {
+		if !account.Enabled || (account.Status != EntitlementAvailable && account.Status != "assigned") {
+			continue
+		}
+		resolution, err := (modelgraph.DefaultIdentityResolver{}).Resolve(modelgraph.IdentityInput{
+			Source: modelgraph.SourceKey{Model: key, ConnectionID: modelgraph.ConnectionID(account.ConnectionID)},
+		})
+		if err != nil {
+			return RouteReference{}, err
+		}
+		observed, err := time.Parse(time.RFC3339, account.ObservedAt)
+		if err != nil {
+			observed, _ = time.Parse(time.DateTime, account.ObservedAt)
+		}
+		source.Evidence = append(source.Evidence, kernel.Evidence{
+			Source: account.ConnectionID, ObservedAt: observed,
+			Note: fmt.Sprintf("%s (%s): %s", account.Status, account.Source, resolution.Reason),
+		})
+	}
+	return source, nil
+}
