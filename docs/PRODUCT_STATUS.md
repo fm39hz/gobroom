@@ -1,6 +1,6 @@
 # Product progress
 
-Snapshot: 2026-11-16. This is a use-case-level review, not a completion
+Snapshot: 2026-12-31. This is a use-case-level review, not a completion
 percentage or a parity claim. The [roadmap](IMPLEMENTATION_PLAN.md) owns
 milestone status, [use cases](USE_CASES.md) own product acceptance, and
 [M15 conformance](M15_CONFORMANCE.md) records architecture evidence.
@@ -11,9 +11,13 @@ has typed graph/source-state and identity-resolution foundations. Stable
 Physical/Combo IDs flow through store, snapshot compilation, bundle round-trip,
 and rename. Installed CLI/daemon upsert and delete accept stable IDs; a temporary
 installed-CLI create/rename/list/delete sequence passed against the user daemon.
-Reconciliation jobs and TUI workflows remain pending.
-Current handlers and earlier fixtures do not deliver automatic
-catalog→Physical lifecycle or a usable task-oriented TUI. User management starts
+Catalog refresh and `physical-models reconcile` now create Physical models
+automatically. Sources whose vendor-qualified upstream IDs match exactly
+(ignoring case) share one Physical through the versioned
+`qualified-upstream-id@1` rule; bare IDs and floating `auto`/`latest` names stay
+separate singletons. Removing a source from an automatic group is not undone by
+the next pass. Daemon-owned reconcile jobs, provider lifecycle cascade and
+persisted identity overrides remain pending. User management starts
 at Physical; manual role Combos stay independent. This correction changes the
 acceptance bar, not the implementation status of completed semantic primitives.
 The dated receipts below remain historical; no new live/installed/performance

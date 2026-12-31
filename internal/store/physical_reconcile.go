@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -51,6 +52,7 @@ func reconcilePhysicalModelsTx(tx *sql.Tx) (PhysicalReconcileResult, error) {
 	bound := make(map[string]bool)
 	provisional := make(map[string][]string)
 	confirmed := make(map[string]bool)
+	groups := make(map[string][]string)
 	rows, err := tx.Query(`SELECT route_id,physical_name,fidelity,evidence_json FROM physical_model_sources`)
 	if err != nil {
 		return result, err
@@ -65,6 +67,9 @@ func reconcilePhysicalModelsTx(tx *sql.Tx) (PhysicalReconcileResult, error) {
 		var evidence []kernel.Evidence
 		if err := decodeJSON(raw, &evidence); err != nil {
 			return result, fmt.Errorf("route %q evidence: %w", id, err)
+		}
+		if canonical := qualifiedIdentityEvidence(evidence); canonical != "" && !slices.Contains(groups[canonical], name) {
+			groups[canonical] = append(groups[canonical], name)
 		}
 		if hasSingletonEvidence(evidence) {
 			provisional[id] = append(provisional[id], name)
@@ -95,6 +100,19 @@ func reconcilePhysicalModelsTx(tx *sql.Tx) (PhysicalReconcileResult, error) {
 	result.Missing = len(result.MissingRouteIDs)
 
 	for _, route := range routes {
+		if !bound[route.ID] && strings.TrimSpace(route.ProviderNodeID) != "" {
+			assigned, created, err := assignQualifiedRoute(tx, route, groups)
+			if err != nil {
+				return result, fmt.Errorf("reconcile route %q: %w", route.ID, err)
+			}
+			if assigned {
+				result.Assigned++
+				if created {
+					result.Created++
+				}
+				continue
+			}
+		}
 		unresolved := !bound[route.ID]
 		for _, name := range provisional[route.ID] {
 			if confirmed[route.ID] {
@@ -142,6 +160,85 @@ func reconcilePhysicalModelsTx(tx *sql.Tx) (PhysicalReconcileResult, error) {
 	return result, nil
 }
 
+// qualifiedIdentitySource marks sources grouped by the versioned identity rule.
+var qualifiedIdentitySource = "modelgraph:identity-rule:" + modelgraph.QualifiedIDRule.ID + "@" + modelgraph.QualifiedIDRule.Version
+
+func qualifiedIdentityEvidence(evidence []kernel.Evidence) string {
+	for _, item := range evidence {
+		if item.Source == qualifiedIdentitySource {
+			return item.Note
+		}
+	}
+	return ""
+}
+
+// assignQualifiedRoute joins an unbound route to the automatic Physical model
+// for its vendor-qualified upstream ID, creating that model when none exists.
+// It declines, leaving the route to the singleton path, when the ID carries no
+// qualified identity, when a split left several candidates, or when an operator
+// edited the model after the route was cataloged and so may have removed it.
+func assignQualifiedRoute(tx *sql.Tx, route DiscoveredRoute, groups map[string][]string) (assigned, created bool, err error) {
+	canonical, ok := modelgraph.QualifiedIdentity(modelgraph.UpstreamModelID(route.ExternalID))
+	if !ok || len(groups[canonical]) > 1 {
+		return false, false, nil
+	}
+	now := time.Now().UTC()
+	source := RouteReference{RouteID: route.ID, Fidelity: kernel.FidelityAlias, Evidence: []kernel.Evidence{{
+		Source: qualifiedIdentitySource, ObservedAt: now, Note: canonical,
+	}}}
+	if len(groups[canonical]) == 0 {
+		name, err := availableModelName(tx, canonical)
+		if err != nil {
+			return false, false, err
+		}
+		model := PhysicalModel{
+			ID: string(modelgraph.NewPhysicalID()), Name: name,
+			Identity: kernel.PhysicalIdentity{CanonicalName: canonical},
+			Sources:  []RouteReference{source},
+			Policy:   StrategySpec{Ref: kernel.StrategyRef("priority-fallback", 1)},
+			Enabled:  true,
+		}
+		if err := upsertPhysicalModelTx(tx, model); err != nil {
+			return false, false, err
+		}
+		groups[canonical] = []string{name}
+		return true, true, stampAutomaticModel(tx, model.ID, now)
+	}
+	model, err := readPhysicalModel(tx, groups[canonical][0])
+	if err != nil {
+		return false, false, err
+	}
+	var updatedAt string
+	var routeIsNewer bool
+	if err := tx.QueryRow(`SELECT p.updated_at, datetime(m.created_at) > datetime(p.updated_at)
+		FROM physical_models p, model_catalog m WHERE p.id=? AND m.id=?`, model.ID, route.ID).Scan(&updatedAt, &routeIsNewer); err != nil {
+		return false, false, err
+	}
+	// Ordinary upserts replace the high-resolution stamp written below.
+	untouched := false
+	for _, item := range model.Sources {
+		for _, evidence := range item.Evidence {
+			untouched = untouched || evidence.Source == qualifiedIdentitySource && evidence.ObservedAt.Format(time.RFC3339Nano) == updatedAt
+		}
+	}
+	if !untouched && !routeIsNewer {
+		return false, false, nil
+	}
+	model.Sources = append(model.Sources, source)
+	if err := upsertPhysicalModelTx(tx, model); err != nil {
+		return false, false, err
+	}
+	if untouched {
+		return true, false, stampAutomaticModel(tx, model.ID, now)
+	}
+	return true, false, nil
+}
+
+func stampAutomaticModel(tx *sql.Tx, id string, at time.Time) error {
+	_, err := tx.Exec(`UPDATE physical_models SET updated_at=? WHERE id=?`, at.Format(time.RFC3339Nano), id)
+	return err
+}
+
 func physicalRouteMissing(route DiscoveredRoute) bool {
 	if route.Kind != "discovered" || len(route.ConnectionAvailability) == 0 {
 		return false
@@ -159,7 +256,10 @@ func availablePhysicalName(tx *sql.Tx, route DiscoveredRoute) (string, error) {
 	if prefix == "" {
 		prefix = route.ProviderNodeID
 	}
-	base := prefix + "/" + route.ExternalID
+	return availableModelName(tx, prefix+"/"+route.ExternalID)
+}
+
+func availableModelName(tx *sql.Tx, base string) (string, error) {
 	name := base
 	for suffix := 2; ; suffix++ {
 		var taken bool

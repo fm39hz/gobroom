@@ -204,3 +204,89 @@ func TestReconcilePhysicalModelsRollsBackOnFailure(t *testing.T) {
 		t.Fatalf("models after rollback=%+v err=%v", models, err)
 	}
 }
+
+func TestReconcileGroupsQualifiedIDsAcrossProviders(t *testing.T) {
+	s, err := Open(t.TempDir() + "/models.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := s.DB.Exec(`INSERT INTO provider_nodes(id,name,base_url,protocol,prefix) VALUES
+		('a','A','https://a.test','openai_chat','one'),
+		('b','B','https://b.test','openai_chat','two'),
+		('c','C','https://c.test','openai_chat','three'),
+		('d','D','https://d.test','openai_chat','four')`); err != nil {
+		t.Fatal(err)
+	}
+	add := func(id, node, external string) {
+		t.Helper()
+		if err := s.UpsertCatalogModel(UpsertCatalogModelInput{ID: id, ProviderNodeID: node, Kind: "discovered", ExternalID: external, DisplayName: external}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reconcile := func(created, assigned int) {
+		t.Helper()
+		result, err := s.ReconcilePhysicalModels()
+		if err != nil || result.Created != created || result.Assigned != assigned {
+			t.Fatalf("result=%+v err=%v, want created=%d assigned=%d", result, err, created, assigned)
+		}
+	}
+	routes := func(name string) []string {
+		t.Helper()
+		model, err := s.PhysicalModel(name)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		var ids []string
+		for _, source := range model.Sources {
+			ids = append(ids, source.RouteID)
+		}
+		return ids
+	}
+
+	add("a-glm", "a", "z-ai/glm-5.3")
+	add("a-free", "a", "z-ai/glm-5.3:free")
+	add("a-bare", "a", "glm-5.3")
+	add("b-glm", "b", "Z-AI/glm-5.3")
+	add("b-bare", "b", "glm-5.3")
+	reconcile(4, 5) // the shared ID, its distinct tier, and two unmergeable bare IDs
+	if got := routes("z-ai/glm-5.3"); !reflect.DeepEqual(got, []string{"a-glm", "b-glm"}) {
+		t.Fatalf("grouped routes=%v", got)
+	}
+	reconcile(0, 0)
+
+	// A provider added later joins the untouched group under the same ID.
+	before, err := s.PhysicalModel("z-ai/glm-5.3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	add("c-glm", "c", "z-ai/glm-5.3")
+	reconcile(0, 1)
+	after, err := s.PhysicalModel("z-ai/glm-5.3")
+	if err != nil || after.ID != before.ID || len(after.Sources) != 3 {
+		t.Fatalf("after=%+v err=%v", after, err)
+	}
+
+	// Removing a source is a correction that the next pass must not undo.
+	after.Sources = after.Sources[:2]
+	if err := s.UpsertPhysicalModel(after); err != nil {
+		t.Fatal(err)
+	}
+	reconcile(1, 1)
+	if got := routes("z-ai/glm-5.3"); !reflect.DeepEqual(got, []string{"a-glm", "b-glm"}) {
+		t.Fatalf("removed source was restored: %v", got)
+	}
+	if got := routes("three/z-ai/glm-5.3"); !reflect.DeepEqual(got, []string{"c-glm"}) {
+		t.Fatalf("removed source=%v", got)
+	}
+
+	// An edited group still accepts routes cataloged after the edit.
+	add("d-glm", "d", "z-ai/glm-5.3")
+	if _, err := s.DB.Exec(`UPDATE model_catalog SET created_at=datetime('now','+1 minute') WHERE id='d-glm'`); err != nil {
+		t.Fatal(err)
+	}
+	reconcile(0, 1)
+	if got := routes("z-ai/glm-5.3"); !reflect.DeepEqual(got, []string{"a-glm", "b-glm", "d-glm"}) {
+		t.Fatalf("routes after later provider=%v", got)
+	}
+}
