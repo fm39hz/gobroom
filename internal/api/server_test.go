@@ -692,7 +692,7 @@ INSERT INTO provider_nodes(id,name,base_url,protocol,prefix,definition_id) VALUE
 INSERT INTO model_catalog(id,provider_node_id,kind,external_id,display_name) VALUES('route:a','node-a','custom','upstream-model','Model A');
 INSERT INTO connections(id,provider_node_id,name,credential_type,secret_ref) VALUES('conn-a','node-a','primary','api_key','secret');
 INSERT INTO model_connection_assignments(model_id,connection_id,source) VALUES('route:a','conn-a','user_assignment');
-		INSERT INTO physical_models(name,discoverable,enabled) VALUES('physical-a',0,1);
+		INSERT INTO physical_models(id,name,discoverable,enabled) VALUES('phy_test_a','physical-a',0,1);
 		INSERT INTO physical_model_sources(physical_name,position,route_id,fidelity) VALUES('physical-a',0,'route:a','exact');`, upstreamURL); err != nil {
 		t.Fatal(err)
 	}
@@ -773,7 +773,7 @@ INSERT INTO provider_nodes(id,name,base_url,protocol,prefix,definition_id) VALUE
 INSERT INTO model_catalog(id,provider_node_id,kind,external_id,display_name) VALUES('route:anthropic','node-anthropic','custom','claude-sonnet','Claude Sonnet');
 INSERT INTO connections(id,provider_node_id,name,credential_type,secret_ref) VALUES('conn-anthropic','node-anthropic','primary','api_key','anthropic-secret');
 INSERT INTO model_connection_assignments(model_id,connection_id,source) VALUES('route:anthropic','conn-anthropic','user_assignment');
-		INSERT INTO physical_models(name,discoverable,enabled) VALUES('claude-sonnet-physical',0,1);
+		INSERT INTO physical_models(id,name,discoverable,enabled) VALUES('phy_test_claude','claude-sonnet-physical',0,1);
 INSERT INTO physical_model_sources(physical_name,position,route_id,fidelity) VALUES('claude-sonnet-physical',0,'route:anthropic','exact');`, upstreamURL); err != nil {
 		t.Fatal(err)
 	}

@@ -82,7 +82,8 @@ func runUsageHistoryWithoutModule(t *testing.T, installedCLI bool) {
 	}
 	zero := int64(0)
 	event := kernel.UsageEvent{
-		At:     time.Date(2026, time.October, 22, 9, 30, 0, 0, time.UTC),
+		// Relative to now: startup retention prunes anything older than 30 days.
+		At:     time.Now().UTC().Add(-time.Hour),
 		Status: "ok", InputTokens: &zero,
 		Extensions: []extensions.UsageValue{{TypeRef: usageRef, Value: json.RawMessage(value)}},
 	}
