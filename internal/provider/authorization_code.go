@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"slices"
 	"time"
 
 	"github.com/fm39hz/gobroom/internal/extensions"
@@ -95,7 +96,7 @@ func NewAuthorizationCodeDriver(auth AuthFlow, options AuthorizationCodeOptions,
 
 func (f authorizationCodeDriver) callback(p authorizationCodePrivate) AuthorizationCallback {
 	correlation, _ := NewAuthorizationState(p.Nonce)
-	return AuthorizationCallback{ActionID: "callback", URL: p.RedirectURL, CorrelationParameter: "state", CorrelationValue: correlation, ResponseParameters: []string{"code", "error", "error_description", "error_uri"}, Required: f.options.CallbackRequired}
+	return AuthorizationCallback{ActionID: "callback", URL: p.RedirectURL, CorrelationParameter: "state", CorrelationValue: correlation, ResponseParameters: slices.Clone(oauthCodeResponseParameters), Required: f.options.CallbackRequired}
 }
 
 func (f authorizationCodeDriver) BeginAuthorization(ctx context.Context, _ AuthInput) (AuthorizationTransition, error) {
@@ -230,13 +231,13 @@ func (f authorizationCodeDriver) AdvanceAuthorization(ctx context.Context, state
 	return AuthorizationTransition{Credential: &credential}, nil
 }
 
+// oauthCodeResponseParameters are the parameters an issuer may return next to
+// state. Beyond RFC 6749, issuers echo the granted scope, identify themselves
+// (iss, RFC 9207) and report the OpenID session (session_state).
+var oauthCodeResponseParameters = []string{"code", "error", "error_description", "error_uri", "scope", "iss", "session_state"}
+
 func oauthCodeResponseParameter(key string) bool {
-	switch key {
-	case "code", "state", "error", "error_description", "error_uri":
-		return true
-	default:
-		return false
-	}
+	return key == "state" || slices.Contains(oauthCodeResponseParameters, key)
 }
 
 func sameAuthorizationCodeTarget(expected, actual *url.URL, query url.Values) bool {

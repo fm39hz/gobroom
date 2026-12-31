@@ -330,3 +330,27 @@ func decodeCodePrivate(t *testing.T, state AuthorizationState) authorizationCode
 	}
 	return private
 }
+
+func TestAuthorizationCodeInputAcceptsStandardIssuerParameters(t *testing.T) {
+	exchanged := ""
+	authorizer := newCodeTestDriver(t, codeRedirect, false, func(context.Context, AuthorizationCodeRequest) (string, error) {
+		return "https://identity.example/authorize", nil
+	}, func(_ context.Context, input AuthorizationCodeExchange) (CredentialState, error) {
+		exchanged = input.Code
+		return NewCredentialState("opaque-state")
+	})
+	started, err := authorizer.BeginAuthorization(context.Background(), AuthInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	started, err = authorizer.AdvanceAuthorization(context.Background(), started.State, AuthorizationEvent{Kind: AuthorizationCallbacksReady, Callbacks: []AuthorizationCallbackResource{{ActionID: "callback", URL: codeRedirect, Mode: AuthorizationCallbackLoopback}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	private := decodeCodePrivate(t, started.State)
+	input := `{"url":"http://127.0.0.1:43127/oauth/callback?tenant=blue&code=auth-code&scope=openid+email&iss=https%3A%2F%2Fidentity.example&session_state=s&state=` + url.QueryEscape(private.Nonce) + `"}`
+	result, err := authorizer.AdvanceAuthorization(context.Background(), started.State, AuthorizationEvent{Kind: AuthorizationSubmit, ActionID: "callback", Value: json.RawMessage(input)})
+	if err != nil || result.Credential == nil || exchanged != "auth-code" {
+		t.Fatalf("callback with scope: err=%v exchanged=%q", err, exchanged)
+	}
+}
