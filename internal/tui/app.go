@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"sort"
 	"strings"
 	"time"
 
@@ -445,7 +446,7 @@ func newApp(ipcPath string) *app {
 func contextFilter(term string, targets []string) []list.Rank {
 	query := strings.ToLower(strings.TrimSpace(term))
 	if !strings.Contains(query, "/") {
-		return list.DefaultFilter(term, targets)
+		return exactNameFirst(query, targets, list.DefaultFilter(term, targets))
 	}
 	result := make([]list.Rank, 0)
 	for index, target := range targets {
@@ -453,7 +454,18 @@ func contextFilter(term string, targets []string) []list.Rank {
 			result = append(result, list.Rank{Index: index})
 		}
 	}
-	return result
+	return exactNameFirst(query, targets, result)
+}
+
+// exactNameFirst focuses the row whose name was typed in full. Entry filter
+// values begin with the title, so "glm-5.3" must not land on "z-ai/glm-5.3:free".
+func exactNameFirst(query string, targets []string, ranks []list.Rank) []list.Rank {
+	exact := func(rank list.Rank) bool {
+		target := strings.ToLower(targets[rank.Index])
+		return query != "" && (target == query || strings.HasPrefix(target, query+" "))
+	}
+	sort.SliceStable(ranks, func(i, j int) bool { return exact(ranks[i]) && !exact(ranks[j]) })
+	return ranks
 }
 
 func (m *app) Init() tea.Cmd {

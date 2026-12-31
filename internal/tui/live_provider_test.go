@@ -340,7 +340,7 @@ func liveFilterSelect(t *testing.T, model *app, query string, matches func(entry
 	model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: tea.KeyEnter})
 	row := model.selectedEntry()
 	if row == nil || !matches(*row) {
-		t.Fatal("TUI filter did not focus the requested catalog entry")
+		t.Fatalf("TUI filter did not focus the requested catalog entry: query=%q got=%+v", query, row)
 	}
 	model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: tea.KeySpace})
 	return model
