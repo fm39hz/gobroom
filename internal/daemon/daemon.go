@@ -1663,7 +1663,19 @@ func (d *Daemon) handleIPC(ctx context.Context, request IPCRequest) IPCResponse 
 		if err != nil {
 			return fail(request, err.Error())
 		}
-		return success(request, items)
+		unsigned, err := d.store.ConnectionsWithoutSecret("oauth2")
+		if err != nil {
+			return fail(request, err.Error())
+		}
+		type connectionView struct {
+			store.ConnectionRecord
+			NeedsSignIn bool `json:"needsSignIn,omitempty"`
+		}
+		views := make([]connectionView, len(items))
+		for index, item := range items {
+			views[index] = connectionView{ConnectionRecord: item, NeedsSignIn: unsigned[item.ID]}
+		}
+		return success(request, views)
 	case "auth.setup.start":
 		var input AuthorizationSetupStartInput
 		if err := decodeParams(request.Params, &input); err != nil {

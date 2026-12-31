@@ -166,6 +166,14 @@ func (m *app) updateWorkspaceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.detail = updated
 		return m, cmd
 	}
+	if w.leaf {
+		switch k {
+		case "j", "k", "up", "down", "pgup", "pgdown", "ctrl+d", "ctrl+u":
+			updated, cmd := m.detail.Update(msg)
+			m.detail = updated
+			return m, cmd
+		}
+	}
 	view := w.focusedList()
 	if view.FilterState() == list.Filtering {
 		*view, _ = updateSearchList(*view, msg)
@@ -260,6 +268,10 @@ func (m *app) updateWorkspaceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.status = "exposure staged with workspace edits; Ctrl-S commits, Esc discards"
 			return m, nil
 		}
+	case "o", "y":
+		if cmd := m.signInKey(k); cmd != nil {
+			return m, cmd
+		}
 	case "C":
 		if w.physical != nil {
 			w.showAllCandidates = !w.showAllCandidates
@@ -283,6 +295,9 @@ func (m *app) updateWorkspaceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if w.busy || w.conflict || w.unavailable {
 		w.err = "workspace is saving, changed or unavailable; reload/discard before editing"
 		return m, nil
+	}
+	if k == "a" && (w.physical != nil || w.combo != nil) {
+		return m, m.searchWorkspaceCandidates()
 	}
 	if k == "A" && w.column == 1 && w.combo != nil {
 		m.addVisibleWorkspaceCandidates()

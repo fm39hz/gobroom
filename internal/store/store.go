@@ -537,6 +537,25 @@ func (s *Store) Connections(nodeID string) ([]ConnectionRecord, error) {
 	return connectionsForNode(s.DB, nodeID)
 }
 
+// ConnectionsWithoutSecret returns the connections of one credential type that
+// still await their first credential.
+func (s *Store) ConnectionsWithoutSecret(credentialType string) (map[string]bool, error) {
+	rows, err := s.DB.Query(`SELECT id FROM connections WHERE credential_type=? AND COALESCE(secret_ref,'')=''`, credentialType)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := make(map[string]bool)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		result[id] = true
+	}
+	return result, rows.Err()
+}
+
 func connectionsForNode(db physicalModelReader, nodeID string) ([]ConnectionRecord, error) {
 	query := `SELECT id,provider_node_id,name,email,credential_type,priority,enabled FROM connections ORDER BY provider_node_id,priority,id`
 	args := []any{}

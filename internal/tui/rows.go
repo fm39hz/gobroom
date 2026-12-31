@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -31,6 +30,7 @@ type connection struct {
 	ID, ProviderNodeID, Name, Email, CredentialType string
 	Priority                                        int
 	Enabled                                         bool
+	NeedsSignIn                                     bool `json:"needsSignIn,omitempty"`
 }
 
 type catalogModel struct {
@@ -167,6 +167,7 @@ type logRecord struct {
 }
 
 type entry struct {
+	inUse                                 bool // exposed or referenced by a Combo
 	key, title, summary, detail, parentID string
 	filterValue                           string
 	routeRef                              string
@@ -291,7 +292,7 @@ func (c modelWorkspaceClient) Build(discoveredJSON, physicalJSON, comboJSON json
 			summary += " · " + strings.Join(sources, " / ")
 		}
 		detail := fmt.Sprintf("Physical model  %s\n%s\n%s\n\nOrdered sources\n  %s\n\nSource policy %s\nCapabilities %s\nEnabled      %t\nReasoning    %s\nReferenced by %s\n\nEffective projection\n%s", value.Name, status, limits, strings.Join(members, "\n  ↓  "), value.Policy.Ref.Key(), capabilitySummary(value.Profile), value.Enabled, pretty(value.Reasoning), strings.Join(physicalUsers[value.Name], ", "), pretty(value.Projection))
-		physical = append(physical, entry{key: value.Name, title: value.Name, summary: summary, detail: detail, modelRef: value.Name, modelKind: "physical", publicName: value.Name, exposed: value.Discoverable, payload: value})
+		physical = append(physical, entry{key: value.Name, title: value.Name, summary: summary, detail: detail, modelRef: value.Name, modelKind: "physical", publicName: value.Name, exposed: value.Discoverable, inUse: value.Discoverable || len(physicalUsers[value.Name]) > 0, payload: value})
 	}
 	for _, value := range comboModels {
 		members := make([]string, 0, len(value.Members))
@@ -404,20 +405,19 @@ func (e entry) FilterValue() string {
 	if e.filterValue != "" {
 		return e.filterValue
 	}
-	return strings.Join([]string{e.title, e.summary, e.detail, e.key, e.parentID}, " ")
+	// The first line is the name; contextFilter ranks it above everything else.
+	return e.title + "\n" + strings.Join([]string{e.summary, e.detail, e.key, e.parentID}, " ")
 }
 
 func makeEntries(method string, raw json.RawMessage, knownProviders []providerNode) ([]entry, error) {
 	decode := func(dst any) error { return json.Unmarshal(raw, dst) }
 	switch method {
 	case "status":
-		var value map[string]any
-		decoder := json.NewDecoder(bytes.NewReader(raw))
-		decoder.UseNumber()
-		if err := decoder.Decode(&value); err != nil {
+		var value daemonStatus
+		if err := decode(&value); err != nil {
 			return nil, err
 		}
-		return []entry{{key: "daemon", title: "Daemon", summary: fmt.Sprintf("%v", value["status"]), detail: pretty(value), payload: value}}, nil
+		return []entry{{key: "daemon", title: "Daemon", summary: value.Status, detail: daemonStatusDetail(value), payload: value}}, nil
 	case "providers.list":
 		var values []providerNode
 		if err := decode(&values); err != nil {
@@ -453,7 +453,11 @@ func makeEntries(method string, raw json.RawMessage, knownProviders []providerNo
 				state = "disabled"
 			}
 			detail := fmt.Sprintf("Connection\n\nName       %s\nProvider   %s\nCredential %s\nPriority   %d\nState      %s\nEmail      %s\n\nConnection ID\n%s\n\nProvider node ID\n%s\n\nSecret material is never shown here.", value.Name, providerName, value.CredentialType, value.Priority, state, value.Email, value.ID, value.ProviderNodeID)
-			entries = append(entries, entry{key: value.ID, title: value.Name, summary: fmt.Sprintf("%s  ·  %s  ·  priority %d", providerName, value.CredentialType, value.Priority), detail: detail, parentID: value.ProviderNodeID, payload: value})
+			title := value.Name
+			if value.NeedsSignIn {
+				title += " · not signed in"
+			}
+			entries = append(entries, entry{key: value.ID, title: title, summary: fmt.Sprintf("%s  ·  %s  ·  priority %d", providerName, value.CredentialType, value.Priority), detail: detail, parentID: value.ProviderNodeID, payload: value})
 		}
 		return entries, nil
 	case "models.list":
@@ -582,7 +586,11 @@ func makeEntries(method string, raw json.RawMessage, knownProviders []providerNo
 		}
 		entries := make([]entry, 0, len(values))
 		for _, value := range values {
-			detail := fmt.Sprintf("Usage event\n\nModel      %s\nProvider   %s\nExternal   %s\nConnection %s\nStatus     %s\nClass      %s\nSession    %s\nLatency    %s\nTTFT       %s\nThroughput %s\nTokens     %s in / %s out\nCached     %s read / %s write\nReasoning  %s\nCost       %s\nTimestamp  %s", value.LogicalModel, value.ProviderNodeID, value.ExternalModel, value.ConnectionID, value.Status, value.RequestClass, value.SessionID, formatInt64(value.LatencyMS, " ms"), formatInt64(value.TTFTMS, " ms"), formatFloat64(value.OutputTokensPerSecond, " tok/s", 2), formatInt64(value.InputTokens, ""), formatInt64(value.OutputTokens, ""), formatInt64(value.CachedReadTokens, ""), formatInt64(value.CachedWriteTokens, ""), formatInt64(value.ReasoningTokens, ""), formatFloat64(value.EstimatedCost, "", 6), value.Timestamp)
+			session := value.SessionID
+			if session == "" {
+				session = "none"
+			}
+			detail := fmt.Sprintf("Usage event\n\nModel      %s\nProvider   %s\nExternal   %s\nConnection %s\nStatus     %s\nClass      %s\nSession    %s\nLatency    %s\nTTFT       %s\nThroughput %s\nTokens     %s in / %s out\nCached     %s read / %s write\nReasoning  %s\nCost       %s\nTimestamp  %s", value.LogicalModel, providerLabel(value.ProviderNodeID, knownProviders), value.ExternalModel, value.ConnectionID, value.Status, requestClassLabel(value.RequestClass), session, formatInt64(value.LatencyMS, " ms"), formatInt64(value.TTFTMS, " ms"), formatFloat64(value.OutputTokensPerSecond, " tok/s", 2), formatInt64(value.InputTokens, ""), formatInt64(value.OutputTokens, ""), formatInt64(value.CachedReadTokens, ""), formatInt64(value.CachedWriteTokens, ""), formatInt64(value.ReasoningTokens, ""), formatFloat64(value.EstimatedCost, "", 6), localTime(value.Timestamp))
 			if len(value.AccountingIssues) > 0 {
 				detail += "\n\nAccounting incomplete"
 				for _, issue := range value.AccountingIssues {
@@ -649,7 +657,7 @@ func makeEntries(method string, raw json.RawMessage, knownProviders []providerNo
 			if len(value.Options) > 0 {
 				var formatted any
 				if json.Unmarshal(value.Options, &formatted) == nil {
-					options = pretty(formatted)
+					options = indentedJSON(formatted)
 				}
 			}
 			detail := fmt.Sprintf("Transform binding\n\nID          %s\nTransform   %s\nScope       %s\nOrder       %d\nState       %s\nFailure     %s\nOptions\n%s", value.ID, value.TransformRef.Key(), scope, value.Order, state, value.FailureMode, options)
@@ -730,7 +738,8 @@ func formatFloat64(value *float64, suffix string, precision int) string {
 	return fmt.Sprintf("%.*f%s", precision, *value, suffix)
 }
 
-func pretty(value any) string {
+// indentedJSON shows options in the form their editor accepts.
+func indentedJSON(value any) string {
 	data, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
 		return fmt.Sprint(value)

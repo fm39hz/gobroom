@@ -106,8 +106,9 @@ func (m *app) probeWorkspaceRoute() {
 }
 
 func (m *app) startWorkspaceSetup() tea.Cmd {
-	account, ok := m.workspace.owner.payload.(connection)
+	account, ok := m.workspace.account()
 	if !ok {
+		m.workspace.err = "select an account to sign in"
 		return nil
 	}
 	return m.startSetupForAccount(account)

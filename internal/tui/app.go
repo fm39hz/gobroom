@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -439,33 +440,42 @@ func newApp(ipcPath string) *app {
 	return model
 }
 
-// contextFilter treats provider prefixes and slash-qualified upstream IDs as
-// literal route selectors. Fuzzy matching remains useful for ordinary model
-// and role names, but an `orca/` query must not return unrelated rows merely
-// because their inspector text contains those letters in different words.
+// contextFilter matches what was typed literally, names before other text.
+// Fuzzy matching applies to names only, and only when nothing matches
+// literally: over a whole inspector text almost any few letters match. A query
+// with a slash is a route selector and is never fuzzy.
 func contextFilter(term string, targets []string) []list.Rank {
 	query := strings.ToLower(strings.TrimSpace(term))
-	if !strings.Contains(query, "/") {
-		return exactNameFirst(query, targets, list.DefaultFilter(term, targets))
+	words := strings.Fields(query)
+	containsAll := func(text string) bool {
+		return !slices.ContainsFunc(words, func(word string) bool { return !strings.Contains(text, word) })
 	}
-	result := make([]list.Rank, 0)
+	const tiers = 4 // full name, name prefix, inside the name, other text
+	var ranked [tiers][]list.Rank
+	names := make([]string, len(targets))
 	for index, target := range targets {
-		if strings.Contains(strings.ToLower(target), query) {
-			result = append(result, list.Rank{Index: index})
+		text := strings.ToLower(target)
+		name, _, _ := strings.Cut(text, "\n")
+		names[index] = name
+		tier := 0
+		switch {
+		case name == query || strings.HasPrefix(name, query+" "):
+		case strings.HasPrefix(name, query):
+			tier = 1
+		case containsAll(name):
+			tier = 2
+		case containsAll(text):
+			tier = 3
+		default:
+			continue
 		}
+		ranked[tier] = append(ranked[tier], list.Rank{Index: index})
 	}
-	return exactNameFirst(query, targets, result)
-}
-
-// exactNameFirst focuses the row whose name was typed in full. Entry filter
-// values begin with the title, so "glm-5.3" must not land on "z-ai/glm-5.3:free".
-func exactNameFirst(query string, targets []string, ranks []list.Rank) []list.Rank {
-	exact := func(rank list.Rank) bool {
-		target := strings.ToLower(targets[rank.Index])
-		return query != "" && (target == query || strings.HasPrefix(target, query+" "))
+	result := slices.Concat(ranked[:]...)
+	if len(result) == 0 && !strings.Contains(query, "/") {
+		return list.DefaultFilter(query, names)
 	}
-	sort.SliceStable(ranks, func(i, j int) bool { return exact(ranks[i]) && !exact(ranks[j]) })
-	return ranks
+	return result
 }
 
 func (m *app) Init() tea.Cmd {
@@ -1536,6 +1546,10 @@ func (m *app) updateFocusedAction(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				}
 			}
 		}
+	case "o", "y":
+		if cmd := m.signInKey(keyText); cmd != nil {
+			return m, cmd
+		}
 	case "D":
 		if selected := m.selectedEntry(); selected != nil {
 			if account, ok := selected.payload.(connection); ok {
@@ -1847,6 +1861,8 @@ func (m *app) rebuildDashboardPane(index int) tea.Cmd {
 		err = buildErr
 		if definition.view == "physical" {
 			items = workspace.Physical
+			// Models in use come first; the rest of the catalog follows by name.
+			sort.SliceStable(items, func(i, j int) bool { return items[i].inUse && !items[j].inUse })
 		} else {
 			items = workspace.Combos
 		}
@@ -1982,11 +1998,17 @@ func (m *app) mainPreview(selected entry) string {
 	return preview
 }
 
+// headerRows and footerRows are fixed so that no status, hint or selection can
+// move the panes between them.
+const headerRows, footerRows = 2, 2
+
+func (m *app) bodyHeight() int { return max(5, m.height-headerRows-footerRows) }
+
 func (m *app) resize() {
 	if m.width <= 0 || m.height <= 0 {
 		return
 	}
-	bodyHeight := max(5, m.height-7)
+	bodyHeight := m.bodyHeight()
 	leftWidth := max(34, m.width*36/100)
 	rightWidth := max(24, m.width-leftWidth)
 	if m.width < 90 {
@@ -2015,7 +2037,7 @@ func (m *app) resize() {
 		m.picker.SetSize(pickerWidth, pickerHeight)
 	}
 	if m.mode == modeStrategyPicker {
-		m.strategyPicker.SetSize(max(10, rightWidth-8), max(4, bodyHeight-13))
+		m.strategyPicker.SetSize(max(10, rightWidth-8), max(3, bodyHeight-4-(bodyHeight-2)/2))
 	} else {
 		m.strategyPicker.SetSize(pickerWidth, pickerHeight)
 	}
@@ -2533,13 +2555,13 @@ func (m *app) View() tea.View {
 
 func (m *app) render() string {
 	width := max(1, m.width)
-	header := lipgloss.NewStyle().Bold(true).Render("GOBROOM") + "  " + muted.Render("daemon control") + strings.Repeat(" ", max(1, width-43)) + muted.Render("v"+version)
+	header := lipgloss.NewStyle().Bold(true).Render("GOBROOM") + "  " + muted.Render("daemon control") + strings.Repeat(" ", max(1, width-len("GOBROOM  daemon controlv"+version))) + muted.Render("v"+version)
 	contextLine := muted.Render("DASHBOARD  /  " + strings.ToUpper(m.active().definition.label))
 	if m.loading {
 		contextLine += muted.Render("   ·   loading…")
 	}
 	header = lipgloss.JoinVertical(lipgloss.Left, header, contextLine)
-	bodyHeight := max(5, m.height-7)
+	bodyHeight := m.bodyHeight()
 	var body string
 	if m.mode != modeBrowse && m.network == nil {
 		body = panel(m.mainViewTitle(), m.renderMainView(), width, bodyHeight, true)
@@ -2568,13 +2590,13 @@ func (m *app) render() string {
 		right := panel(m.mainViewTitle(), m.renderMainView(), rightWidth, bodyHeight, m.focus == focusMain)
 		body = lipgloss.JoinHorizontal(lipgloss.Top, left, right)
 	}
-	return lipgloss.JoinVertical(lipgloss.Left, header, body, m.renderFooter(width))
+	return strings.Join([]string{fitBlock(header, width, headerRows), fitBlock(body, width, bodyHeight), fitBlock(m.renderFooter(width), width, footerRows)}, "\n")
 }
 
 func (m *app) renderActiveBlock(width, height int) string {
 	block := dashboardPanes[m.activePanel]
 	context := &m.panels[m.activeContextIndex()]
-	context.list.SetSize(max(1, width-6), max(1, height-3))
+	context.list.SetSize(max(1, width-6), max(1, height-2))
 	return panel(m.blockTitle(m.activePanel, block, context), m.panelContent(context, width), width, height, m.focus == focusDashboard)
 }
 
@@ -2594,7 +2616,7 @@ func (m *app) blockTitle(index int, block dashboardBlockDef, context *dashboardP
 		title += fmt.Sprintf(" · %d", len(context.items))
 	}
 	if context.list.FilterState() != list.Unfiltered {
-		title += "  /" + context.list.FilterInput.Value()
+		title += fmt.Sprintf("  /%s · %d", context.list.FilterInput.Value(), len(context.list.VisibleItems()))
 	}
 	return title
 }
@@ -2618,7 +2640,7 @@ func (m *app) renderDashboard(width, height int) string {
 	for index, block := range dashboardPanes {
 		frameHeight := heights[index]
 		item := &m.panels[m.contextIndex(index, m.activeTabs[index])]
-		item.list.SetSize(max(1, width-6), frameHeight-3)
+		item.list.SetSize(max(1, width-6), max(1, frameHeight-2))
 		title := m.blockTitle(index, block, item)
 		content := m.panelContent(item, width)
 		frames = append(frames, panel(title, content, width, frameHeight, m.focus == focusDashboard && index == m.activePanel))
@@ -2628,7 +2650,7 @@ func (m *app) renderDashboard(width, height int) string {
 	m.dashboard.SetHeight(height)
 	activeTop := 0
 	for index := 0; index < m.activePanel; index++ {
-		activeTop += heights[index] + 1
+		activeTop += heights[index]
 	}
 	activeHeight := heights[m.activePanel]
 	offset := m.dashboard.YOffset()
@@ -2641,27 +2663,21 @@ func (m *app) renderDashboard(width, height int) string {
 	return m.dashboard.View()
 }
 
+// dashboardFrameHeights depends on the available height alone. Focus and
+// content must not change it, or every pane moves while the user navigates.
 func (m *app) dashboardFrameHeights(total int) []int {
-	const minimum = 3
+	const minimum = 3 // one row inside a border
 	heights := make([]int, len(dashboardPanes))
 	for index := range heights {
 		heights[index] = minimum
 	}
-	available := total - (len(heights) - 1) - minimum*len(heights)
-	if available <= 0 {
-		return heights
+	// Spare rows are dealt in this order until none are left. Status is one row.
+	// Positions follow dashboardPanes, where Usage and Runtime share one pane ID.
+	const providers, models, usage, runtime = 1, 2, 3, 4
+	order := []int{models, providers, models, usage, models, providers, runtime}
+	for spare, turn := total-minimum*len(heights), 0; spare > 0; spare, turn = spare-1, turn+1 {
+		heights[order[turn%len(order)]]++
 	}
-	models := int(dashboardModels)
-	if m.activePanel == models {
-		heights[models] += available
-		return heights
-	}
-	activeExtra := min(6, available)
-	if m.activePanel == int(dashboardStatus) {
-		activeExtra = min(3, available)
-	}
-	heights[m.activePanel] += activeExtra
-	heights[models] += available - activeExtra
 	return heights
 }
 
@@ -2710,7 +2726,7 @@ func (m *app) renderMainView() string {
 			lipgloss.NewStyle().Bold(true).Render("Strategy catalog"),
 			muted.Render("j/k navigate · / search · Enter select · Esc return without changing the model"),
 			m.strategyPicker.View(),
-			panel("Primitive contract", selectedDetail, m.strategyPicker.Width()+4, 8, false),
+			panel("Primitive contract", selectedDetail, m.strategyPicker.Width()+4, (m.bodyHeight()-2)/2, false),
 		)
 	case modeSourcePicker:
 		if m.pickerTarget == "custom-connections" {
@@ -2879,10 +2895,7 @@ func (m *app) renderFooter(width int) string {
 	if m.mode == modeForm || m.mode == modeSourcePicker {
 		return lipgloss.NewStyle().Width(width).Render(muted.Render("tab/shift+tab move  ·  Space toggles  ·  K/J reorder Combo members  ·  ctrl+s save  ·  esc cancel"))
 	}
-	return lipgloss.JoinVertical(lipgloss.Left,
-		lipgloss.NewStyle().Width(width).Render(muted.Render(status)),
-		lipgloss.NewStyle().Width(width).Render(m.help.View(keyHelp{app: m})),
-	)
+	return muted.Render(ansi.Truncate(status, width, "…")) + "\n" + m.help.View(keyHelp{app: m})
 }
 
 func (m *app) String() string { return m.render() }
@@ -2921,13 +2934,44 @@ func (m *app) pickerOrderSummary() string {
 	return muted.Render("Selected candidates retain their selection while filtered")
 }
 
+// panel draws a frame of exactly width × height cells with its title in the
+// border. Content that does not fit is cut, never allowed to stretch the frame.
 func panel(title, content string, width, height int, focused bool) string {
-	title = ansi.Truncate(title, max(6, width-4), "…")
-	style := lipgloss.NewStyle().Width(max(1, width)).Height(max(1, height-2)).Border(lipgloss.NormalBorder()).BorderForeground(lipgloss.Color("#444444")).Padding(0, 1)
+	width, height = max(4, width), max(2, height)
+	color := lipgloss.Color("#444444")
 	if focused {
-		style = style.BorderForeground(lipgloss.Color("#A0A0A0"))
+		color = lipgloss.Color("#A0A0A0")
 	}
-	return style.Render(lipgloss.JoinVertical(lipgloss.Left, lipgloss.NewStyle().Bold(true).Render(title), content))
+	line := lipgloss.NewStyle().Foreground(color)
+	title = ansi.Truncate(title, max(0, width-6), "…")
+	top := line.Render("┌─")
+	if title != "" {
+		top += " " + lipgloss.NewStyle().Bold(true).Render(title) + " "
+	}
+	top += line.Render(strings.Repeat("─", max(0, width-1-lipgloss.Width(top))) + "┐")
+	rows := []string{top}
+	if height > 2 {
+		wrapped := lipgloss.NewStyle().Width(width - 4).Render(content)
+		side := line.Render("│")
+		for _, row := range strings.Split(fitBlock(wrapped, width-4, height-2), "\n") {
+			rows = append(rows, side+" "+row+" "+side)
+		}
+	}
+	return strings.Join(append(rows, line.Render("└"+strings.Repeat("─", width-2)+"┘")), "\n")
+}
+
+// fitBlock cuts or pads text to exactly width × height cells.
+func fitBlock(text string, width, height int) string {
+	rows := strings.Split(text, "\n")
+	for len(rows) < height {
+		rows = append(rows, "")
+	}
+	rows = rows[:height]
+	for index, row := range rows {
+		row = ansi.Truncate(row, width, "…")
+		rows[index] = row + strings.Repeat(" ", max(0, width-lipgloss.Width(row)))
+	}
+	return strings.Join(rows, "\n")
 }
 
 func keyLine(keyName, description string) string {

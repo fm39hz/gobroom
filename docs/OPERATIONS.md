@@ -26,6 +26,17 @@ gobroom route-explain --model NAME --request-file request.json   # why a route i
 An assertion overrides provider metadata and survives refresh. `--state unknown`
 withdraws it.
 
+## Signing in and adding sources in the TUI
+
+Accounts that still need a first sign-in are marked `not signed in`. Select one
+under Connections and press `D`: the panel shows the sign-in page, `o` opens it
+in a browser and `y` copies its address. With a loopback callback GoBroom
+finishes by itself after approval; press `D` again only to paste the callback
+address by hand, for example when the browser runs on another machine.
+
+In a Physical or Combo, `a` searches the whole catalog, `Space` adds the
+highlighted row and `Ctrl+S` saves.
+
 ## Default paths
 
 | Item | Default |

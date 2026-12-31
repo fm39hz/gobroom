@@ -277,7 +277,8 @@ func (m *app) handleSetupResult(message setupResultMsg) tea.Cmd {
 	}
 	editing := m.form != nil && m.form.setup != nil
 	changed := m.setupView.SessionID != view.SessionID || m.setupView.Revision != view.Revision || !reflect.DeepEqual(m.setupView.Actions, view.Actions)
-	autoOpen := !m.setupAutoOpenRevoked && (m.setupAutoOpen || (message.method == "auth.setup.advance") || (editing && changed))
+	// A sign-in page comes first: its input is only the manual fallback.
+	autoOpen := setupURL(view) == "" && !m.setupAutoOpenRevoked && (m.setupAutoOpen || (message.method == "auth.setup.advance") || (editing && changed))
 	if changed || view.Status != "awaiting_user" {
 		m.discardSetupInput()
 	}
@@ -326,8 +327,13 @@ func (m *app) handleSetupResult(message setupResultMsg) tea.Cmd {
 		if poll {
 			return m.setupPoll()
 		}
+	} else if view.Error != "" {
+		m.status += " · " + view.Error + " · D retries"
 	}
 	m.setupSessionID = ""
 	m.syncDetail()
+	if view.Status == "completed" && m.showsUnsignedAccount(view.ConnectionID) {
+		return m.fetch(sectionConnections)
+	}
 	return nil
 }

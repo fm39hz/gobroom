@@ -140,7 +140,7 @@ func (m *app) workspaceHelp() []key.Binding {
 	case providerNode:
 		bindings = append(bindings, key.NewBinding(key.WithKeys("n/e/t/N/b"), key.WithHelp("n/e/t/N/b", "new/edit/test/network/enable account")))
 	case connection:
-		bindings = append(bindings, key.NewBinding(key.WithKeys("i/m/T/D/O/N/f/b"), key.WithHelp("i/m/T/D/O/N/f/b", "import/custom/probe/setup/network/Physical/enable")))
+		bindings = append(bindings, key.NewBinding(key.WithKeys("D"), key.WithHelp("D", "sign in")), key.NewBinding(key.WithKeys("i"), key.WithHelp("i", "import models")), key.NewBinding(key.WithKeys("t"), key.WithHelp("t", "test")), key.NewBinding(key.WithKeys("m/T/O/N/f/b"), key.WithHelp("m/T/O/N/f/b", "custom/probe/cancel/network/Physical/enable")))
 	case discoveredRoute:
 		bindings = append(bindings, key.NewBinding(key.WithKeys("T/f"), key.WithHelp("T/f", "probe account/create Physical")))
 	case physicalModel:

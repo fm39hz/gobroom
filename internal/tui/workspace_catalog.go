@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"github.com/fm39hz/gobroom/internal/modelgraph"
 )
 
 type workspaceCatalog struct {
@@ -124,13 +126,13 @@ func buildWorkspaceCatalog(owner entry, raw map[sectionID]json.RawMessage, provi
 			canonical = value.Name
 		}
 		if canonical != "" {
-			matches[strings.ToLower(canonical)] = true
+			matches[upstreamModelName(canonical)] = true
 		}
 		for _, source := range value.Sources {
 			if route, ok := routesByID[source.RouteID]; ok {
 				discovered := route.payload.(discoveredRoute)
 				if discovered.ExternalID != "" {
-					matches[strings.ToLower(discovered.ExternalID)] = true
+					matches[upstreamModelName(discovered.ExternalID)] = true
 				}
 				catalog.Rows = append(catalog.Rows, route)
 				continue
@@ -146,7 +148,7 @@ func buildWorkspaceCatalog(owner entry, raw map[sectionID]json.RawMessage, provi
 		// Callers without a scope still receive the complete catalog.
 		for _, row := range models.Discovered {
 			route := row.payload.(discoveredRoute)
-			if len(showAll) == 0 || showAll[0] || matches[strings.ToLower(route.ExternalID)] {
+			if len(showAll) == 0 || showAll[0] || matches[upstreamModelName(route.ExternalID)] {
 				catalog.Candidates = append(catalog.Candidates, row)
 			}
 		}
@@ -217,6 +219,15 @@ func buildWorkspaceCatalog(owner entry, raw map[sectionID]json.RawMessage, provi
 		return workspaceCatalog{}, fmt.Errorf("workspace owner %q has no typed model payload", owner.key)
 	}
 	return workspaceCatalog{}, fmt.Errorf("unsupported workspace owner %q", owner.key)
+}
+
+// upstreamModelName drops the vendor and tier, so every offer of one model is
+// suggested as a source for it.
+func upstreamModelName(id string) string {
+	if name, ok := modelgraph.ParseUpstreamName(modelgraph.UpstreamModelID(id)); ok {
+		return name.Model
+	}
+	return strings.ToLower(id)
 }
 
 func connectionEvidenceAllowsRoute(evidence connectionModelEvidence) bool {
