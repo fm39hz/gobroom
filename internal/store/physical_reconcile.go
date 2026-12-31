@@ -13,11 +13,15 @@ import (
 )
 
 type PhysicalReconcileResult struct {
-	Created            int      `json:"created"`
-	Assigned           int      `json:"assigned"`
-	Retired            int      `json:"retired"`
-	Unresolved         int      `json:"unresolved"`
-	Missing            int      `json:"missing"`
+	Created    int `json:"created"`
+	Assigned   int `json:"assigned"`
+	Retired    int `json:"retired"`
+	Unresolved int `json:"unresolved"`
+	Missing    int `json:"missing"`
+	// Skipped counts unbound routes that stay in the catalog without a Physical
+	// model: delisted ones, batch and TEE tiers, router targets, and further
+	// offers of a model name that another Physical already has.
+	Skipped            int      `json:"skipped"`
 	Total              int      `json:"total"`
 	UnresolvedRouteIDs []string `json:"unresolvedRouteIds,omitempty"`
 	MissingRouteIDs    []string `json:"missingRouteIds,omitempty"`
@@ -49,6 +53,10 @@ func reconcilePhysicalModelsTx(tx *sql.Tx) (PhysicalReconcileResult, error) {
 		return result, err
 	}
 	result.Total = len(routes)
+	names := newRouteNames(routes)
+	if result.Retired, err = refreshAutomaticModels(tx, routes, names); err != nil {
+		return result, err
+	}
 	bound := make(map[string]bool)
 	provisional := make(map[string][]string)
 	confirmed := make(map[string]bool)
@@ -99,17 +107,47 @@ func reconcilePhysicalModelsTx(tx *sql.Tx) (PhysicalReconcileResult, error) {
 	sort.Strings(result.MissingRouteIDs)
 	result.Missing = len(result.MissingRouteIDs)
 
+	// Groups are named before singletons, so the shared model gets the plain name.
+	grouped := make(map[string]bool)
 	for _, route := range routes {
-		if !bound[route.ID] && strings.TrimSpace(route.ProviderNodeID) != "" {
-			assigned, created, err := assignQualifiedRoute(tx, route, groups)
-			if err != nil {
-				return result, fmt.Errorf("reconcile route %q: %w", route.ID, err)
+		if bound[route.ID] || strings.TrimSpace(route.ProviderNodeID) == "" {
+			continue
+		}
+		canonical := names.canonical(route)
+		skip := names.skip(route)
+		if !skip && canonical != "" && len(groups[canonical]) == 0 {
+			if skip, err = physicalNameTaken(tx, displayName(route.ExternalID)); err != nil {
+				return result, err
 			}
-			if assigned {
-				result.Assigned++
-				if created {
-					result.Created++
-				}
+		}
+		if skip {
+			grouped[route.ID] = true
+			result.Skipped++
+			continue
+		}
+		assigned, created, err := assignQualifiedRoute(tx, route, canonical, groups)
+		if err != nil {
+			return result, fmt.Errorf("reconcile route %q: %w", route.ID, err)
+		}
+		if assigned {
+			grouped[route.ID] = true
+			result.Assigned++
+			if created {
+				result.Created++
+			}
+		}
+	}
+	for _, route := range routes {
+		if grouped[route.ID] {
+			continue
+		}
+		if !bound[route.ID] && strings.TrimSpace(route.ExternalID) != "" && strings.TrimSpace(route.ProviderNodeID) != "" {
+			taken, err := physicalNameTaken(tx, displayName(route.ExternalID))
+			if err != nil {
+				return result, err
+			}
+			if taken {
+				result.Skipped++
 				continue
 			}
 		}
@@ -165,7 +203,7 @@ var qualifiedIdentitySource = "modelgraph:identity-rule:" + modelgraph.Qualified
 
 func qualifiedIdentityEvidence(evidence []kernel.Evidence) string {
 	for _, item := range evidence {
-		if item.Source == qualifiedIdentitySource {
+		if strings.HasPrefix(item.Source, qualifiedIdentityPrefix) {
 			return item.Note
 		}
 	}
@@ -173,13 +211,11 @@ func qualifiedIdentityEvidence(evidence []kernel.Evidence) string {
 }
 
 // assignQualifiedRoute joins an unbound route to the automatic Physical model
-// for its vendor-qualified upstream ID, creating that model when none exists.
-// It declines, leaving the route to the singleton path, when the ID carries no
-// qualified identity, when a split left several candidates, or when an operator
+// for its canonical identity, creating that model when none exists. It declines,
+// leaving the route to the singleton path, when the ID resolves to no identity, when a split left several candidates, or when an operator
 // edited the model after the route was cataloged and so may have removed it.
-func assignQualifiedRoute(tx *sql.Tx, route DiscoveredRoute, groups map[string][]string) (assigned, created bool, err error) {
-	canonical, ok := modelgraph.QualifiedIdentity(modelgraph.UpstreamModelID(route.ExternalID))
-	if !ok || len(groups[canonical]) > 1 {
+func assignQualifiedRoute(tx *sql.Tx, route DiscoveredRoute, canonical string, groups map[string][]string) (assigned, created bool, err error) {
+	if canonical == "" || len(groups[canonical]) > 1 {
 		return false, false, nil
 	}
 	now := time.Now().UTC()
@@ -187,7 +223,7 @@ func assignQualifiedRoute(tx *sql.Tx, route DiscoveredRoute, groups map[string][
 		Source: qualifiedIdentitySource, ObservedAt: now, Note: canonical,
 	}}}
 	if len(groups[canonical]) == 0 {
-		name, err := availableModelName(tx, canonical)
+		name, err := availableModelName(tx, displayName(route.ExternalID), canonical)
 		if err != nil {
 			return false, false, err
 		}
@@ -256,27 +292,49 @@ func availablePhysicalName(tx *sql.Tx, route DiscoveredRoute) (string, error) {
 	if prefix == "" {
 		prefix = route.ProviderNodeID
 	}
-	return availableModelName(tx, prefix+"/"+route.ExternalID)
+	return availableModelName(tx, displayName(route.ExternalID), prefix+"/"+route.ExternalID)
 }
 
-func availableModelName(tx *sql.Tx, base string) (string, error) {
-	name := base
-	for suffix := 2; ; suffix++ {
+func displayName(externalID string) string {
+	if name, ok := modelgraph.ParseUpstreamName(modelgraph.UpstreamModelID(externalID)); ok {
+		return name.Display()
+	}
+	return externalID
+}
+
+// physicalNameTaken guards the rule that one model name has one Physical model.
+// Whether a further offer belongs to it is the operator's call: the route is
+// suggested as a source there instead of becoming a vendor-prefixed twin.
+func physicalNameTaken(tx *sql.Tx, name string) (taken bool, err error) {
+	err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM physical_models WHERE name=?)`, name).Scan(&taken)
+	return taken, err
+}
+
+// availableModelName prefers the plain name and falls back to the qualified one,
+// numbered if necessary, when a Combo or an ID already uses it.
+func availableModelName(tx *sql.Tx, plain, qualified string) (string, error) {
+	name, base := plain, qualified
+	for suffix := 1; ; suffix++ {
 		var taken bool
 		err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM physical_models WHERE name=? OR id=?
 			UNION ALL SELECT 1 FROM combo_models WHERE name=? OR id=?)`, name, name, name, name).Scan(&taken)
 		if err != nil || !taken {
 			return name, err
 		}
-		name = fmt.Sprintf("%s-%d", base, suffix)
+		if name = base; suffix > 1 {
+			name = fmt.Sprintf("%s-%d", base, suffix)
+		}
 	}
 }
 
+// The unversioned marker predates versioned naming.
 const singletonIdentityEvidence = "modelgraph:unresolved-singleton"
+
+var currentSingletonEvidence = singletonIdentityEvidence + "@" + modelgraph.QualifiedIDRule.Version
 
 func hasSingletonEvidence(evidence []kernel.Evidence) bool {
 	for _, item := range evidence {
-		if item.Source == singletonIdentityEvidence {
+		if item.Source == singletonIdentityEvidence || strings.HasPrefix(item.Source, singletonIdentityEvidence+"@") {
 			return true
 		}
 	}
@@ -316,7 +374,7 @@ func retireProvisionalPhysical(tx *sql.Tx, name string) (bool, error) {
 	marker := &source.Evidence[0]
 	reason := string(modelgraph.IdentityReasonSingleton)
 	original, ok := strings.CutPrefix(marker.Note, reason+":")
-	if marker.Source != singletonIdentityEvidence || !ok || marker.ObservedAt.IsZero() {
+	if !hasSingletonEvidence(source.Evidence[:1]) || !ok || marker.ObservedAt.IsZero() {
 		return false, nil
 	}
 	marker.Note = reason
@@ -341,7 +399,7 @@ func retireProvisionalPhysical(tx *sql.Tx, name string) (bool, error) {
 func singletonPhysicalSource(route DiscoveredRoute) (RouteReference, error) {
 	source := RouteReference{
 		RouteID: route.ID, Fidelity: kernel.FidelityExact,
-		Evidence: []kernel.Evidence{{Source: singletonIdentityEvidence, Note: string(modelgraph.IdentityReasonSingleton)}},
+		Evidence: []kernel.Evidence{{Source: currentSingletonEvidence, Note: string(modelgraph.IdentityReasonSingleton)}},
 	}
 	key := modelgraph.ProviderModelKey{
 		ProviderID: modelgraph.ProviderID(route.ProviderNodeID),

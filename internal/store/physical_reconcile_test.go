@@ -33,7 +33,7 @@ func TestReconcileRetiresOnlyUntouchedProvisionalModels(t *testing.T) {
 	owner := PhysicalModel{Name: "manual", Enabled: true}
 	protected := make(map[string]PhysicalModel)
 	for _, id := range ids {
-		model, err := s.PhysicalModel("one/" + id)
+		model, err := s.PhysicalModel(id)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -81,7 +81,7 @@ func TestReconcileRetiresOnlyUntouchedProvisionalModels(t *testing.T) {
 		t.Fatalf("result=%+v err=%v", result, err)
 	}
 	for _, id := range []string{"alias", "exact"} {
-		if _, err := s.PhysicalModel("one/" + id); !errors.Is(err, sql.ErrNoRows) {
+		if _, err := s.PhysicalModel(id); !errors.Is(err, sql.ErrNoRows) {
 			t.Fatalf("retired %q: %v", id, err)
 		}
 	}
@@ -138,10 +138,14 @@ func TestReconcilePhysicalModelsPreservesBindings(t *testing.T) {
 		t.Fatal(err)
 	}
 	result, err := s.ReconcilePhysicalModels()
-	if err != nil || result.Total != 3 || result.Created != 2 || result.Assigned != 2 || result.Unresolved != 2 {
+	if err != nil || result.Total != 3 || result.Created != 1 || result.Assigned != 1 || result.Skipped != 1 || result.Unresolved != 1 {
 		t.Fatalf("result=%+v err=%v", result, err)
 	}
-	for name, id := range map[string]string{"one/same-2": "a-model", "two/same-2": "b-model"} {
+	// The second offer of the name gets no vendor-prefixed twin.
+	if models, err := s.PhysicalModels(); err != nil || len(models) != 2 {
+		t.Fatalf("models=%+v err=%v", models, err)
+	}
+	for name, id := range map[string]string{"same": "a-model"} {
 		model, err := s.PhysicalModel(name)
 		if err != nil || model.Discoverable || !model.Enabled || len(model.Sources) != 1 ||
 			model.Sources[0].RouteID != id || model.Sources[0].Fidelity != kernel.FidelityExact ||
@@ -163,8 +167,8 @@ func TestReconcilePhysicalModelsPreservesBindings(t *testing.T) {
 		t.Fatal(err)
 	}
 	result, err = s.ReconcilePhysicalModels()
-	if err != nil || result.Created != 0 || result.Assigned != 0 || result.Missing != 1 || result.Unresolved != 2 ||
-		!reflect.DeepEqual(result.UnresolvedRouteIDs, []string{"a-model", "b-model"}) ||
+	if err != nil || result.Created != 0 || result.Assigned != 0 || result.Missing != 1 || result.Unresolved != 1 ||
+		!reflect.DeepEqual(result.UnresolvedRouteIDs, []string{"a-model"}) ||
 		!reflect.DeepEqual(result.MissingRouteIDs, []string{"manual"}) {
 		t.Fatalf("repeat result=%+v err=%v", result, err)
 	}
@@ -249,36 +253,40 @@ func TestReconcileGroupsQualifiedIDsAcrossProviders(t *testing.T) {
 	add("a-bare", "a", "glm-5.3")
 	add("b-glm", "b", "Z-AI/glm-5.3")
 	add("b-bare", "b", "glm-5.3")
-	reconcile(4, 5) // the shared ID, its distinct tier, and two unmergeable bare IDs
-	if got := routes("z-ai/glm-5.3"); !reflect.DeepEqual(got, []string{"a-glm", "b-glm"}) {
+	add("a-batch", "a", "z-ai/glm-5.3:batch")
+	add("a-router", "a", "openrouter/auto")
+	reconcile(2, 5) // the model and its free tier; the batch offer and the router stay in the catalog
+	if got := routes("glm-5.3"); !reflect.DeepEqual(got, []string{"a-bare", "a-glm", "b-glm", "b-bare"}) {
 		t.Fatalf("grouped routes=%v", got)
 	}
 	reconcile(0, 0)
 
 	// A provider added later joins the untouched group under the same ID.
-	before, err := s.PhysicalModel("z-ai/glm-5.3")
+	before, err := s.PhysicalModel("glm-5.3")
 	if err != nil {
 		t.Fatal(err)
 	}
 	add("c-glm", "c", "z-ai/glm-5.3")
 	reconcile(0, 1)
-	after, err := s.PhysicalModel("z-ai/glm-5.3")
-	if err != nil || after.ID != before.ID || len(after.Sources) != 3 {
+	after, err := s.PhysicalModel("glm-5.3")
+	if err != nil || after.ID != before.ID || len(after.Sources) != 5 {
 		t.Fatalf("after=%+v err=%v", after, err)
 	}
 
 	// Removing a source is a correction that the next pass must not undo.
-	after.Sources = after.Sources[:2]
+	after.Sources = after.Sources[:4]
 	if err := s.UpsertPhysicalModel(after); err != nil {
 		t.Fatal(err)
 	}
-	reconcile(1, 1)
-	if got := routes("z-ai/glm-5.3"); !reflect.DeepEqual(got, []string{"a-glm", "b-glm"}) {
+	reconcile(0, 0)
+	if got := routes("glm-5.3"); !reflect.DeepEqual(got, []string{"a-bare", "a-glm", "b-glm", "b-bare"}) {
 		t.Fatalf("removed source was restored: %v", got)
 	}
-	if got := routes("three/z-ai/glm-5.3"); !reflect.DeepEqual(got, []string{"c-glm"}) {
-		t.Fatalf("removed source=%v", got)
+	if models, err := s.PhysicalModels(); err != nil || len(models) != 2 {
+		t.Fatalf("the removed source became its own model: %+v err=%v", models, err)
 	}
+
+	reconcile(0, 0)
 
 	// An edited group still accepts routes cataloged after the edit.
 	add("d-glm", "d", "z-ai/glm-5.3")
@@ -286,7 +294,7 @@ func TestReconcileGroupsQualifiedIDsAcrossProviders(t *testing.T) {
 		t.Fatal(err)
 	}
 	reconcile(0, 1)
-	if got := routes("z-ai/glm-5.3"); !reflect.DeepEqual(got, []string{"a-glm", "b-glm", "d-glm"}) {
+	if got := routes("glm-5.3"); !reflect.DeepEqual(got, []string{"a-bare", "a-glm", "b-glm", "b-bare", "d-glm"}) {
 		t.Fatalf("routes after later provider=%v", got)
 	}
 }

@@ -1,34 +1,110 @@
 package modelgraph
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 )
 
-// QualifiedIDRule identifies the deterministic rule behind QualifiedIdentity.
-// Bump Version when its output changes for any input.
-var QualifiedIDRule = IdentityRuleRef{ID: "qualified-upstream-id", Version: "1"}
+// QualifiedIDRule identifies the deterministic rule behind UpstreamName.
+// Bump Version when its output changes for any input; reconciliation then
+// re-derives the automatic models written by earlier versions.
+var QualifiedIDRule = IdentityRuleRef{ID: "qualified-upstream-id", Version: "3"}
 
-// QualifiedIdentity derives a canonical identity from an upstream ID that is
-// already vendor-qualified, such as "z-ai/glm-5.3". Two providers publishing the
-// same qualified ID name the same vendor's model. Only letter case is folded:
-// tiers, dates, sizes and quantizations stay part of the identity. Bare IDs
-// carry no vendor and floating names ("auto", "latest") name no fixed model, so
-// neither resolves.
-func QualifiedIdentity(id UpstreamModelID) (string, bool) {
-	value := strings.ToLower(strings.TrimSpace(string(id)))
-	vendor, model, ok := strings.Cut(value, "/")
-	if !ok || vendor == "" || model == "" {
-		return "", false
+// Service tiers that catalogs append to a model ID. They sell the same model
+// under different terms.
+const (
+	TierFree  = "free"
+	TierBatch = "batch"
+	TierTEE   = "tee"
+)
+
+// vendorAliases maps alternative namespaces for a vendor's own models.
+var vendorAliases = map[string]string{"grok": "x-ai", "kimi": "moonshotai"}
+
+// claudeDashedVersion matches Anthropic's native spelling of a minor version,
+// such as claude-opus-4-8, but not a trailing date.
+var claudeDashedVersion = regexp.MustCompile(`^(claude-.*\d)-(\d)$`)
+
+// UpstreamName is an upstream model ID split into the parts that decide
+// identity and display. Dates, sizes and quantizations stay in Model.
+type UpstreamName struct {
+	Vendor  string // empty for a bare ID
+	Model   string
+	Tier    string // empty for the standard tier
+	Dynamic bool   // a floating or router-chosen target, not one fixed model
+}
+
+// ParseUpstreamName splits an upstream ID. It reports false for IDs outside the
+// "vendor/model:tier" shape, which stay opaque.
+func ParseUpstreamName(id UpstreamModelID) (UpstreamName, bool) {
+	var name UpstreamName
+	value, floating := strings.CutPrefix(strings.ToLower(strings.TrimSpace(string(id))), "~")
+	vendor, model, qualified := strings.Cut(value, "/")
+	if !qualified {
+		vendor, model = "", value
+	}
+	if model == "" || qualified && vendor == "" {
+		return name, false
 	}
 	for _, char := range vendor + model {
 		if (char < 'a' || char > 'z') && (char < '0' || char > '9') && !strings.ContainsRune("-_.:", char) {
-			return "", false
+			return name, false
 		}
 	}
-	tokens := strings.FieldsFunc(model, func(char rune) bool { return strings.ContainsRune("-_.:", char) })
-	if len(tokens) == 0 || slices.Contains(tokens, "auto") || slices.Contains(tokens, "latest") {
-		return "", false
+	if base, suffix, ok := strings.Cut(model, ":"); ok && base != "" && slices.Contains([]string{TierFree, TierBatch, TierTEE}, suffix) {
+		model, name.Tier = base, suffix
+	} else if base, ok := strings.CutSuffix(model, "-free"); ok && base != "" {
+		model, name.Tier = base, TierFree
 	}
-	return value, true
+	if canonical, ok := vendorAliases[vendor]; ok {
+		vendor = canonical
+	}
+	if vendor == "" || vendor == "anthropic" {
+		model = claudeDashedVersion.ReplaceAllString(model, "$1.$2")
+	}
+	tokens := strings.FieldsFunc(model, func(char rune) bool { return strings.ContainsRune("-_.:", char) })
+	if len(tokens) == 0 {
+		return name, false
+	}
+	name.Vendor, name.Model = vendor, model
+	name.Dynamic = floating || model == "free" || slices.Contains(tokens, "auto") || slices.Contains(tokens, "latest")
+	return name, true
+}
+
+// Display is the name without its vendor. Tiers stay visible because they
+// change what a request costs. Router targets keep their vendor: "auto" alone
+// says nothing about who chooses.
+func (n UpstreamName) Display() string {
+	base := n.Model
+	if n.Router() {
+		base = n.Vendor + "/" + base
+	}
+	return n.withTier(base)
+}
+
+// Router reports whether the ID asks the vendor to choose a model, such as
+// openrouter/auto, instead of naming one.
+func (n UpstreamName) Router() bool {
+	return n.Vendor != "" && (n.Model == "free" || n.Model == "fusion" || strings.HasPrefix(n.Model, "auto"))
+}
+
+// Canonical is the vendor-qualified identity, or empty when the name has no
+// vendor or names no fixed model.
+func (n UpstreamName) Canonical() string {
+	if n.Vendor == "" || n.Model == "" || n.Dynamic {
+		return ""
+	}
+	return n.withTier(n.Vendor + "/" + n.Model)
+}
+
+// Interactive reports whether the tier belongs in ordinary request routing.
+// Batch and TEE offers must be chosen deliberately, never by fallback.
+func (n UpstreamName) Interactive() bool { return n.Tier != TierBatch && n.Tier != TierTEE }
+
+func (n UpstreamName) withTier(base string) string {
+	if n.Tier == "" {
+		return base
+	}
+	return base + ":" + n.Tier
 }

@@ -12,10 +12,18 @@ Physical/Combo IDs flow through store, snapshot compilation, bundle round-trip,
 and rename. Installed CLI/daemon upsert and delete accept stable IDs; a temporary
 installed-CLI create/rename/list/delete sequence passed against the user daemon.
 Catalog refresh and `physical-models reconcile` now create Physical models
-automatically. Sources whose vendor-qualified upstream IDs match exactly
-(ignoring case) share one Physical through the versioned
-`qualified-upstream-id@1` rule; bare IDs and floating `auto`/`latest` names stay
-separate singletons. Removing a source from an automatic group is not undone by
+automatically through the versioned `qualified-upstream-id@3` rule. A name has
+one Physical and never carries a vendor or provider prefix. When a name is
+already taken, for example by a model the operator made, a further offer gets no
+Physical of its own and is suggested under Matches instead. A bare ID joins the
+vendor's model when exactly one vendor in the catalog publishes that name; known
+vendor aliases (`grok`, `kimi`) and Anthropic's dashed versions are folded.
+`:free` offers stay a separate model so that a free group never falls through to
+a paid route. `:batch` and `:tee` offers, router targets such as
+`openrouter/auto`, and delisted routes stay under Discovered only.
+Floating `latest` names stay singletons.
+Reconcile re-derives automatic models from older rule versions, but leaves
+edited or exposed ones alone and keeps the ID of any that a Combo uses. Removing a source from an automatic group is not undone by
 the next pass. Daemon-owned reconcile jobs, provider lifecycle cascade and
 persisted identity overrides remain pending. User management starts
 at Physical; manual role Combos stay independent. This correction changes the
