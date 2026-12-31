@@ -1270,7 +1270,8 @@ func DecodeModelCatalogSnapshot(data []byte) (ModelCatalogSnapshot, error) {
 		if name, ok := metadata["display_name"].(string); ok && strings.TrimSpace(name) != "" {
 			displayName = name
 		}
-		result = append(result, ModelDescriptor{ID: id, DisplayName: displayName, Metadata: metadata})
+		profile, limits := publishedModelEvidence(metadata)
+		result = append(result, ModelDescriptor{ID: id, DisplayName: displayName, Profile: profile, Limits: limits, Metadata: metadata})
 	}
 	return ModelCatalogSnapshot{Models: result, Complete: complete, Evidence: ModelCatalogConnectionObserved}, nil
 }
