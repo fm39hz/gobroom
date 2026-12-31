@@ -182,7 +182,43 @@ func (l Loader) LoadSnapshot(version uint64) (kernel.Snapshot, error) {
 			input.PublicModels = append(input.PublicModels, kernel.PublicModel{Name: row.Name, TargetRef: nodeID, OwnedBy: "gobroom"})
 		}
 	}
+	input.TransformBindings, err = resolveModelScopes(input.TransformBindings, physicalRows, typedComboRows)
+	if err != nil {
+		return kernel.Snapshot{}, err
+	}
 	return kernel.BuildSnapshot(input, version)
+}
+
+// resolveModelScopes maps model-scoped transform bindings onto graph node IDs.
+// Operators address models by name or stable ID, while execution matches scopes
+// by stable ID only; an untranslated name would silently disable the transform.
+// Bindings for models that do not exist yet are kept and stay inert.
+func resolveModelScopes(bindings []kernel.TransformBinding, physical []store.PhysicalModel, combos []store.ComboModel) ([]kernel.TransformBinding, error) {
+	ids := make(map[string]bool, len(physical)+len(combos))
+	byName := make(map[string][]string, len(physical)+len(combos))
+	for _, model := range physical {
+		ids[model.ID] = true
+		byName[model.Name] = append(byName[model.Name], model.ID)
+	}
+	for _, model := range combos {
+		ids[model.ID] = true
+		byName[model.Name] = append(byName[model.Name], model.ID)
+	}
+	resolved := append([]kernel.TransformBinding(nil), bindings...)
+	for index := range resolved {
+		scope := &resolved[index].Scope
+		if scope.Kind != kernel.TransformScopeModel || ids[scope.ID] {
+			continue
+		}
+		switch matches := byName[scope.ID]; len(matches) {
+		case 0:
+		case 1:
+			scope.ID = matches[0]
+		default:
+			return nil, fmt.Errorf("transform binding %q: model name %q is ambiguous; use its stable ID", resolved[index].ID, scope.ID)
+		}
+	}
+	return resolved, nil
 }
 
 func combineHealthGeneration(parts ...string) string {

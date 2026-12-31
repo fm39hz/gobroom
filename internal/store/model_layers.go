@@ -360,6 +360,9 @@ func upsertPhysicalModelTx(tx physicalModelExecutor, item PhysicalModel) error {
 		if _, err := tx.Exec(`UPDATE physical_model_sources SET physical_name=? WHERE physical_name=?`, item.Name, priorName); err != nil {
 			return err
 		}
+		if err := renameTransformModelScope(tx, priorName, item.Name); err != nil {
+			return err
+		}
 	}
 	if err := kernel.ValidateLossPolicy(item.LossPolicy); err != nil {
 		return fmt.Errorf("physical model %q loss policy: %w", item.Name, err)
@@ -584,6 +587,9 @@ func (s *Store) UpsertComboModel(item ComboModel) error {
 			return err
 		}
 		if _, err := tx.Exec(`UPDATE combo_model_members SET combo_name=? WHERE combo_name=?`, item.Name, priorName); err != nil {
+			return err
+		}
+		if err := renameTransformModelScope(tx, priorName, item.Name); err != nil {
 			return err
 		}
 	}

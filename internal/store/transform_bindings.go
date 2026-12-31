@@ -89,3 +89,10 @@ VALUES(?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)
 ON CONFLICT(id) DO UPDATE SET transform_kind=excluded.transform_kind,transform_id=excluded.transform_id,contract_version=excluded.contract_version,enabled=excluded.enabled,scope_kind=excluded.scope_kind,scope_id=excluded.scope_id,ordering=excluded.ordering,failure_mode=excluded.failure_mode,options_json=excluded.options_json,updated_at=CURRENT_TIMESTAMP`, binding.ID, binding.TransformRef.Kind, binding.TransformRef.ID, binding.TransformRef.ContractVersion, boolInt(binding.Enabled), binding.Scope.Kind, binding.Scope.ID, binding.Order, binding.FailureMode, options)
 	return err
 }
+
+// renameTransformModelScope keeps name-addressed bindings attached to a model
+// across a display rename. Bindings addressed by stable ID need no change.
+func renameTransformModelScope(executor transformBindingExecutor, from, to string) error {
+	_, err := executor.Exec(`UPDATE transform_bindings SET scope_id=?,updated_at=CURRENT_TIMESTAMP WHERE scope_kind=? AND scope_id=?`, to, kernel.TransformScopeModel, from)
+	return err
+}

@@ -260,7 +260,9 @@ example ref and options with those declared by its module):
 
 The CLI accepts one typed JSON object, rejects unknown fields and input over
 1 MiB, and preserves option numbers through IPC. The daemon remains authoritative
-for catalog/schema/scope validation and activation. Registration alone does not
+for catalog/schema/scope validation and activation. A `model` scope ID is a
+Physical or Combo name, or its stable ID; a name-scoped binding follows the model
+across a rename. Registration alone does not
 enable a transform; bindings survive restart. Canonical content and operation
 inputs may change only under declared effects; artifact ownership, opaque
 provenance and daemon-owned facts remain protected.
