@@ -14,8 +14,8 @@ func TestCloneRequestIsolatesNestedTransformMutation(t *testing.T) {
 			Content:   []any{map[string]any{"type": "text", "text": "original"}},
 			ToolCalls: []ToolCall{{ID: "call-1", Arguments: map[string]any{"nested": []any{"original"}}, ProviderData: json.RawMessage(`{"sig":"x"}`)}},
 		}},
-		Prompt: PromptPlan{Layers: []PromptLayer{{Origin: PromptInline, Parts: []ContentPart{{Type: "text", Text: "prompt", Metadata: map[string]any{"tags": []any{"original"}}}}}}},
-		Raw:    map[string]any{"options": map[string]any{"temperature": 0.5}},
+		Prompt:    PromptPlan{Layers: []PromptLayer{{Origin: PromptInline, Parts: []ContentPart{{Type: "text", Text: "prompt", Metadata: map[string]any{"tags": []any{"original"}}}}}}},
+		Raw:       map[string]any{"options": map[string]any{"temperature": 0.5}},
 		Artifacts: []extensions.ArtifactRef{{TypeRef: extensions.Ref{Kind: extensions.ArtifactKind, ID: "fixture", ContractVersion: 1}, Owner: extensions.ArtifactOwner{Domain: "provider"}, ReplayScope: extensions.ArtifactReplayRequest, Sensitivity: extensions.ArtifactPrivate, MediaType: "application/json", Value: json.RawMessage(`{"value":"original"}`), SizeBytes: int64(len(`{"value":"original"}`))}},
 	}
 	branch := CloneRequest(request)

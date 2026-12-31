@@ -10,8 +10,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
- "sort"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -1277,7 +1277,7 @@ func (d *Daemon) handleIPC(ctx context.Context, request IPCRequest) IPCResponse 
 			ConnectionID     string   `json:"connectionID"`
 			ModelIDs         []string `json:"modelIDs"`
 			EntitlementsOnly bool     `json:"entitlementsOnly"`
- Reconcile bool `json:"reconcile"`
+			Reconcile        bool     `json:"reconcile"`
 		}
 		if err := decodeParams(request.Params, &input); err != nil {
 			return fail(request, err.Error())
@@ -1900,8 +1900,12 @@ func (d *Daemon) handleIPC(ctx context.Context, request IPCRequest) IPCResponse 
 			return fail(request, err.Error())
 		}
 		stored, err := d.store.PhysicalModel(item.ID)
-		if item.ID == "" { stored, err = d.store.PhysicalModel(item.Name) }
-		if err != nil { return fail(request, err.Error()) }
+		if item.ID == "" {
+			stored, err = d.store.PhysicalModel(item.Name)
+		}
+		if err != nil {
+			return fail(request, err.Error())
+		}
 		if _, err := d.server.Reload(); err != nil {
 			return fail(request, err.Error())
 		}
@@ -1944,8 +1948,12 @@ func (d *Daemon) handleIPC(ctx context.Context, request IPCRequest) IPCResponse 
 			return fail(request, err.Error())
 		}
 		stored, err := d.store.ComboModel(item.ID)
-		if item.ID == "" { stored, err = d.store.ComboModel(item.Name) }
-		if err != nil { return fail(request, err.Error()) }
+		if item.ID == "" {
+			stored, err = d.store.ComboModel(item.Name)
+		}
+		if err != nil {
+			return fail(request, err.Error())
+		}
 		if _, err := d.server.Reload(); err != nil {
 			return fail(request, err.Error())
 		}

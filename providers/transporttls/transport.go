@@ -96,10 +96,10 @@ func (t *managedTransport) RoundTrip(request *http.Request) (*http.Response, err
 	}
 	converted := fromFingerprintResponse(response, request)
 	converted.Body = &activeBody{
-		ReadCloser:      converted.Body,
-		release:         release,
+		ReadCloser:         converted.Body,
+		release:            release,
 		fingerprintTrailer: response.Trailer,
-		responseTrailer: converted.Trailer,
+		responseTrailer:    converted.Trailer,
 	}
 	return converted, nil
 }

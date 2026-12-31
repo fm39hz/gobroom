@@ -421,8 +421,8 @@ func configApplyCommand() *cobra.Command {
 }
 func routeExplainCommand() *cobra.Command {
 	var model, requestClass, sessionID, requestFile, requestPath string
- var minContext int64
- var exactEffort bool
+	var minContext int64
+	var exactEffort bool
 	cmd := &cobra.Command{Use: "route-explain", Short: "explain route order and optional request compatibility", RunE: func(cmd *cobra.Command, _ []string) error {
 		params := map[string]any{"model": model, "requestClass": requestClass, "sessionID": sessionID}
 		if minContext < 0 || (requestFile == "" && (minContext > 0 || exactEffort)) {
