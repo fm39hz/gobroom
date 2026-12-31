@@ -102,7 +102,7 @@ func (s *Store) DiscoveredRoutes(providerNodeID string) ([]DiscoveredRoute, erro
 }
 
 func discoveredRoutes(db physicalModelReader, providerNodeID string) ([]DiscoveredRoute, error) {
-	query := `SELECT m.id,COALESCE(m.provider_node_id,''),COALESCE(n.prefix,''),m.kind,m.external_id,m.display_name,m.capabilities_json,m.limits_json,m.enabled,COALESCE(m.last_seen_at,'')
+	query := `SELECT m.id,COALESCE(m.provider_node_id,''),COALESCE(n.prefix,''),m.kind,m.external_id,m.display_name,m.capabilities_json,m.limits_json,m.overrides_json,m.enabled,COALESCE(m.last_seen_at,'')
 FROM model_catalog m LEFT JOIN provider_nodes n ON n.id=m.provider_node_id
 WHERE m.provider_node_id IS NOT NULL AND m.kind IN ('discovered','custom')`
 	args := []any{}
@@ -119,14 +119,15 @@ WHERE m.provider_node_id IS NOT NULL AND m.kind IN ('discovered','custom')`
 	var result []DiscoveredRoute
 	for rows.Next() {
 		var item DiscoveredRoute
-		var caps, limits string
+		var caps, limits, overrides string
 		var enabled int
-		if err := rows.Scan(&item.ID, &item.ProviderNodeID, &item.ProviderPrefix, &item.Kind, &item.ExternalID, &item.DisplayName, &caps, &limits, &enabled, &item.LastSeenAt); err != nil {
+		if err := rows.Scan(&item.ID, &item.ProviderNodeID, &item.ProviderPrefix, &item.Kind, &item.ExternalID, &item.DisplayName, &caps, &limits, &overrides, &enabled, &item.LastSeenAt); err != nil {
 			return nil, err
 		}
 		if err := decodeJSON(caps, &item.Profile); err != nil {
 			return nil, fmt.Errorf("route %q profile: %w", item.ID, err)
 		}
+		item.Profile = withCapabilityOverrides(item.Profile, overrides)
 		if err := decodeJSON(limits, &item.Limits); err != nil {
 			return nil, fmt.Errorf("route %q limits: %w", item.ID, err)
 		}

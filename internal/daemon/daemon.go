@@ -1852,6 +1852,14 @@ func (d *Daemon) handleIPC(ctx context.Context, request IPCRequest) IPCResponse 
 			return fail(request, err.Error())
 		}
 		return success(request, items)
+	case "models.set_capability":
+		if err := d.store.SetModelCapability(stringParam(request.Params, "id"), stringParam(request.Params, "capability"), kernel.SupportState(stringParam(request.Params, "state"))); err != nil {
+			return fail(request, err.Error())
+		}
+		if _, err := d.server.Reload(); err != nil {
+			return fail(request, "model capability saved; reload failed: "+err.Error())
+		}
+		return success(request, map[string]string{"id": stringParam(request.Params, "id")})
 	case "physical_models.reconcile":
 		report, err := d.store.ReconcilePhysicalModels()
 		if err != nil {

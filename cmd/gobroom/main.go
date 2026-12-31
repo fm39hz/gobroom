@@ -261,7 +261,16 @@ func resourceCommands() []*cobra.Command {
 	custom.Flags().StringVar(&externalID, "external-id", "", "upstream model ID")
 	custom.Flags().StringVar(&displayName, "display-name", "", "display name")
 	custom.Flags().StringArrayVar(&modelConnectionIDs, "connection-id", nil, "connection ID assigned to this custom model (repeat to assign multiple accounts)")
-	models.AddCommand(custom, idCommand("delete", "delete catalog model", "custom_models.delete", "id", &modelID))
+	var capabilityName, capabilityState string
+	capability := &cobra.Command{Use: "set-capability", Short: "assert what a route supports when its provider publishes nothing", Long: "Record your own evidence for one route capability. It takes precedence over provider metadata and survives catalog refresh. Use --state unknown to withdraw it.", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
+		return invoke("models.set_capability", map[string]any{"id": modelID, "capability": capabilityName, "state": capabilityState})
+	}}
+	capability.Flags().StringVar(&modelID, "id", "", "catalog route ID")
+	capability.Flags().StringVar(&capabilityName, "capability", "tools.function", "tools.function, reasoning, input.image, input.audio, input.video or input.pdf")
+	capability.Flags().StringVar(&capabilityState, "state", "", "native, unsupported or unknown")
+	_ = capability.MarkFlagRequired("id")
+	_ = capability.MarkFlagRequired("state")
+	models.AddCommand(custom, capability, idCommand("delete", "delete catalog model", "custom_models.delete", "id", &modelID))
 
 	physical := &cobra.Command{Use: "physical-models", Short: "manage physical model identities"}
 	var physicalID, physicalName, physicalPolicy, physicalPolicyOptions string

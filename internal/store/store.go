@@ -1538,7 +1538,7 @@ const (
 )
 
 func (s *Store) Models() ([]Model, error) {
-	rows, err := s.DB.Query(`SELECT id,COALESCE(provider_node_id,''),kind,external_id,display_name,capabilities_json,limits_json FROM model_catalog WHERE enabled=1 ORDER BY display_name`)
+	rows, err := s.DB.Query(`SELECT id,COALESCE(provider_node_id,''),kind,external_id,display_name,capabilities_json,limits_json,overrides_json FROM model_catalog WHERE enabled=1 ORDER BY display_name`)
 	if err != nil {
 		return nil, err
 	}
@@ -1546,11 +1546,12 @@ func (s *Store) Models() ([]Model, error) {
 	var result []Model
 	for rows.Next() {
 		var m Model
-		var caps, limits string
-		if err := rows.Scan(&m.ID, &m.NodeID, &m.Kind, &m.ExternalID, &m.DisplayName, &caps, &limits); err != nil {
+		var caps, limits, overrides string
+		if err := rows.Scan(&m.ID, &m.NodeID, &m.Kind, &m.ExternalID, &m.DisplayName, &caps, &limits, &overrides); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal([]byte(caps), &m.Profile)
+		m.Profile = withCapabilityOverrides(m.Profile, overrides)
 		_ = json.Unmarshal([]byte(limits), &m.Limits)
 		result = append(result, m)
 	}
@@ -1606,7 +1607,7 @@ func (r RouteRecord) DefinitionRef() extensions.Ref {
 
 func (s *Store) Routes() ([]RouteRecord, error) {
 	rows, err := s.DB.Query(`SELECT m.id,COALESCE(m.provider_node_id,''),COALESCE(n.prefix,''),COALESCE(n.protocol,''),COALESCE(n.definition_id,''),COALESCE(n.definition_contract_version,1),COALESCE(n.base_url,''),COALESCE(n.auth_mode,''),COALESCE(n.models_path,'/models'),m.external_id,m.enabled,
-	COALESCE(c.id,''),COALESCE(c.credential_type,''),COALESCE(c.priority,100),COALESCE(cr.revision,''),COALESCE(cp.revision,''),COALESCE(m.capabilities_json,'{}'),COALESCE(m.limits_json,'{}')
+	COALESCE(c.id,''),COALESCE(c.credential_type,''),COALESCE(c.priority,100),COALESCE(cr.revision,''),COALESCE(cp.revision,''),COALESCE(m.capabilities_json,'{}'),COALESCE(m.limits_json,'{}'),COALESCE(m.overrides_json,'{}')
 FROM model_catalog m LEFT JOIN provider_nodes n ON n.id=m.provider_node_id
 LEFT JOIN connections c ON c.provider_node_id=m.provider_node_id AND c.enabled=1
 LEFT JOIN connection_credential_revisions cr ON cr.connection_id=c.id
@@ -1622,14 +1623,15 @@ WHERE m.enabled=1 AND ((m.kind='custom' AND assignment.connection_id IS NOT NULL
 	for rows.Next() {
 		var r RouteRecord
 		var enabled int
-		var capabilities, limits, modelsPath, credentialRevision, principalRevision string
+		var capabilities, limits, overrides, modelsPath, credentialRevision, principalRevision string
 		var modelID string
-		if err := rows.Scan(&modelID, &r.NodeID, &r.Prefix, &r.Protocol, &r.DefinitionID, &r.DefinitionContractVersion, &r.BaseURL, &r.AuthMode, &modelsPath, &r.ExternalModel, &enabled, &r.CredentialID, &r.CredentialType, &r.Priority, &credentialRevision, &principalRevision, &capabilities, &limits); err != nil {
+		if err := rows.Scan(&modelID, &r.NodeID, &r.Prefix, &r.Protocol, &r.DefinitionID, &r.DefinitionContractVersion, &r.BaseURL, &r.AuthMode, &modelsPath, &r.ExternalModel, &enabled, &r.CredentialID, &r.CredentialType, &r.Priority, &credentialRevision, &principalRevision, &capabilities, &limits, &overrides); err != nil {
 			return nil, err
 		}
 		r.ID = modelID
 		r.Enabled = enabled == 1
 		_ = json.Unmarshal([]byte(capabilities), &r.Profile)
+		r.Profile = withCapabilityOverrides(r.Profile, overrides)
 		_ = json.Unmarshal([]byte(limits), &r.Limits)
 		r.ProviderGeneration = configGeneration(r.NodeID, r.BaseURL, r.Protocol, r.DefinitionID, fmt.Sprint(r.DefinitionContractVersion), r.AuthMode, modelsPath)
 		r.ConnectionGeneration = configGeneration(r.CredentialID, r.CredentialType, principalRevision)
@@ -1755,7 +1757,8 @@ func upsertCatalogModelTx(tx *sql.Tx, input UpsertCatalogModelInput) error {
 	if _, err = tx.Exec(`INSERT INTO model_catalog(id,provider_node_id,kind,external_id,display_name,capabilities_json,limits_json,overrides_json,raw_json,enabled,last_seen_at,updated_at)
 VALUES(?,?,?,?,?,?,?,?,?,1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
 ON CONFLICT(id) DO UPDATE SET provider_node_id=excluded.provider_node_id,kind=excluded.kind,external_id=excluded.external_id,
-display_name=excluded.display_name,capabilities_json=excluded.capabilities_json,limits_json=excluded.limits_json,overrides_json=excluded.overrides_json,
+display_name=excluded.display_name,capabilities_json=excluded.capabilities_json,limits_json=excluded.limits_json,
+overrides_json=CASE WHEN excluded.overrides_json='null' THEN model_catalog.overrides_json ELSE excluded.overrides_json END,
 raw_json=excluded.raw_json,enabled=1,updated_at=CURRENT_TIMESTAMP`, input.ID, input.ProviderNodeID, input.Kind, input.ExternalID, input.DisplayName, string(caps), string(limits), string(overrides), string(raw)); err != nil {
 		return err
 	}

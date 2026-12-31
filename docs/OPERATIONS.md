@@ -9,6 +9,23 @@ after installation. It exercises the installed client's temporary IPC workflow
 while a fake external callback is held, then checks stale rejection, privacy,
 serving and restart. It does not replace credentials on the real daemon.
 
+
+## Route capabilities
+
+A request that carries tools or non-text input is only sent to routes with
+native evidence for it. Catalog refresh reads `supported_parameters`,
+`architecture.input_modalities` and `context_length` when a provider publishes
+them. Providers that publish nothing leave the capability unknown, so those
+routes are skipped; assert what you have verified yourself:
+
+```sh
+gobroom models set-capability --id ROUTE_ID --capability tools.function --state native
+gobroom route-explain --model NAME --request-file request.json   # why a route is skipped
+```
+
+An assertion overrides provider metadata and survives refresh. `--state unknown`
+withdraws it.
+
 ## Default paths
 
 | Item | Default |
