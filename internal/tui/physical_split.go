@@ -1,23 +1,17 @@
 package tui
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 
-	"charm.land/bubbletea/v2"
+	tea "charm.land/bubbletea/v2"
+	"github.com/fm39hz/gobroom/internal/control"
 )
 
-type physicalSplitDraft struct {
-	Source                 string        `json:"source"`
-	ExpectedSourceRevision string        `json:"expectedSourceRevision"`
-	Target                 physicalModel `json:"target"`
-}
-
-type physicalSplitResult struct {
-	Source physicalModel `json:"source"`
-	Target physicalModel `json:"target"`
-}
+type (
+	physicalSplitDraft  = control.PhysicalSplitDraft
+	physicalSplitResult = control.PhysicalSplitResult
+)
 
 type physicalSplitPreviewMsg struct {
 	workspace *mainWorkspace
@@ -29,15 +23,7 @@ type physicalSplitPreviewMsg struct {
 
 func splitDraftParams(draft physicalSplitDraft, target physicalModel) (map[string]any, error) {
 	draft.Target = target
-	data, err := json.Marshal(draft)
-	if err != nil {
-		return nil, err
-	}
-	var params map[string]any
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.UseNumber()
-	err = decoder.Decode(&params)
-	return params, err
+	return control.EncodeParams(draft)
 }
 
 func (m *app) beginPhysicalSplit() tea.Cmd {

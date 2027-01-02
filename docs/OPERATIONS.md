@@ -142,7 +142,7 @@ starting the accept loop. `make install-all` waits for a successful CLI `status`
 request before reporting the restarted daemon ready.
 
 IPC uses versioned HTTP/JSON framing on the Unix socket (`POST /ipc/v1`). CLI
-and TUI use `CallIPC`; its context applies to dialing, writing and reading the
+and TUI use `control.Do`; its context applies to dialing, writing and reading the
 reply. Canceling the client request cancels the daemon handler. IPC shutdown
 closes partial connections and drains active handlers before closing SQLite.
 Handlers are required to honor cancellation; the daemon waits for their return.

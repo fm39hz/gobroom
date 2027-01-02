@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fm39hz/gobroom/internal/control"
 	"github.com/fm39hz/gobroom/internal/store"
 )
 
@@ -181,12 +182,12 @@ func TestIPCRejectsInvalidOrOversizedEnvelopeBeforeDispatch(t *testing.T) {
 	}{
 		{"invalid", "{", 1, http.StatusBadRequest},
 		{"multiple", `{"id":"a","method":"status"} {"id":"b","method":"status"}`, -1, http.StatusBadRequest},
-		{"oversized", `{}`, maxIPCMessageBytes + 1, http.StatusRequestEntityTooLarge},
+		{"oversized", `{}`, control.MaxMessageBytes + 1, http.StatusRequestEntityTooLarge},
 	} {
 		t.Run(fixture.name, func(t *testing.T) {
 			calls := 0
 			server := NewIPCServer("unused", func(context.Context, IPCRequest) IPCResponse { calls++; return IPCResponse{OK: true} })
-			request := httptest.NewRequest(http.MethodPost, ipcEndpointPath, strings.NewReader(fixture.body))
+			request := httptest.NewRequest(http.MethodPost, control.EndpointPath, strings.NewReader(fixture.body))
 			if fixture.length >= 0 {
 				request.ContentLength = fixture.length
 			}

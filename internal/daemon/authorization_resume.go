@@ -9,18 +9,6 @@ import (
 	"github.com/fm39hz/gobroom/internal/store"
 )
 
-type AuthorizationSetupStartMode string
-
-const (
-	AuthorizationSetupNew    AuthorizationSetupStartMode = "new"
-	AuthorizationSetupResume AuthorizationSetupStartMode = "resume"
-)
-
-type AuthorizationSetupStartInput struct {
-	ConnectionID string                      `json:"connectionID"`
-	Mode         AuthorizationSetupStartMode `json:"mode,omitempty"`
-}
-
 // Reattachment observes the existing owner, never transfers ownership of the
 // running provider call to the resuming frontend. Background poll/await work
 // leaves its published instructions immediately observable.

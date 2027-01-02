@@ -444,9 +444,16 @@ func (s *Store) migrateCustomModelAssignments() error {
 }
 
 type ProviderNode struct {
-	ID, Name, BaseURL, Protocol, DefinitionID, Prefix, ModelsPath, AuthMode string
-	DefinitionContractVersion                                               uint64 `json:"definitionContractVersion"`
-	Enabled                                                                 bool
+	ID                        string `json:"id"`
+	Name                      string `json:"name"`
+	BaseURL                   string `json:"baseUrl"`
+	Protocol                  string `json:"protocol"`
+	DefinitionID              string `json:"definitionId"`
+	Prefix                    string `json:"prefix"`
+	ModelsPath                string `json:"modelsPath"`
+	AuthMode                  string `json:"authMode"`
+	DefinitionContractVersion uint64 `json:"definitionContractVersion"`
+	Enabled                   bool   `json:"enabled"`
 }
 
 func (n ProviderNode) DefinitionRef() extensions.Ref {
@@ -454,20 +461,30 @@ func (n ProviderNode) DefinitionRef() extensions.Ref {
 }
 
 type ConnectionRecord struct {
-	ID, ProviderNodeID, Name, Email, CredentialType string
-	Priority                                        int
-	Enabled                                         bool
+	ID             string `json:"id"`
+	ProviderNodeID string `json:"providerNodeId"`
+	Name           string `json:"name"`
+	Email          string `json:"email"`
+	CredentialType string `json:"credentialType"`
+	Priority       int    `json:"priority"`
+	Enabled        bool   `json:"enabled"`
 }
 
 type CreateConnectionInput struct {
-	ProviderNodeID, Name, CredentialType, Secret string
-	Priority                                     int
+	ProviderNodeID string `json:"providerNodeId,omitempty"`
+	Name           string `json:"name,omitempty"`
+	CredentialType string `json:"credentialType,omitempty"`
+	Secret         string `json:"secret,omitempty"`
+	Priority       int    `json:"priority,omitempty"`
 }
 
 type UpdateConnectionInput struct {
-	ID, Name, CredentialType, Secret string
-	Priority                         int
-	Enabled                          *bool
+	ID             string `json:"id,omitempty"`
+	Name           string `json:"name,omitempty"`
+	CredentialType string `json:"credentialType,omitempty"`
+	Secret         string `json:"secret,omitempty"`
+	Priority       int    `json:"priority,omitempty"`
+	Enabled        *bool  `json:"enabled,omitempty"`
 }
 
 func (s *Store) ProviderNodes() ([]ProviderNode, error) {
@@ -528,7 +545,7 @@ func (s *Store) DeleteProviderNode(id string) error {
 		return err
 	}
 	if count, _ := result.RowsAffected(); count == 0 {
-		return fmt.Errorf("provider node %q not found", id)
+		return notFoundf("provider node %q not found", id)
 	}
 	return tx.Commit()
 }
@@ -615,7 +632,7 @@ func (s *Store) DeleteConnection(id string) error {
 		return err
 	}
 	if count, _ := result.RowsAffected(); count == 0 {
-		return fmt.Errorf("connection %q not found", id)
+		return notFoundf("connection %q not found", id)
 	}
 	if err := RemoveConnectionNetworkAssignmentInTx(ctx, tx, id); err != nil {
 		return err
@@ -636,7 +653,7 @@ func (s *Store) UpdateConnection(input UpdateConnectionInput) (ConnectionRecord,
 		}
 	}
 	if current.ID == "" {
-		return ConnectionRecord{}, fmt.Errorf("connection %q not found", input.ID)
+		return ConnectionRecord{}, notFoundf("connection %q not found", input.ID)
 	}
 	if input.Name != "" {
 		current.Name = input.Name
@@ -1452,14 +1469,26 @@ func timeString(value *time.Time) any {
 }
 
 type CreateProviderNodeInput struct {
-	Name, Prefix, BaseURL, Protocol, DefinitionID, ModelsPath, AuthMode string
-	DefinitionContractVersion                                           uint64 `json:"definitionContractVersion,omitempty"`
+	Name                      string `json:"name,omitempty"`
+	Prefix                    string `json:"prefix,omitempty"`
+	BaseURL                   string `json:"baseUrl,omitempty"`
+	Protocol                  string `json:"protocol,omitempty"`
+	DefinitionID              string `json:"definitionId,omitempty"`
+	ModelsPath                string `json:"modelsPath,omitempty"`
+	AuthMode                  string `json:"authMode,omitempty"`
+	DefinitionContractVersion uint64 `json:"definitionContractVersion,omitempty"`
 }
 
 type UpdateProviderNodeInput struct {
-	ID                                                                  string
-	Name, Prefix, BaseURL, Protocol, DefinitionID, ModelsPath, AuthMode string
-	DefinitionContractVersion                                           uint64 `json:"definitionContractVersion,omitempty"`
+	ID                        string `json:"id,omitempty"`
+	Name                      string `json:"name,omitempty"`
+	Prefix                    string `json:"prefix,omitempty"`
+	BaseURL                   string `json:"baseUrl,omitempty"`
+	Protocol                  string `json:"protocol,omitempty"`
+	DefinitionID              string `json:"definitionId,omitempty"`
+	ModelsPath                string `json:"modelsPath,omitempty"`
+	AuthMode                  string `json:"authMode,omitempty"`
+	DefinitionContractVersion uint64 `json:"definitionContractVersion,omitempty"`
 }
 
 func DefaultDefinitionForProtocol(protocol string) string {
@@ -1537,11 +1566,15 @@ func (s *Store) UpdateProviderNode(input UpdateProviderNodeInput) (ProviderNode,
 }
 
 type Model struct {
-	ID, NodeID, Kind, ExternalID, DisplayName string
-	Profile                                   kernel.CapabilityProfile
-	Limits                                    kernel.TokenLimits
-	ConnectionIDs                             []string                    `json:"connectionIds,omitempty"`
-	ConnectionAssignments                     []ModelConnectionAssignment `json:"connectionAssignments,omitempty"`
+	ID                    string                      `json:"id"`
+	NodeID                string                      `json:"nodeId"`
+	Kind                  string                      `json:"kind"`
+	ExternalID            string                      `json:"externalId"`
+	DisplayName           string                      `json:"displayName"`
+	Profile               kernel.CapabilityProfile    `json:"profile"`
+	Limits                kernel.TokenLimits          `json:"limits"`
+	ConnectionIDs         []string                    `json:"connectionIds,omitempty"`
+	ConnectionAssignments []ModelConnectionAssignment `json:"connectionAssignments,omitempty"`
 }
 
 type ModelConnectionAssignment struct {
@@ -1689,12 +1722,16 @@ func configGeneration(parts ...string) string {
 }
 
 type UpsertCatalogModelInput struct {
-	ID, ProviderNodeID, Kind, ExternalID, DisplayName string
-	Profile                                           kernel.CapabilityProfile
-	Limits                                            kernel.TokenLimits
-	Overrides                                         map[string]any
-	Raw                                               map[string]any
-	ConnectionIDs                                     []string `json:"connectionIds,omitempty"`
+	ID             string                   `json:"id"`
+	ProviderNodeID string                   `json:"providerNodeId"`
+	Kind           string                   `json:"kind"`
+	ExternalID     string                   `json:"externalId"`
+	DisplayName    string                   `json:"displayName"`
+	Profile        kernel.CapabilityProfile `json:"profile"`
+	Limits         kernel.TokenLimits       `json:"limits"`
+	Overrides      map[string]any           `json:"overrides"`
+	Raw            map[string]any           `json:"raw"`
+	ConnectionIDs  []string                 `json:"connectionIds,omitempty"`
 }
 
 func (s *Store) UpsertCatalogModel(input UpsertCatalogModelInput) error {

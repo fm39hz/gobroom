@@ -6,8 +6,8 @@ import (
 
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
+	"github.com/fm39hz/gobroom/internal/control"
 	"github.com/fm39hz/gobroom/internal/extensions"
-	"github.com/fm39hz/gobroom/internal/kernel"
 )
 
 func (m *app) saveWorkspace() tea.Cmd {
@@ -20,9 +20,9 @@ func (m *app) saveWorkspace() tea.Cmd {
 		w.err = err.Error()
 		return nil
 	}
-	method := "physical_models.upsert"
+	method := control.PhysicalModelsUpsert.Name()
 	if w.splitDraft != nil {
-		method = "physical_models.split"
+		method = control.PhysicalModelsSplit.Name()
 		params, err = splitDraftParams(*w.splitDraft, *w.physical)
 		if err != nil {
 			w.err = err.Error()
@@ -30,7 +30,7 @@ func (m *app) saveWorkspace() tea.Cmd {
 		}
 	}
 	if w.combo != nil {
-		method = "combo_models.upsert"
+		method = control.ComboModelsUpsert.Name()
 	}
 	return m.beginWorkspaceMutation(w, method, params)
 }
@@ -366,7 +366,7 @@ func (m *app) updateWorkspaceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 		if ok {
-			return m, m.beginWorkspaceMutation(w, "connections.update", map[string]any{"id": account.ID, "enabled": !account.Enabled})
+			return m, m.beginWorkspaceMutation(w, control.ConnectionsUpdate.Name(), map[string]any{"id": account.ID, "enabled": !account.Enabled})
 		}
 	case "n", "c":
 		if _, ok := w.owner.payload.(providerNode); ok {
@@ -456,8 +456,8 @@ func (m *app) editWorkspaceEntry() tea.Cmd {
 func (m *app) openEntryForm(row entry) tea.Cmd {
 	section := sectionID(-1)
 	switch row.payload.(type) {
-	case kernel.TransformBinding:
-		value := row.payload.(kernel.TransformBinding)
+	case control.TransformBinding:
+		value := row.payload.(control.TransformBinding)
 		descriptor, ok := findTransformDescriptor(m.raw[sectionExtensionCatalog], value.TransformRef)
 		if !ok {
 			return nil

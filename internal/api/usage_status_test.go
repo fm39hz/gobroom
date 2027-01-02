@@ -24,10 +24,10 @@ func TestStatusIncludesHealthyUsagePersistenceSnapshot(t *testing.T) {
 	server.SetUsagePersistenceObserver(func() usage.Status { return want })
 
 	status := server.Status()
-	if status["status"] != "ok" {
+	if status.Status != "ok" {
 		t.Fatalf("status=%#v, want healthy status", status)
 	}
-	if got := status["usagePersistence"]; got != want {
+	if got := status.UsagePersistence; got == nil || *got != want {
 		t.Fatalf("usagePersistence=%#v, want %#v", got, want)
 	}
 
@@ -66,10 +66,10 @@ func TestUsagePersistenceFailuresDegradeStatus(t *testing.T) {
 			server := NewServer(state)
 			server.SetUsagePersistenceObserver(func() usage.Status { return tc.status })
 			status := server.Status()
-			if status["status"] != "degraded" {
+			if status.Status != "degraded" {
 				t.Fatalf("status=%#v, want degraded", status)
 			}
-			if got := status["usagePersistence"]; got != tc.status {
+			if got := status.UsagePersistence; got == nil || *got != tc.status {
 				t.Fatalf("usagePersistence=%#v, want %#v", got, tc.status)
 			}
 		})
@@ -81,10 +81,10 @@ func TestUsagePersistenceProjectionContainsOnlyPublicCountersAndPreservesControl
 	server.SetUsagePersistenceObserver(func() usage.Status { return usage.Status{} })
 
 	status := server.Status()
-	if status["status"] != "degraded" {
+	if status.Status != "degraded" {
 		t.Fatalf("usage observer cleared control degradation: %#v", status)
 	}
-	encoded, err := json.Marshal(status["usagePersistence"])
+	encoded, err := json.Marshal(status.UsagePersistence)
 	if err != nil {
 		t.Fatal(err)
 	}

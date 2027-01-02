@@ -71,7 +71,18 @@ func Object(data []byte) (map[string]any, error) {
 	return object, nil
 }
 
-var exactIntegers = jsonv2.WithUnmarshalers(jsonv2.UnmarshalFunc(func(raw []byte, target *int) error {
+var exactIntegers = jsonv2.WithUnmarshalers(jsonv2.UnmarshalFunc(unmarshalInteger))
+
+// Parameters treat null as absent, as encoding/json does for every type.
+var paramIntegers = jsonv2.WithUnmarshalers(jsonv2.UnmarshalFunc(func(raw []byte, target *int) error {
+	if jsontext.Value(raw).Kind() == 'n' {
+		*target = 0
+		return nil
+	}
+	return unmarshalInteger(raw, target)
+}))
+
+func unmarshalInteger(raw []byte, target *int) error {
 	if jsontext.Value(raw).Kind() != '0' {
 		return errors.New("JSON integer required")
 	}
@@ -81,10 +92,28 @@ var exactIntegers = jsonv2.WithUnmarshalers(jsonv2.UnmarshalFunc(func(raw []byte
 	}
 	*target = value
 	return nil
-}))
+}
 
 // UnmarshalStrict uses the maintained JSON binding implementation, retaining
 // strict members/duplicates/trailing checks and semantic integer spellings.
 func UnmarshalStrict(data []byte, target any) error {
 	return jsonv2.Unmarshal(data, target, jsonv2.RejectUnknownMembers(true), exactIntegers)
+}
+
+// ErrUnknownName reports a member the target does not declare.
+var ErrUnknownName = jsonv2.ErrUnknownName
+
+// UnmarshalParams is UnmarshalStrict with names matched without regard to case.
+// On failure place points at the offending member when it is known.
+func UnmarshalParams(data []byte, target any) (place string, err error) {
+	err = jsonv2.Unmarshal(data, target, jsonv2.RejectUnknownMembers(true), jsonv2.MatchCaseInsensitiveNames(true), paramIntegers)
+	var semantic *jsonv2.SemanticError
+	var syntactic *jsontext.SyntacticError
+	switch {
+	case errors.As(err, &semantic):
+		place = string(semantic.JSONPointer)
+	case errors.As(err, &syntactic):
+		place = string(syntactic.JSONPointer)
+	}
+	return place, err
 }

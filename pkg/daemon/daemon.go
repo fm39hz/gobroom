@@ -5,6 +5,7 @@ package daemon
 import (
 	"context"
 
+	"github.com/fm39hz/gobroom/internal/control"
 	core "github.com/fm39hz/gobroom/internal/daemon"
 	"github.com/fm39hz/gobroom/pkg/provider"
 )
@@ -19,6 +20,24 @@ func DefaultUsagePolicy() UsagePolicy { return core.DefaultUsagePolicy() }
 type Daemon = core.Daemon
 type IPCRequest = core.IPCRequest
 type IPCResponse = core.IPCResponse
+
+// IPCError is returned by CallIPC when the daemon refused or failed a method.
+type IPCError = control.Error
+type ErrorCode = control.ErrorCode
+
+const (
+	CodeInvalidRequest = control.CodeInvalidRequest
+	CodeUnknownMethod  = control.CodeUnknownMethod
+	CodeInvalidParams  = control.CodeInvalidParams
+	CodeNotFound       = control.CodeNotFound
+	CodeDenied         = control.CodeDenied
+	CodeConflict       = control.CodeConflict
+	CodeUnavailable    = control.CodeUnavailable
+	CodeCancelled      = control.CodeCancelled
+	CodeTooLarge       = control.CodeTooLarge
+	CodeFailed         = control.CodeFailed
+)
+
 type ListenerAddresses = core.ListenerAddresses
 type UsagePersistenceStatus = core.UsagePersistenceStatus
 

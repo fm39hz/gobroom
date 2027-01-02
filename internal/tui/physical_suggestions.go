@@ -4,6 +4,8 @@ import (
 	"sort"
 	"strings"
 	"unicode"
+
+	"github.com/fm39hz/gobroom/internal/control"
 )
 
 // suggestPhysicalName proposes a user-editable identity only when every
@@ -57,9 +59,9 @@ func suggestedPhysicalSource(route discoveredRoute, canonicalName string) routeR
 	if strings.EqualFold(strings.TrimSpace(route.ExternalID), canonicalName) {
 		return routeReference{RouteID: route.ID, Fidelity: "exact"}
 	}
-	return routeReference{RouteID: route.ID, Fidelity: "alias", Evidence: []map[string]any{{
-		"source": "user_assertion", "confidence": 0.5,
-		"note": "selected after reviewing the canonical-name suggestion " + canonicalName,
+	return routeReference{RouteID: route.ID, Fidelity: "alias", Evidence: []control.Evidence{{
+		Source: "user_assertion", Confidence: 0.5,
+		Note: "selected after reviewing the canonical-name suggestion " + canonicalName,
 	}}}
 }
 

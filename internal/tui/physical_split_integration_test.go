@@ -48,14 +48,14 @@ func TestPhysicalSplitKeyboardUsesRealDaemonContract(t *testing.T) {
 		return data
 	}
 	var node, account struct{ ID string }
-	if err := json.Unmarshal(rpc("providers.create", map[string]any{"name": "ui-split", "prefix": "ui", "definitionID": "openai-compatible-chat", "protocol": "openai_chat", "baseUrl": "http://unused.invalid/v1"}), &node); err != nil {
+	if err := json.Unmarshal(rpc("providers.create", map[string]any{"name": "ui-split", "prefix": "ui", "definitionId": "openai-compatible-chat", "protocol": "openai_chat", "baseUrl": "http://unused.invalid/v1"}), &node); err != nil {
 		t.Fatal(err)
 	}
-	if err := json.Unmarshal(rpc("connections.create", map[string]any{"name": "ui-account", "providerNodeID": node.ID, "credentialType": "api_key", "secret": "fixture"}), &account); err != nil {
+	if err := json.Unmarshal(rpc("connections.create", map[string]any{"name": "ui-account", "providerNodeId": node.ID, "credentialType": "api_key", "secret": "fixture"}), &account); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"route-a", "route-b"} {
-		rpc("custom_models.upsert", map[string]any{"id": id, "providerNodeID": node.ID, "kind": "custom", "externalID": id, "displayName": id, "connectionIds": []string{account.ID}})
+		rpc("custom_models.upsert", map[string]any{"id": id, "providerNodeId": node.ID, "kind": "custom", "externalId": id, "displayName": id, "connectionIds": []string{account.ID}})
 	}
 	rpc("physical_models.upsert", map[string]any{"name": "source", "enabled": true, "sources": []any{map[string]any{"routeId": "route-a", "fidelity": "exact"}, map[string]any{"routeId": "route-b", "fidelity": "exact"}}})
 	rpc("combo_models.upsert", map[string]any{"name": "role", "enabled": true, "discoverable": true, "members": []any{map[string]any{"kind": "physical", "id": "source"}}})

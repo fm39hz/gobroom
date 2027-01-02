@@ -3,6 +3,8 @@ package api
 import (
 	"encoding/json"
 	"testing"
+
+	"github.com/fm39hz/gobroom/internal/control"
 )
 
 func TestReadRuntimeStatusSnapshot(t *testing.T) {
@@ -23,7 +25,7 @@ func TestReadRuntimeStatusSnapshot(t *testing.T) {
 }
 
 func TestRuntimeStatusJSONContract(t *testing.T) {
-	raw, err := json.Marshal(runtimeStatus{})
+	raw, err := json.Marshal(control.RuntimeStatus{})
 	if err != nil {
 		t.Fatalf("marshal runtime status: %v", err)
 	}

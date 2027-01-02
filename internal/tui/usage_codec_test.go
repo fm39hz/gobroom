@@ -156,7 +156,7 @@ func TestConnectionSetupPreviewRemainsVisibleAfterAcceptedUsageDetail(t *testing
 	}
 	setupResults := startUsageCodecCommand(command)
 	setupPending := awaitUsageCodecRequest(t, arrived)
-	if setupPending.request.Method != "auth.setup.start" || setupPending.request.Params["connectionID"] != connectionID {
+	if setupPending.request.Method != "auth.setup.start" || setupPending.request.Params["connectionId"] != connectionID {
 		t.Fatalf("setup request targeted the wrong operation or connection: %#v", setupPending.request)
 	}
 	const publicCode = "PUBLIC-SETUP-CODE-3815"

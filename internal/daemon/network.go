@@ -7,13 +7,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"sort"
+	"strings"
 
+	"github.com/fm39hz/gobroom/internal/control"
 	"github.com/fm39hz/gobroom/internal/controlplane"
 	"github.com/fm39hz/gobroom/internal/extensions"
-	"github.com/fm39hz/gobroom/internal/jsonvalue"
 	"github.com/fm39hz/gobroom/internal/kernel"
 	"github.com/fm39hz/gobroom/internal/netpolicy"
 	"github.com/fm39hz/gobroom/internal/quota"
@@ -21,14 +21,6 @@ import (
 	"github.com/fm39hz/gobroom/internal/store"
 	"golang.org/x/oauth2"
 )
-
-type networkProfileView struct {
-	ID                string         `json:"id"`
-	Name              string         `json:"name"`
-	Transport         extensions.Ref `json:"transport"`
-	Enabled           bool           `json:"enabled"`
-	HasPrivateOptions bool           `json:"hasPrivateOptions"`
-}
 
 func quotaGroupViewOf(group netpolicy.QuotaGroup) netpolicy.QuotaGroup {
 	group.Connections = append([]string(nil), group.Connections...)
@@ -80,8 +72,8 @@ func routeSlice(routes map[string]kernel.Route) []kernel.Route {
 	return result
 }
 
-func networkView(profile netpolicy.Profile) networkProfileView {
-	return networkProfileView{profile.ID, profile.Name, profile.Transport, profile.Enabled, len(profile.Options) > 0}
+func networkView(profile netpolicy.Profile) control.NetworkProfileView {
+	return control.NetworkProfileView{ID: profile.ID, Name: profile.Name, Transport: profile.Transport, Enabled: profile.Enabled, HasPrivateOptions: len(profile.Options) > 0}
 }
 
 func compileNetworkAssignments(cfg netpolicy.Config, connections []store.ConnectionRecord, catalog *extensions.Snapshot) (map[string]netpolicy.Assignment, error) {
@@ -233,7 +225,7 @@ func (d *Daemon) updateNetworkConfigAt(ctx context.Context, expected *uint64, mu
 	}
 	assignments, err := compileNetworkAssignments(next, connections, d.setupSchemas)
 	if err != nil {
-		return netpolicy.Config{}, err
+		return netpolicy.Config{}, control.Fail(control.CodeInvalidParams, err.Error())
 	}
 	var subjects *runtimehealth.QuotaSubjectIndex
 	var retained []quota.Snapshot
@@ -267,229 +259,19 @@ func (d *Daemon) updateNetworkConfigAt(ctx context.Context, expected *uint64, mu
 	return committed, nil
 }
 
-func (d *Daemon) handleNetworkIPC(ctx context.Context, request IPCRequest) (IPCResponse, bool) {
-	switch request.Method {
-	case "network_profiles.list", "network_profiles.get", "network_profiles.upsert", "network_profiles.delete", "network_assignments.list", "network_assignments.set", "network_assignments.clear", "network_quota_groups.list", "network_quota_groups.get", "network_quota_groups.upsert", "network_quota_groups.delete":
-	default:
-		return IPCResponse{}, false
-	}
-	bad := func(err error) (IPCResponse, bool) { return fail(request, err.Error()), true }
-	if d.store == nil || d.networks == nil {
-		return bad(errors.New("network runtime is unavailable"))
-	}
-	if request.Method == "network_quota_groups.list" || request.Method == "network_quota_groups.get" {
-		cfg, err := d.store.NetworkConfig(ctx)
-		if err != nil {
-			return bad(err)
-		}
-		if request.Method == "network_quota_groups.get" {
-			var input struct {
-				ID string `json:"id"`
-			}
-			if err := decodeNetworkParams(request.Params, &input); err != nil || input.ID == "" {
-				return bad(errors.New("quota group ID is required"))
-			}
-			for _, group := range cfg.QuotaGroups {
-				if group.ID == input.ID {
-					return success(request, netpolicy.QuotaGroupView{Revision: cfg.Revision, Group: quotaGroupViewOf(group)}), true
-				}
-			}
-			return bad(errors.New("quota group is unavailable"))
-		}
-		if err := decodeNetworkParams(request.Params, &struct{}{}); err != nil {
-			return bad(errors.New("invalid quota group list input"))
-		}
-		return success(request, quotaGroupsViewOf(cfg)), true
-	}
-	if request.Method == "network_quota_groups.upsert" {
-		var input netpolicy.QuotaGroupMutation
-		if err := decodeNetworkParams(request.Params, &input); err != nil || input.ExpectedRevision == nil {
-			return bad(errors.New("quota group requires expectedRevision"))
-		}
-		group := input.QuotaGroup
-		if err := (netpolicy.Config{QuotaGroups: []netpolicy.QuotaGroup{group}}).ValidateShape(); err != nil {
-			return bad(err)
-		}
-		committed, err := d.updateNetworkConfigAt(ctx, input.ExpectedRevision, func(cfg *netpolicy.Config) error {
-			for index := range cfg.QuotaGroups {
-				if cfg.QuotaGroups[index].ID != group.ID {
-					continue
-				}
-				if input.ExpectedGeneration == nil {
-					return errors.New("quota group update requires expectedGeneration")
-				}
-				if *input.ExpectedGeneration != cfg.QuotaGroups[index].Generation {
-					return errors.New("quota group generation conflict")
-				}
-				cfg.QuotaGroups[index] = group
-				return nil
-			}
-			if input.ExpectedGeneration != nil {
-				return errors.New("expectedGeneration is only valid when updating an existing quota group")
-			}
-			cfg.QuotaGroups = append(cfg.QuotaGroups, group)
-			return nil
-		})
-		if err != nil {
-			return bad(err)
-		}
-		for _, saved := range committed.QuotaGroups {
-			if saved.ID == group.ID {
-				return success(request, netpolicy.QuotaGroupView{Revision: committed.Revision, Group: quotaGroupViewOf(saved)}), true
-			}
-		}
-		return bad(errors.New("quota group was not committed"))
-	}
-	if request.Method == "network_quota_groups.delete" {
-		var input netpolicy.QuotaGroupDelete
-		if err := decodeNetworkParams(request.Params, &input); err != nil || input.ID == "" || input.ExpectedRevision == nil || input.ExpectedGeneration == nil {
-			return bad(errors.New("quota group delete requires id, expectedRevision, and expectedGeneration"))
-		}
-		committed, err := d.updateNetworkConfigAt(ctx, input.ExpectedRevision, func(cfg *netpolicy.Config) error {
-			for index, group := range cfg.QuotaGroups {
-				if group.ID != input.ID {
-					continue
-				}
-				if group.Generation != *input.ExpectedGeneration {
-					return errors.New("quota group generation conflict")
-				}
-				cfg.QuotaGroups = append(cfg.QuotaGroups[:index], cfg.QuotaGroups[index+1:]...)
-				return nil
-			}
-			return errors.New("quota group is unavailable")
-		})
-		if err != nil {
-			return bad(err)
-		}
-		return success(request, quotaGroupsViewOf(committed)), true
-	}
-	if request.Method == "network_profiles.upsert" {
-		var profile netpolicy.Profile
-		if err := decodeNetworkParams(request.Params, &profile); err != nil {
-			return bad(errors.New("invalid network profile input"))
-		}
-		_, err := d.updateNetworkConfig(ctx, func(cfg *netpolicy.Config) error {
-			for i, p := range cfg.Profiles {
-				if p.ID == profile.ID {
-					cfg.Profiles[i] = profile
-					return nil
-				}
-			}
-			cfg.Profiles = append(cfg.Profiles, profile)
-			return nil
-		})
-		if err != nil {
-			return bad(err)
-		}
-		return success(request, networkView(profile)), true
-	}
-	var input struct {
-		ID             string `json:"id"`
-		IncludePrivate bool   `json:"includePrivate"`
-		ConnectionID   string `json:"connectionID"`
-		ProfileID      string `json:"profileID"`
-	}
-	if err := decodeNetworkParams(request.Params, &input); err != nil {
-		return bad(errors.New("invalid network control input"))
-	}
-	if request.Method == "network_assignments.set" || request.Method == "network_assignments.clear" || request.Method == "network_profiles.delete" {
-		_, err := d.updateNetworkConfig(ctx, func(cfg *netpolicy.Config) error {
-			if request.Method == "network_profiles.delete" {
-				if input.ID == "" {
-					return errors.New("network profile ID is required")
-				}
-				for _, id := range cfg.Assignments {
-					if id == input.ID {
-						return errors.New("network profile is still assigned")
-					}
-				}
-				for i, p := range cfg.Profiles {
-					if p.ID == input.ID {
-						cfg.Profiles = append(cfg.Profiles[:i], cfg.Profiles[i+1:]...)
-						return nil
-					}
-				}
-				return errors.New("network profile is unavailable")
-			}
-			if input.ConnectionID == "" {
-				return errors.New("connection ID is required")
-			}
-			if cfg.Assignments == nil {
-				cfg.Assignments = map[string]string{}
-			}
-			if request.Method == "network_assignments.clear" {
-				delete(cfg.Assignments, input.ConnectionID)
-				return nil
-			}
-			if input.ProfileID == "" {
-				return errors.New("network profile ID is required")
-			}
-			cfg.Assignments[input.ConnectionID] = input.ProfileID
-			return nil
-		})
-		if err != nil {
-			return bad(err)
-		}
-		return success(request, map[string]string{"status": "updated"}), true
-	}
-	cfg, err := d.store.NetworkConfig(ctx)
-	if err != nil {
-		return bad(err)
-	}
-	if request.Method == "network_assignments.list" {
-		return success(request, cfg.Assignments), true
-	}
-	if request.Method == "network_profiles.get" {
-		for _, p := range cfg.Profiles {
-			if p.ID == input.ID {
-				if input.IncludePrivate {
-					return success(request, p), true
-				}
-				return success(request, networkView(p)), true
-			}
-		}
-		return bad(errors.New("network profile is unavailable"))
-	}
-	views := make([]networkProfileView, 0, len(cfg.Profiles))
-	for _, p := range cfg.Profiles {
-		views = append(views, networkView(p))
-	}
-	sort.Slice(views, func(i, j int) bool { return views[i].ID < views[j].ID })
-	return success(request, views), true
-}
-
 func (d *Daemon) networkHTTPControl(w http.ResponseWriter, r *http.Request) {
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
-	decoder.UseNumber()
-	decoder.DisallowUnknownFields()
 	var request IPCRequest
-	if err := decoder.Decode(&request); err != nil {
-		http.Error(w, "invalid network control request", http.StatusBadRequest)
+	if err := control.DecodeHTTPBody(w, r, 1<<20, &request); err != nil {
+		control.WriteHTTPError(w, err)
 		return
 	}
-	var extra any
-	if decoder.Decode(&extra) != io.EOF {
-		http.Error(w, "invalid network control request", http.StatusBadRequest)
+	// This listener exposes network control only, never the rest of the protocol.
+	if controlHandlers[request.Method] == nil || !strings.HasPrefix(request.Method, "network_") {
+		control.WriteHTTPError(w, control.Fail(control.CodeUnknownMethod, "unknown network method"))
 		return
 	}
-	response, handled := d.handleNetworkIPC(r.Context(), request)
-	if !handled {
-		http.NotFound(w, r)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	if !response.OK {
-		w.WriteHeader(http.StatusBadRequest)
-	}
-	_ = json.NewEncoder(w).Encode(response)
-}
-
-func decodeNetworkParams(params map[string]any, target any) error {
-	raw, err := json.Marshal(params)
-	if err != nil {
-		return err
-	}
-	return jsonvalue.UnmarshalStrict(raw, target)
+	response := d.handleIPC(r.Context(), request)
+	control.WriteHTTPResult(w, response.Code.HTTPStatus(), response)
 }
 
 func (d *Daemon) networkAssignmentsForBundle(ctx context.Context, bundle controlplane.ConfigBundle, catalog *extensions.Snapshot) (map[string]netpolicy.Assignment, error) {

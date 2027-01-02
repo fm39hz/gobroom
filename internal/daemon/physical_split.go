@@ -4,39 +4,28 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/fm39hz/gobroom/internal/store"
+	"github.com/fm39hz/gobroom/internal/control"
 )
 
-func (d *Daemon) handlePhysicalSplitIPC(ctx context.Context, request IPCRequest) (IPCResponse, bool) {
-	switch request.Method {
-	case "physical_models.split_preview", "physical_models.split":
-	default:
-		return IPCResponse{}, false
-	}
+var errPhysicalUnavailable = control.Fail(control.CodeUnavailable, "physical model control is unavailable")
+
+func (d *Daemon) controlPhysicalModelsSplitPreview(ctx context.Context, input control.PhysicalSplitPreview) (control.PhysicalSplitDraft, error) {
 	if d.store == nil || d.server == nil {
-		return fail(request, "physical model control is unavailable"), true
+		return control.PhysicalSplitDraft{}, errPhysicalUnavailable
 	}
-	if request.Method == "physical_models.split_preview" {
-		var input store.PhysicalSplitPreviewInput
-		if err := decodeNetworkParams(request.Params, &input); err != nil {
-			return fail(request, err.Error()), true
-		}
-		draft, err := d.store.PreviewPhysicalSplit(ctx, input)
-		if err != nil {
-			return fail(request, err.Error()), true
-		}
-		return success(request, draft), true
-	}
-	var draft store.PhysicalSplitDraft
-	if err := decodeNetworkParams(request.Params, &draft); err != nil {
-		return fail(request, err.Error()), true
+	return d.store.PreviewPhysicalSplit(ctx, input)
+}
+
+func (d *Daemon) controlPhysicalModelsSplit(ctx context.Context, draft control.PhysicalSplitDraft) (control.PhysicalSplitResult, error) {
+	if d.store == nil || d.server == nil {
+		return control.PhysicalSplitResult{}, errPhysicalUnavailable
 	}
 	result, err := d.store.SplitPhysicalModel(ctx, draft)
 	if err != nil {
-		return fail(request, err.Error()), true
+		return control.PhysicalSplitResult{}, err
 	}
 	if _, err := d.server.Reload(); err != nil {
-		return fail(request, fmt.Sprintf("physical source split committed but snapshot publication failed: %v", err)), true
+		return control.PhysicalSplitResult{}, control.Fail(control.CodeFailed, fmt.Sprintf("physical source split committed but snapshot publication failed: %v", err))
 	}
-	return success(request, result), true
+	return result, nil
 }

@@ -8,24 +8,11 @@ import (
 	"io"
 	"os"
 
-	"github.com/fm39hz/gobroom/internal/daemon"
+	"github.com/fm39hz/gobroom/internal/control"
 	"github.com/spf13/cobra"
 )
 
 const maxSetupInputBytes = 64 * 1024
-
-type setupStartParams = daemon.AuthorizationSetupStartInput
-
-type setupSessionParams struct {
-	SessionID string `json:"sessionID"`
-}
-
-type setupAdvanceParams struct {
-	SessionID string         `json:"sessionID"`
-	ActionID  string         `json:"actionID"`
-	Revision  uint64         `json:"revision"`
-	Value     map[string]any `json:"value"`
-}
 
 func setupCommand() *cobra.Command {
 	command := &cobra.Command{Use: "setup", Short: "run interactive connection setup"}
@@ -33,11 +20,11 @@ func setupCommand() *cobra.Command {
 	var resume bool
 
 	start := &cobra.Command{Use: "start", Short: "start connection setup", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
-		params := setupStartParams{ConnectionID: connectionID}
+		params := control.AuthorizationSetupStartInput{ConnectionID: connectionID}
 		if resume {
-			params.Mode = daemon.AuthorizationSetupResume
+			params.Mode = control.AuthorizationSetupResume
 		}
-		return invokeSetup("auth.setup.start", params)
+		return run(control.AuthSetupStart, params)
 	}}
 	start.Flags().StringVar(&connectionID, "connection-id", "", "connection ID")
 	start.Flags().BoolVar(&resume, "resume", false, "reuse the active setup for this connection; start if none exists")
@@ -45,16 +32,16 @@ func setupCommand() *cobra.Command {
 	command.AddCommand(start)
 
 	get := &cobra.Command{Use: "get", Short: "show connection setup status", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
-		params := setupSessionParams{SessionID: sessionID}
-		return invokeSetup("auth.setup.get", params)
+		params := control.AuthorizationSession{SessionID: sessionID}
+		return run(control.AuthSetupGet, params)
 	}}
 	get.Flags().StringVar(&sessionID, "session-id", "", "setup session ID")
 	_ = get.MarkFlagRequired("session-id")
 	command.AddCommand(get)
 
 	cancel := &cobra.Command{Use: "cancel", Short: "cancel connection setup", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
-		params := setupSessionParams{SessionID: sessionID}
-		return invokeSetup("auth.setup.cancel", params)
+		params := control.AuthorizationSession{SessionID: sessionID}
+		return run(control.AuthSetupCancel, params)
 	}}
 	cancel.Flags().StringVar(&sessionID, "session-id", "", "setup session ID")
 	_ = cancel.MarkFlagRequired("session-id")
@@ -67,8 +54,12 @@ func setupCommand() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		params := setupAdvanceParams{SessionID: sessionID, ActionID: actionID, Revision: revision, Value: value}
-		return invokeSetup("auth.setup.advance", params)
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			return errors.New("cannot encode setup request")
+		}
+		params := control.AuthorizationAdvance{SessionID: sessionID, ActionID: actionID, Revision: revision, Value: encoded}
+		return run(control.AuthSetupAdvance, params)
 	}}
 	submit.Flags().StringVar(&sessionID, "session-id", "", "setup session ID")
 	submit.Flags().StringVar(&actionID, "action-id", "", "setup action ID")
@@ -80,20 +71,6 @@ func setupCommand() *cobra.Command {
 	_ = submit.MarkFlagRequired("input-file")
 	command.AddCommand(submit)
 	return command
-}
-
-func invokeSetup(method string, params any) error {
-	encoded, err := json.Marshal(params)
-	if err != nil {
-		return errors.New("cannot encode setup request")
-	}
-	var request map[string]any
-	decoder := json.NewDecoder(bytes.NewReader(encoded))
-	decoder.UseNumber()
-	if err := decoder.Decode(&request); err != nil {
-		return errors.New("cannot encode setup request")
-	}
-	return invoke(method, request)
 }
 
 func readSetupValue(stdin io.Reader, path string) (map[string]any, error) {

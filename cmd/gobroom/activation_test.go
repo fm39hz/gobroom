@@ -21,8 +21,8 @@ func TestConnectionActivationCommandsInvokeTypedRPCs(t *testing.T) {
 	}{
 		{name: "list default limit", args: []string{"connections", "activation-list"}, method: "credential_activation.list", params: map[string]any{"limit": json.Number("128")}},
 		{name: "list selected limit", args: []string{"connections", "activation-list", "--limit", "12"}, method: "credential_activation.list", params: map[string]any{"limit": json.Number("12")}},
-		{name: "get", args: []string{"connections", "activation-get", "--connection-id", "conn-1"}, method: "credential_activation.get", params: map[string]any{"connectionID": "conn-1"}},
-		{name: "retry", args: []string{"connections", "activation-retry", "--connection-id", "conn-2"}, method: "credential_activation.retry", params: map[string]any{"connectionID": "conn-2"}},
+		{name: "get", args: []string{"connections", "activation-get", "--connection-id", "conn-1"}, method: "credential_activation.get", params: map[string]any{"connectionId": "conn-1"}},
+		{name: "retry", args: []string{"connections", "activation-retry", "--connection-id", "conn-2"}, method: "credential_activation.retry", params: map[string]any{"connectionId": "conn-2"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

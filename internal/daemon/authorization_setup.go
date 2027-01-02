@@ -12,20 +12,6 @@ import (
 	"github.com/fm39hz/gobroom/internal/store"
 )
 
-// AuthorizationSetupView contains only provider-declared public instructions.
-// Private driver state and submitted values never enter a retained public view.
-type AuthorizationSetupView struct {
-	SessionID     string                         `json:"sessionId"`
-	ConnectionID  string                         `json:"connectionId"`
-	Status        string                         `json:"status"`
-	Revision      uint64                         `json:"revision"`
-	Actions       []provider.AuthorizationAction `json:"actions,omitempty"`
-	ExpiresAt     time.Time                      `json:"expiresAt"`
-	Error         string                         `json:"error,omitempty"`
-	Activation    *CredentialActivationView      `json:"activation,omitempty"`
-	CallbackModes []AuthorizationCallbackView    `json:"callbackModes,omitempty"`
-}
-
 func (d *Daemon) startSetupAuthorization(ctx context.Context, connectionID string) (AuthorizationSetupView, error) {
 	return d.openSetupAuthorization(ctx, connectionID, AuthorizationSetupNew)
 }

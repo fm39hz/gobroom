@@ -8,9 +8,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/fm39hz/gobroom/internal/daemon"
+	"github.com/fm39hz/gobroom/internal/control"
 	"github.com/fm39hz/gobroom/internal/extensions"
-	"github.com/fm39hz/gobroom/internal/provider"
 )
 
 // setupFormBinding pins the complete authorization context and validator to
@@ -37,16 +36,16 @@ type setupFieldBinding struct {
 
 // newSetupActionForm creates a masked form for exactly one currently offered
 // input action. Schema lookup and validation are entirely catalog-local.
-func newSetupActionForm(view daemon.AuthorizationSetupView, action provider.AuthorizationAction, catalogJSON json.RawMessage) (*formState, error) {
+func newSetupActionForm(view control.AuthorizationSetupView, action control.AuthorizationAction, catalogJSON json.RawMessage) (*formState, error) {
 	if view.Status != "awaiting_user" || view.SessionID == "" || view.Revision == 0 {
 		return nil, fmt.Errorf("authorization setup is not awaiting user input")
 	}
-	if action.Kind != provider.AuthorizationInput || action.ID == "" || action.InputSchemaRef == nil {
+	if action.Kind != control.AuthorizationInput || action.ID == "" || action.InputSchemaRef == nil {
 		return nil, fmt.Errorf("authorization input action is incomplete")
 	}
 	offered := false
 	for _, candidate := range view.Actions {
-		if candidate.ID == action.ID && candidate.Kind == provider.AuthorizationInput && candidate.InputSchemaRef != nil && *candidate.InputSchemaRef == *action.InputSchemaRef {
+		if candidate.ID == action.ID && candidate.Kind == control.AuthorizationInput && candidate.InputSchemaRef != nil && *candidate.InputSchemaRef == *action.InputSchemaRef {
 			offered = true
 			break
 		}
@@ -85,8 +84,8 @@ func newSetupActionForm(view daemon.AuthorizationSetupView, action provider.Auth
 	fields, useProperties := simpleSetupProperties(schemaDocument)
 	if !useProperties {
 		binding.fields = []setupFieldBinding{{name: "value", typeName: "object"}}
-		form := buildForm(action.Label, "auth.setup.advance", []fieldSpec{{key: "setup:object", label: "Input object (JSON)", placeholder: "{}", secret: true}}, nil)
-		form.inputs[0].CharLimit = provider.MaxAuthorizationStateBytes
+		form := buildForm(action.Label, control.AuthSetupAdvance.Name(), []fieldSpec{{key: "setup:object", label: "Input object (JSON)", placeholder: "{}", secret: true}}, nil)
+		form.inputs[0].CharLimit = control.MaxAuthorizationStateBytes
 		binding.object = true
 		form.setup = binding
 		return form, nil
@@ -103,9 +102,9 @@ func newSetupActionForm(view daemon.AuthorizationSetupView, action provider.Auth
 		binding.object = true
 		specs = []fieldSpec{{key: "setup:object", label: "Input object (JSON)", placeholder: "{}", secret: true}}
 	}
-	form := buildForm(action.Label, "auth.setup.advance", specs, nil)
+	form := buildForm(action.Label, control.AuthSetupAdvance.Name(), specs, nil)
 	for i := range form.inputs {
-		form.inputs[i].CharLimit = provider.MaxAuthorizationStateBytes
+		form.inputs[i].CharLimit = control.MaxAuthorizationStateBytes
 	}
 	form.setup = binding
 	return form, nil
@@ -195,22 +194,22 @@ func setupChoiceType(raw json.RawMessage) string {
 
 func (f *formState) setupActionParams() (map[string]any, error) {
 	binding := f.setup
-	if binding == nil || binding.snapshot == nil || f.method != "auth.setup.advance" {
+	if binding == nil || binding.snapshot == nil || f.method != control.AuthSetupAdvance.Name() {
 		return nil, fmt.Errorf("authorization input form is unavailable")
 	}
 	value, err := binding.payload(f)
 	if err != nil {
 		return nil, err
 	}
-	if len(value) == 0 || len(value) > provider.MaxAuthorizationStateBytes {
+	if len(value) == 0 || len(value) > control.MaxAuthorizationStateBytes {
 		return nil, fmt.Errorf("authorization input must be within the allowed size")
 	}
 	if err := binding.snapshot.ValidateSchema(binding.SchemaRef, value); err != nil {
 		return nil, fmt.Errorf("authorization input does not match the required schema")
 	}
 	return map[string]any{
-		"sessionID": binding.SessionID,
-		"actionID":  binding.ActionID,
+		"sessionId": binding.SessionID,
+		"actionId":  binding.ActionID,
 		"revision":  binding.Revision,
 		"value":     json.RawMessage(value),
 	}, nil
@@ -289,7 +288,7 @@ func (f *formState) cycleSetupOption(delta int) string {
 }
 
 func decodeSetupObject(text string) (json.RawMessage, error) {
-	if len(text) == 0 || len(text) > provider.MaxAuthorizationStateBytes {
+	if len(text) == 0 || len(text) > control.MaxAuthorizationStateBytes {
 		return nil, fmt.Errorf("authorization input must be within the allowed size")
 	}
 	decoder := json.NewDecoder(bytes.NewReader([]byte(text)))

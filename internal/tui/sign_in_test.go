@@ -8,6 +8,7 @@ import (
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/fm39hz/gobroom/internal/control"
 )
 
 func signInApp(t *testing.T) *app {
@@ -67,7 +68,7 @@ func TestPhysicalSourcesOfferEveryRouteOfTheModel(t *testing.T) {
 		{"id":"b","providerPrefix":"two","kind":"discovered","externalId":"glm-5.3","enabled":true},
 		{"id":"c","providerPrefix":"three","kind":"discovered","externalId":"z-ai/glm-5.3:free","enabled":true},
 		{"id":"d","providerPrefix":"one","kind":"discovered","externalId":"z-ai/glm-5.4","enabled":true}]`)
-	physical := physicalModel{ID: "phy", Name: "glm-5.3", Identity: map[string]any{"canonicalName": "z-ai/glm-5.3"}, Sources: []routeReference{{RouteID: "a", Fidelity: "alias"}}, Enabled: true}
+	physical := physicalModel{ID: "phy", Name: "glm-5.3", Identity: control.PhysicalIdentity{CanonicalName: "z-ai/glm-5.3"}, Sources: []routeReference{{RouteID: "a", Fidelity: "alias"}}, Enabled: true}
 	model.workspace = model.newWorkspace(entry{key: "glm-5.3", title: "glm-5.3", modelKind: "physical", payload: physical}, nil)
 	model.resize()
 	if got := len(model.workspace.candidateItems); got != 3 {

@@ -7,7 +7,7 @@ import (
 	"github.com/fm39hz/gobroom/internal/jsonvalue"
 )
 
-// Bound raw input at the IPC ceiling. CallIPC separately bounds the complete
+// Bound raw input at the IPC ceiling. control.Do separately bounds the complete
 // encoded envelope, including method/ID framing and JSON re-encoding overhead.
 const maxJSONInputBytes = 32 << 20
 

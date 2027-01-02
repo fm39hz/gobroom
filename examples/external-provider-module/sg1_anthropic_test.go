@@ -89,7 +89,7 @@ func TestSG1AnthropicToolsBudgetRequiresNamedLossGrants(t *testing.T) {
 	sg1PutPrompt(t, h, "sg1-budget")
 	input := json.RawMessage(`{"model":"sg1-budget","messages":[{"role":"system","content":"client rule"},{"role":"user","content":"Find item 7."}],"tools":[{"type":"function","function":{"name":"lookup","parameters":{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]}}}],"max_tokens":512,"reasoning":{"max_output_tokens":2048}}`)
 	setCeiling := func(allow []string) {
-		portabilityOK(t, h.config.IPCPath, "compatibility.loss-ceiling.set", map[string]any{"allowOnly": true, "allow": allow})
+		portabilityOK(t, h.config.IPCPath, "compatibility.loss_ceiling.set", map[string]any{"allowOnly": true, "allow": allow})
 	}
 	setCeiling([]string{sg1AnthropicBudgetLoss})
 	if status, body := sg1Post(t, h, "/v1/chat/completions", input, ""); status < 400 || calls.Load() != 0 {

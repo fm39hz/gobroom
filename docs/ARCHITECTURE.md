@@ -163,7 +163,8 @@ healthcheck runs by default. See
 cmd/gobroomd          daemon wiring and lifecycle
 cmd/gobroom           bundled CLI/TUI control entrypoint
 internal/tui          Bubble Tea IPC frontend
-internal/api          HTTP protocol boundary
+internal/control      control contract: methods, types, error codes, client
+internal/api          HTTP data plane and read-only control views
 internal/daemon       IPC, lifecycle, service wiring and background loops
 internal/controlplane DB-to-snapshot construction and model resolution
 internal/kernel       immutable routing contract, scheduler and execution

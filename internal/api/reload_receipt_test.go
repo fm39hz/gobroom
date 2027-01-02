@@ -64,7 +64,7 @@ func TestReloadCallsHookAfterPublishedVersionPersistenceFailure(t *testing.T) {
 		t.Fatalf("result=%#v called=%v err=%v", result, called, err)
 	}
 	status := server.Status()
-	if status["controlSnapshotVersion"] != result.Control.Version || status["servingSnapshotVersion"] != result.Control.Version || status["status"] != "degraded" {
+	if status.ControlSnapshotVersion != result.Control.Version || status.ServingSnapshotVersion != result.Control.Version || status.Status != "degraded" {
 		t.Fatalf("status after persistence failure=%#v", status)
 	}
 }
@@ -81,7 +81,7 @@ func TestReloadHookFailureReportsActualServingVersionAndDegradedStatus(t *testin
 		t.Fatalf("result=%#v err=%v", result, err)
 	}
 	status := server.Status()
-	if status["status"] != "degraded" || status["controlSnapshotVersion"] != result.Control.Version || status["servingSnapshotVersion"] != result.ServingVersion {
+	if status.Status != "degraded" || status.ControlSnapshotVersion != result.Control.Version || status.ServingSnapshotVersion != result.ServingVersion {
 		t.Fatalf("status after hook failure=%#v", status)
 	}
 }
@@ -96,7 +96,7 @@ func TestReloadHookErrorCanReportThatSnapshotIsAlreadyServing(t *testing.T) {
 		t.Fatalf("result=%#v err=%v", result, err)
 	}
 	status := server.Status()
-	if status["status"] != "degraded" || status["servingSnapshotVersion"] != result.ServingVersion {
+	if status.Status != "degraded" || status.ServingSnapshotVersion != result.ServingVersion {
 		t.Fatalf("status=%#v", status)
 	}
 }
@@ -121,7 +121,7 @@ func TestSuccessfulHookMustReportControlVersion(t *testing.T) {
 		t.Fatalf("mismatched successful hook result=%#v err=%v", result, err)
 	}
 	status := server.Status()
-	if status["status"] != "degraded" || status["servingSnapshotVersion"] != result.ServingVersion {
+	if status.Status != "degraded" || status.ServingSnapshotVersion != result.ServingVersion {
 		t.Fatalf("status after mismatched hook result=%#v", status)
 	}
 }
@@ -134,7 +134,7 @@ func TestNoHookStatusTracksDirectManagerReload(t *testing.T) {
 		t.Fatal(err)
 	}
 	status := server.Status()
-	if status["controlSnapshotVersion"] != result.Version || status["servingSnapshotVersion"] != result.Version || status["status"] != "ok" {
+	if status.ControlSnapshotVersion != result.Version || status.ServingSnapshotVersion != result.Version || status.Status != "ok" {
 		t.Fatalf("status after direct manager reload=%#v receipt=%#v", status, result)
 	}
 }
@@ -150,7 +150,7 @@ func TestStatusDegradesWhenLastReloadFailedEvenAtMatchingVersions(t *testing.T) 
 		t.Fatal("expected reload failure")
 	}
 	status := server.Status()
-	if result.Control.Version != result.ServingVersion || status["status"] != "degraded" {
+	if result.Control.Version != result.ServingVersion || status.Status != "degraded" {
 		t.Fatalf("status after failed reload=%#v result=%#v err=%v", status, result, err)
 	}
 }

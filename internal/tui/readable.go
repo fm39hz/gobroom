@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/fm39hz/gobroom/internal/control"
 )
 
 // pretty renders a daemon value as an indented outline for reading. The exact
@@ -129,38 +131,16 @@ func spacedWords(name string) string {
 	return out.String()
 }
 
-type daemonStatus struct {
-	Status     string `json:"status"`
-	LastReload struct {
-		FailureStage   string      `json:"failureStage"`
-		ServingVersion json.Number `json:"servingVersion"`
-	} `json:"lastReload"`
-	ServingSnapshotVersion json.Number `json:"servingSnapshotVersion"`
-	Runtime                struct {
-		Goroutines       int   `json:"goroutines"`
-		HeapObjectsBytes int64 `json:"heapObjectsBytes"`
-		MemoryTotalBytes int64 `json:"memoryTotalBytes"`
-	} `json:"runtime"`
-	Usage    persistenceStatus `json:"usagePersistence"`
-	Sessions persistenceStatus `json:"sessionPersistence"`
+type daemonStatus = control.Status
+
+type lossCount struct {
+	count uint64
+	label string
 }
 
-type persistenceStatus struct {
-	Received     int64 `json:"received"`
-	Persisted    int64 `json:"persisted"`
-	Failed       int64 `json:"failed"`
-	QueueDropped int64 `json:"queueDropped"`
-	Discarded    int64 `json:"discarded"`
-	Abandoned    int64 `json:"abandoned"`
-	SaveErrors   int64 `json:"saveErrors"`
-}
-
-func (p persistenceStatus) String() string {
-	text := fmt.Sprintf("%d of %d saved", p.Persisted, p.Received)
-	for _, problem := range []struct {
-		count int64
-		label string
-	}{{p.Failed, "failed"}, {p.QueueDropped, "dropped"}, {p.Discarded, "discarded"}, {p.Abandoned, "abandoned"}, {p.SaveErrors, "save errors"}} {
+func savedSummary(persisted, received uint64, problems ...lossCount) string {
+	text := fmt.Sprintf("%d of %d saved", persisted, received)
+	for _, problem := range problems {
 		if problem.count > 0 {
 			text += fmt.Sprintf(" · %d %s", problem.count, problem.label)
 		}
@@ -171,19 +151,26 @@ func (p persistenceStatus) String() string {
 func daemonStatusDetail(value daemonStatus) string {
 	const mib = 1 << 20
 	reload := "applied"
-	if value.LastReload.FailureStage != "" {
+	if value.LastReload != nil && value.LastReload.FailureStage != "" {
 		reload = "failed at " + value.LastReload.FailureStage
+	}
+	usage, sessions := "not recorded", "not recorded"
+	if status := value.UsagePersistence; status != nil {
+		usage = savedSummary(status.Persisted, status.Received, lossCount{status.Failed, "failed"}, lossCount{status.QueueDropped, "dropped"}, lossCount{status.Abandoned, "abandoned"})
+	}
+	if status := value.SessionPersistence; status != nil {
+		sessions = savedSummary(status.Persisted, status.Received, lossCount{status.Failed, "failed"}, lossCount{status.QueueDropped, "dropped"}, lossCount{status.Discarded, "discarded"}, lossCount{status.SaveErrors, "save errors"})
 	}
 	row := func(label, text string) string { return fmt.Sprintf("%-14s%s", label, text) }
 	return strings.Join([]string{
 		row("State", value.Status),
-		row("Config", "version "+value.ServingSnapshotVersion.String()+" · last reload "+reload),
+		row("Config", "version "+strconv.FormatUint(value.ServingSnapshotVersion, 10)+" · last reload "+reload),
 		row("Memory", fmt.Sprintf("%.1f MiB · %.1f MiB in use", float64(value.Runtime.MemoryTotalBytes)/mib, float64(value.Runtime.HeapObjectsBytes)/mib)),
-		row("Goroutines", strconv.Itoa(value.Runtime.Goroutines)),
+		row("Goroutines", strconv.FormatUint(value.Runtime.Goroutines, 10)),
 		"",
 		"Since the daemon started",
-		row("Usage", value.Usage.String()),
-		row("Sessions", value.Sessions.String()),
+		row("Usage", usage),
+		row("Sessions", sessions),
 		"",
 		"Run `gobroom status` for every counter as JSON.",
 	}, "\n")

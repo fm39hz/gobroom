@@ -9,7 +9,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/fm39hz/gobroom/internal/netpolicy"
+	"github.com/fm39hz/gobroom/internal/control"
 	"github.com/spf13/cobra"
 )
 
@@ -24,14 +24,14 @@ func newNetworkCommand() *cobra.Command {
 func networkQuotaGroupCommands() *cobra.Command {
 	groups := &cobra.Command{Use: "quota-groups", Short: "manage explicitly admitted shared quota groups"}
 	groups.AddCommand(&cobra.Command{Use: "list", Short: "list quota groups", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
-		return invoke("network_quota_groups.list", nil)
+		return run(control.NetworkQuotaGroupsList, control.None{})
 	}})
 	var id string
 	get := &cobra.Command{Use: "get", Short: "get a quota group", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
 		if err := requireNetworkID("quota group ID", id); err != nil {
 			return err
 		}
-		return invoke("network_quota_groups.get", map[string]any{"id": id})
+		return run(control.NetworkQuotaGroupsGet, control.IDParams{ID: id})
 	}}
 	get.Flags().StringVar(&id, "id", "", "quota group ID")
 	_ = get.MarkFlagRequired("id")
@@ -42,11 +42,7 @@ func networkQuotaGroupCommands() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		params, err := quotaGroupMutationParams(input)
-		if err != nil {
-			return err
-		}
-		return invoke("network_quota_groups.upsert", params)
+		return run(control.NetworkQuotaGroupsUpsert, input)
 	}}
 	upsert.Flags().StringVarP(&inputFile, "file", "f", "", "typed quota group JSON file or - for stdin")
 	_ = upsert.MarkFlagRequired("file")
@@ -62,7 +58,7 @@ func networkQuotaGroupCommands() *cobra.Command {
 		if !revisionChanged || !generationChanged || expectedGeneration == "" {
 			return errors.New("expected-revision and expected-generation are required")
 		}
-		return invokeSetup("network_quota_groups.delete", netpolicy.QuotaGroupDelete{ID: deleteID, ExpectedRevision: &expectedRevision, ExpectedGeneration: &expectedGeneration})
+		return run(control.NetworkQuotaGroupsDelete, control.QuotaGroupDelete{ID: deleteID, ExpectedRevision: &expectedRevision, ExpectedGeneration: &expectedGeneration})
 	}}
 	remove.Flags().StringVar(&deleteID, "id", "", "quota group ID")
 	remove.Flags().Uint64Var(&expectedRevision, "expected-revision", 0, "network revision observed before editing")
@@ -77,8 +73,8 @@ func networkQuotaGroupCommands() *cobra.Command {
 	return groups
 }
 
-func readQuotaGroupMutation(stdin io.Reader, path string) (netpolicy.QuotaGroupMutation, error) {
-	var input netpolicy.QuotaGroupMutation
+func readQuotaGroupMutation(stdin io.Reader, path string) (control.QuotaGroupMutation, error) {
+	var input control.QuotaGroupMutation
 	reader := stdin
 	var file *os.File
 	if path != "-" {
@@ -117,7 +113,7 @@ func readQuotaGroupMutation(stdin io.Reader, path string) (netpolicy.QuotaGroupM
 	if _, present := fields["expectedGeneration"]; present && input.ExpectedGeneration == nil {
 		return input, errors.New("expectedGeneration must be a string when provided")
 	}
-	if err := (netpolicy.Config{QuotaGroups: []netpolicy.QuotaGroup{input.QuotaGroup}}).ValidateShape(); err != nil {
+	if err := (control.NetworkConfig{QuotaGroups: []control.QuotaGroup{input.QuotaGroup}}).ValidateShape(); err != nil {
 		return input, err
 	}
 	if input.ExpectedGeneration != nil && strings.TrimSpace(*input.ExpectedGeneration) == "" {
@@ -126,25 +122,11 @@ func readQuotaGroupMutation(stdin io.Reader, path string) (netpolicy.QuotaGroupM
 	return input, nil
 }
 
-func quotaGroupMutationParams(input netpolicy.QuotaGroupMutation) (map[string]any, error) {
-	encoded, err := json.Marshal(input)
-	if err != nil {
-		return nil, errors.New("cannot encode quota group request")
-	}
-	decoder := json.NewDecoder(bytes.NewReader(encoded))
-	decoder.UseNumber()
-	var params map[string]any
-	if err := decoder.Decode(&params); err != nil {
-		return nil, errors.New("cannot encode quota group request")
-	}
-	return params, nil
-}
-
 func networkProfileCommands() *cobra.Command {
 	profiles := &cobra.Command{Use: "profiles", Short: "manage private network profiles"}
 	profiles.AddCommand(&cobra.Command{
 		Use: "list", Short: "list network profiles", Args: cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error { return invoke("network_profiles.list", nil) },
+		RunE: func(*cobra.Command, []string) error { return run(control.NetworkProfilesList, control.None{}) },
 	})
 
 	var id string
@@ -155,7 +137,7 @@ func networkProfileCommands() *cobra.Command {
 			if err := requireNetworkID("profile ID", id); err != nil {
 				return err
 			}
-			return invoke("network_profiles.get", map[string]any{"id": id, "includePrivate": includePrivate})
+			return run(control.NetworkProfilesGet, control.NetworkProfileQuery{ID: id, IncludePrivate: includePrivate})
 		},
 	}
 	get.Flags().StringVar(&id, "id", "", "network profile ID")
@@ -171,11 +153,7 @@ func networkProfileCommands() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			params, err := networkProfileParams(profile)
-			if err != nil {
-				return err
-			}
-			return invoke("network_profiles.upsert", params)
+			return run(control.NetworkProfilesUpsert, profile)
 		},
 	}
 	upsert.Flags().StringVarP(&inputFile, "file", "f", "", "typed profile JSON file or - for stdin")
@@ -189,7 +167,7 @@ func networkProfileCommands() *cobra.Command {
 			if err := requireNetworkID("profile ID", deleteID); err != nil {
 				return err
 			}
-			return invoke("network_profiles.delete", map[string]any{"id": deleteID})
+			return run(control.NetworkProfilesDelete, control.IDParams{ID: deleteID})
 		},
 	}
 	remove.Flags().StringVar(&deleteID, "id", "", "network profile ID")
@@ -202,7 +180,7 @@ func networkAssignmentCommands() *cobra.Command {
 	assignments := &cobra.Command{Use: "assignments", Short: "manage connection profile assignments"}
 	assignments.AddCommand(&cobra.Command{
 		Use: "list", Short: "list network assignments", Args: cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error { return invoke("network_assignments.list", nil) },
+		RunE: func(*cobra.Command, []string) error { return run(control.NetworkAssignmentsList, control.None{}) },
 	})
 
 	var connectionID, profileID string
@@ -215,7 +193,7 @@ func networkAssignmentCommands() *cobra.Command {
 			if err := requireNetworkID("profile ID", profileID); err != nil {
 				return err
 			}
-			return invoke("network_assignments.set", map[string]any{"connectionID": connectionID, "profileID": profileID})
+			return run(control.NetworkAssignmentsSet, control.NetworkAssignment{ConnectionID: connectionID, ProfileID: profileID})
 		},
 	}
 	set.Flags().StringVar(&connectionID, "connection-id", "", "connection ID")
@@ -231,7 +209,7 @@ func networkAssignmentCommands() *cobra.Command {
 			if err := requireNetworkID("connection ID", clearConnectionID); err != nil {
 				return err
 			}
-			return invoke("network_assignments.clear", map[string]any{"connectionID": clearConnectionID})
+			return run(control.NetworkAssignmentsClear, control.NetworkAssignment{ConnectionID: clearConnectionID})
 		},
 	}
 	clear.Flags().StringVar(&clearConnectionID, "connection-id", "", "connection ID")
@@ -240,8 +218,8 @@ func networkAssignmentCommands() *cobra.Command {
 	return assignments
 }
 
-func readNetworkProfile(stdin io.Reader, path string) (netpolicy.Profile, error) {
-	var profile netpolicy.Profile
+func readNetworkProfile(stdin io.Reader, path string) (control.NetworkProfile, error) {
+	var profile control.NetworkProfile
 	reader := stdin
 	var file *os.File
 	if path != "-" {
@@ -275,29 +253,15 @@ func readNetworkProfile(stdin io.Reader, path string) (netpolicy.Profile, error)
 	decoder := json.NewDecoder(bytes.NewReader(encoded))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&profile); err != nil {
-		return netpolicy.Profile{}, errors.New("network profile must be valid typed JSON")
+		return control.NetworkProfile{}, errors.New("network profile must be valid typed JSON")
 	}
-	if profile.Transport.Kind != netpolicy.NetworkTransportKind {
-		return netpolicy.Profile{}, errors.New("network profile requires an exact network transport reference")
+	if profile.Transport.Kind != control.NetworkTransportKind {
+		return control.NetworkProfile{}, errors.New("network profile requires an exact network transport reference")
 	}
-	if err := (netpolicy.Config{Profiles: []netpolicy.Profile{profile}}).ValidateShape(); err != nil {
-		return netpolicy.Profile{}, err
+	if err := (control.NetworkConfig{Profiles: []control.NetworkProfile{profile}}).ValidateShape(); err != nil {
+		return control.NetworkProfile{}, err
 	}
 	return profile, nil
-}
-
-func networkProfileParams(profile netpolicy.Profile) (map[string]any, error) {
-	encoded, err := json.Marshal(profile)
-	if err != nil {
-		return nil, errors.New("cannot encode network profile request")
-	}
-	decoder := json.NewDecoder(bytes.NewReader(encoded))
-	decoder.UseNumber()
-	var params map[string]any
-	if err := decoder.Decode(&params); err != nil {
-		return nil, errors.New("cannot encode network profile request")
-	}
-	return params, nil
 }
 
 func requireNetworkID(label, value string) error {

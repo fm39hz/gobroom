@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/fm39hz/gobroom/internal/control"
 	"github.com/fm39hz/gobroom/internal/termtext"
 )
 
@@ -16,7 +17,7 @@ type usageDetailRequest struct {
 }
 
 func newUsageDetailForm(id int64) *formState {
-	form := buildForm("Usage detail · request only authorized classes", "usage.detail", []fieldSpec{
+	form := buildForm("Usage detail · request only authorized classes", control.UsageDetail.Name(), []fieldSpec{
 		{key: "includeExtensions", label: "Public extensions · true/false", placeholder: "true or false"},
 		{key: "includePrivate", label: "Private extensions · host grant required · true/false", placeholder: "true or false"},
 		{key: "includeRaw", label: "Raw usage fragment · host grant required · true/false", placeholder: "true or false"},
@@ -73,7 +74,7 @@ func (m *app) requestUsageDetail(params map[string]any) tea.Cmd {
 		epoch: m.usageDetailEpoch,
 		pane:  m.activeContextIndex(),
 	}
-	command := m.invoke("usage.detail", params)
+	command := m.invoke(control.UsageDetail.Name(), params)
 	return func() tea.Msg {
 		message := command().(actionMsg)
 		message.usageDetail = request

@@ -179,10 +179,10 @@ func (o GenerationOptions) HasOptions() bool {
 }
 
 type ThinkingIntent struct {
-	Mode         string
-	Effort       string
-	BudgetTokens int
-	Source       string
+	Mode         string `json:"mode"`
+	Effort       string `json:"effort"`
+	BudgetTokens int    `json:"budgetTokens"`
+	Source       string `json:"source"`
 }
 
 type SessionContext struct {

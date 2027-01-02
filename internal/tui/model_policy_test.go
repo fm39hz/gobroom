@@ -42,7 +42,7 @@ func TestTUIModelEditorsPreserveSemanticPolicies(t *testing.T) {
 			if err := json.Unmarshal(encoded, &saved); err != nil {
 				t.Fatal(err)
 			}
-			if !reflect.DeepEqual(saved.LossPolicy.Deny, []string{"thinking.signature.drop"}) || saved.Reasoning["Effort"] != "high" {
+			if !reflect.DeepEqual(saved.LossPolicy.Deny, []string{"thinking.signature.drop"}) || saved.Reasoning["effort"] != "high" {
 				t.Fatal("editing a model silently discarded its semantic loss/reasoning policy")
 			}
 		})

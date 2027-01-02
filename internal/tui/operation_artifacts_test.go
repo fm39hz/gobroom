@@ -61,8 +61,8 @@ func TestOperationArtifactFormParamsKeepFilesTyped(t *testing.T) {
 	if _, ok := params["payload"].(json.RawMessage); !ok {
 		t.Fatalf("payload type = %T", params["payload"])
 	}
-	if params["operationID"] != "audio.transcribe" {
-		t.Fatalf("operationID = %#v", params["operationID"])
+	if params["operationId"] != "audio.transcribe" {
+		t.Fatalf("operationID = %#v", params["operationId"])
 	}
 	request, files := operationProbeInput(params)
 	if len(files) != 1 || files[0].Path != "/tmp/a.wav" {

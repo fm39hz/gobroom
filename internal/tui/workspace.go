@@ -7,6 +7,7 @@ import (
 	"reflect"
 
 	"charm.land/bubbles/v2/list"
+	"github.com/fm39hz/gobroom/internal/control"
 )
 
 // A workspace pins its own entity, collection and draft. It never borrows a
@@ -212,9 +213,9 @@ func (m *app) currentWorkspaceOwner(owner entry) (entry, bool) {
 	var raw json.RawMessage
 	switch owner.payload.(type) {
 	case providerNode:
-		method, raw = "providers.list", m.raw[sectionProviders]
+		method, raw = control.ProvidersList.Name(), m.raw[sectionProviders]
 	case connection:
-		method, raw = "connections.list", m.raw[sectionConnections]
+		method, raw = control.ConnectionsList.Name(), m.raw[sectionConnections]
 	case discoveredRoute:
 		if len(m.raw[sectionDiscovered]) == 0 {
 			return owner, true

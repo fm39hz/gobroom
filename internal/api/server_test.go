@@ -381,58 +381,6 @@ func disconnectRoute(id string) kernel.Route {
 	}
 }
 
-func TestProviderPrefixCollisionIsRejected(t *testing.T) {
-	s, err := store.Open(t.TempDir() + "/test.db")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	server := NewServer(s)
-	body := bytes.NewBufferString(`{"name":"First","prefix":"g4f","baseUrl":"https://example.test/v1","protocol":"openai_chat"}`)
-	req := httptest.NewRequest(http.MethodPost, "/api/providers", body)
-	rec := httptest.NewRecorder()
-	server.Handler().ServeHTTP(rec, req)
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("create status=%d body=%s", rec.Code, rec.Body.String())
-	}
-	body = bytes.NewBufferString(`{"name":"Second","prefix":"g4f","baseUrl":"https://example.test/v1","protocol":"openai_chat"}`)
-	req = httptest.NewRequest(http.MethodPost, "/api/providers", body)
-	rec = httptest.NewRecorder()
-	server.Handler().ServeHTTP(rec, req)
-	if rec.Code != http.StatusConflict {
-		t.Fatalf("collision status=%d body=%s", rec.Code, rec.Body.String())
-	}
-}
-
-func TestAnthropicProviderDefaultsToMessagesDefinition(t *testing.T) {
-	s, err := store.Open(t.TempDir() + "/test.db")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	server := NewServer(s)
-	first := httptest.NewRequest(http.MethodPost, "/api/providers", bytes.NewBufferString(`{"name":"OpenAI","prefix":"openai","baseUrl":"https://api.openai.com/v1","protocol":"openai_chat"}`))
-	firstRec := httptest.NewRecorder()
-	server.Handler().ServeHTTP(firstRec, first)
-	if firstRec.Code != http.StatusCreated {
-		t.Fatalf("OpenAI create status=%d body=%s", firstRec.Code, firstRec.Body.String())
-	}
-	req := httptest.NewRequest(http.MethodPost, "/api/providers", bytes.NewBufferString(`{"name":"Anthropic","prefix":"anthropic","baseUrl":"https://api.anthropic.com/v1","protocol":"anthropic"}`))
-	rec := httptest.NewRecorder()
-	server.Handler().ServeHTTP(rec, req)
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("create status=%d body=%s", rec.Code, rec.Body.String())
-	}
-	items, err := s.ProviderNodes()
-	definitions := map[string]string{}
-	for _, item := range items {
-		definitions[item.Prefix] = item.DefinitionID
-	}
-	if err != nil || len(items) != 2 || definitions["openai"] != "openai-compatible-chat" || definitions["anthropic"] != "anthropic-messages" {
-		t.Fatalf("providers=%#v err=%v", items, err)
-	}
-}
-
 func TestDataPlaneBearerTokenIsOptionalButEnforcedWhenConfigured(t *testing.T) {
 	s, err := store.Open(t.TempDir() + "/test.db")
 	if err != nil {

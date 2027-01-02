@@ -82,9 +82,9 @@ func TestTUIProviderWorkflowActions(t *testing.T) {
 		}
 		return result.ID
 	}
-	nodeID := create("providers.create", map[string]any{"name": "Fixture provider", "prefix": "fixture", "definitionID": "openai-compatible-chat", "protocol": "openai_chat", "baseURL": upstream.URL + "/v1"})
-	connectionID := create("connections.create", map[string]any{"providerNodeID": nodeID, "name": "Fixture account", "credentialType": "api_key", "secret": "fixture-key"})
-	if _, err := daemon.CallIPC(t.Context(), d.Addresses().IPC, daemon.IPCRequest{Method: "providers.refresh_models", Params: map[string]any{"nodeID": nodeID, "connectionID": connectionID, "modelIDs": []string{"vendor/fixture-model:free"}}}); err != nil {
+	nodeID := create("providers.create", map[string]any{"name": "Fixture provider", "prefix": "fixture", "definitionId": "openai-compatible-chat", "protocol": "openai_chat", "baseURL": upstream.URL + "/v1"})
+	connectionID := create("connections.create", map[string]any{"providerNodeId": nodeID, "name": "Fixture account", "credentialType": "api_key", "secret": "fixture-key"})
+	if _, err := daemon.CallIPC(t.Context(), d.Addresses().IPC, daemon.IPCRequest{Method: "providers.refresh_models", Params: map[string]any{"nodeId": nodeID, "connectionId": connectionID, "modelIds": []string{"vendor/fixture-model:free"}}}); err != nil {
 		t.Fatal(err)
 	}
 	item := liveProviderCase{NodeID: nodeID, ConnectionID: connectionID, UpstreamID: "fixture-model", PhysicalName: "fixture-model", ComboName: "e2e-junior", Label: "deterministic"}
@@ -125,8 +125,8 @@ func TestTUIProviderWorkflowActions(t *testing.T) {
 }
 
 type liveProviderCase struct {
-	ConnectionID string `json:"connectionID"`
-	NodeID       string `json:"nodeID"`
+	ConnectionID string `json:"connectionId"`
+	NodeID       string `json:"nodeId"`
 	UpstreamID   string `json:"upstreamID"`
 	PhysicalName string `json:"physicalName"`
 	ComboName    string `json:"comboName"`

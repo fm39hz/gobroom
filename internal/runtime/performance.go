@@ -10,14 +10,14 @@ import (
 // PerformanceStats is an in-memory, bounded summary of real completed
 // requests. It is deliberately not a request-history log.
 type PerformanceStats struct {
-	Samples           int
-	Successes         int
-	EWMLatency        time.Duration
-	EWMTTFT           time.Duration
-	EWMThroughput     float64
-	TTFTSamples       int
-	ThroughputSamples int
-	LastAt            time.Time
+	Samples           int           `json:"samples"`
+	Successes         int           `json:"successes"`
+	EWMLatency        time.Duration `json:"ewmLatency"`
+	EWMTTFT           time.Duration `json:"ewmTtft"`
+	EWMThroughput     float64       `json:"ewmThroughput"`
+	TTFTSamples       int           `json:"ttftSamples"`
+	ThroughputSamples int           `json:"throughputSamples"`
+	LastAt            time.Time     `json:"lastAt"`
 }
 
 type PerformanceBook struct {

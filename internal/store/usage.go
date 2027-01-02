@@ -155,18 +155,30 @@ func (s *Store) prepareRawUsage(fragment *kernel.RawUsageFragment) (*kernel.RawU
 }
 
 type UsageRecord struct {
-	ID                                                                                         int64
-	Timestamp, LogicalModel, ProviderNodeID, ExternalModel, ConnectionID, Status               string
-	InvocationID                                                                               string `json:"invocationId"`
-	AttemptID                                                                                  string `json:"attemptId"`
-	LatencyMS, InputTokens, OutputTokens, CachedReadTokens, CachedWriteTokens, ReasoningTokens *int64
-	EstimatedCost, OutputTokensPerSecond                                                       *float64
-	RequestClass, SessionID                                                                    string
-	TTFTMS                                                                                     *int64
-	AccountingIssues                                                                           []kernel.UsageIssue              `json:"accountingIssues,omitempty"`
-	CompatibilityFidelity                                                                      kernel.CompatibilityFidelity     `json:"compatibilityFidelity,omitempty"`
-	CompatibilityLosses                                                                        []kernel.LossRecord              `json:"compatibilityLosses,omitempty"`
-	CompatibilityPlan                                                                          *kernel.CompatibilityPlanSummary `json:"compatibilityPlan,omitempty"`
+	ID                    int64                            `json:"id"`
+	Timestamp             string                           `json:"timestamp"`
+	LogicalModel          string                           `json:"logicalModel"`
+	ProviderNodeID        string                           `json:"providerNodeId"`
+	ExternalModel         string                           `json:"externalModel"`
+	ConnectionID          string                           `json:"connectionId"`
+	Status                string                           `json:"status"`
+	InvocationID          string                           `json:"invocationId"`
+	AttemptID             string                           `json:"attemptId"`
+	LatencyMS             *int64                           `json:"latencyMs"`
+	InputTokens           *int64                           `json:"inputTokens"`
+	OutputTokens          *int64                           `json:"outputTokens"`
+	CachedReadTokens      *int64                           `json:"cachedReadTokens"`
+	CachedWriteTokens     *int64                           `json:"cachedWriteTokens"`
+	ReasoningTokens       *int64                           `json:"reasoningTokens"`
+	EstimatedCost         *float64                         `json:"estimatedCost"`
+	OutputTokensPerSecond *float64                         `json:"outputTokensPerSecond"`
+	RequestClass          string                           `json:"requestClass"`
+	SessionID             string                           `json:"sessionId"`
+	TTFTMS                *int64                           `json:"ttftMs"`
+	AccountingIssues      []kernel.UsageIssue              `json:"accountingIssues,omitempty"`
+	CompatibilityFidelity kernel.CompatibilityFidelity     `json:"compatibilityFidelity,omitempty"`
+	CompatibilityLosses   []kernel.LossRecord              `json:"compatibilityLosses,omitempty"`
+	CompatibilityPlan     *kernel.CompatibilityPlanSummary `json:"compatibilityPlan,omitempty"`
 }
 
 type UsageMetricSummary struct {

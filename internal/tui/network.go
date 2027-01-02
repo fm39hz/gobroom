@@ -9,19 +9,12 @@ import (
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/fm39hz/gobroom/internal/daemon"
-	"github.com/fm39hz/gobroom/internal/extensions"
+	"github.com/fm39hz/gobroom/internal/control"
 )
 
 // Only the daemon's ordinary profile view crosses this UI boundary. Options
 // are intentionally absent; profile configuration belongs to the CLI.
-type networkProfile struct {
-	ID                string         `json:"id"`
-	Name              string         `json:"name"`
-	Transport         extensions.Ref `json:"transport"`
-	Enabled           bool           `json:"enabled"`
-	HasPrivateOptions bool           `json:"hasPrivateOptions"`
-}
+type networkProfile = control.NetworkProfileView
 
 type networkPickerState struct {
 	workspace      *mainWorkspace
@@ -81,12 +74,12 @@ func (m *app) openNetworkPickerFor(value connection) tea.Cmd {
 	m.resize()
 	// Capture identity now, never by reading the selected connection in the
 	// command: Update may process Esc or another connection before this returns.
-	result := networkResultMsg{epoch: m.networkEpoch, connectionID: value.ID, pane: m.network.pane, method: "network_profiles.list"}
+	result := networkResultMsg{epoch: m.networkEpoch, connectionID: value.ID, pane: m.network.pane, method: control.NetworkProfilesList.Name()}
 	path := m.ipcPath
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 		defer cancel()
-		profiles, err := daemon.CallIPC(ctx, path, daemon.IPCRequest{ID: "gobroom", Method: "network_profiles.list"})
+		profiles, err := control.Do(ctx, path, control.Request{ID: "gobroom", Method: control.NetworkProfilesList.Name()})
 		if err == nil {
 			var encoded []byte
 			encoded, err = json.Marshal(profiles.Result)
@@ -95,8 +88,8 @@ func (m *app) openNetworkPickerFor(value connection) tea.Cmd {
 			}
 		}
 		if err == nil {
-			var assignments daemon.IPCResponse
-			assignments, err = daemon.CallIPC(ctx, path, daemon.IPCRequest{ID: "gobroom", Method: "network_assignments.list"})
+			var assignments control.Response
+			assignments, err = control.Do(ctx, path, control.Request{ID: "gobroom", Method: control.NetworkAssignmentsList.Name()})
 			if err == nil {
 				var encoded []byte
 				encoded, err = json.Marshal(assignments.Result)
@@ -141,7 +134,7 @@ func (m *app) handleNetworkResult(message networkResultMsg) tea.Cmd {
 		return nil
 	}
 	state := m.network
-	if message.method == "network_assignments.set" || message.method == "network_assignments.clear" {
+	if message.method == control.NetworkAssignmentsSet.Name() || message.method == control.NetworkAssignmentsClear.Name() {
 		if !state.saving {
 			return nil
 		}
@@ -153,7 +146,7 @@ func (m *app) handleNetworkResult(message networkResultMsg) tea.Cmd {
 		if m.networkAssignments == nil {
 			m.networkAssignments = map[string]string{}
 		}
-		if message.method == "network_assignments.clear" {
+		if message.method == control.NetworkAssignmentsClear.Name() {
 			delete(m.networkAssignments, message.connectionID)
 			m.status = "network assignment cleared · inherited network applies"
 		} else {
@@ -269,15 +262,15 @@ func (m *app) updateNetworkPickerKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.status = "disabled network profiles cannot be assigned"
 			return nil
 		}
-		return m.invokeNetworkMutation("network_assignments.set", profile.ID)
+		return m.invokeNetworkMutation(control.NetworkAssignmentsSet.Name(), profile.ID)
 	case "d":
 		if !state.ready || state.current == "" {
 			m.status = "no network assignment to clear"
 			return nil
 		}
 		m.confirmTitle = fmt.Sprintf("Clear network assignment for %s (%s)? Inherited network will apply.", state.connectionName, state.connectionID)
-		m.confirmMethod, m.confirmAction = "network_assignments.clear", "clearing network assignment"
-		m.confirmParams = map[string]any{"connectionID": state.connectionID}
+		m.confirmMethod, m.confirmAction = control.NetworkAssignmentsClear.Name(), "clearing network assignment"
+		m.confirmParams = map[string]any{"connectionId": state.connectionID}
 		m.mode = modeConfirm
 		return nil
 	case "h", "l", "tab", "shift+tab", "[", "]", "q":
@@ -297,10 +290,10 @@ func (m *app) updateNetworkConfirmKey(msg tea.KeyPressMsg) tea.Cmd {
 	switch msg.String() {
 	case "y", "Y", "enter":
 		m.mode = modeNetworkPicker
-		if m.confirmMethod == "network_quota_groups.delete" {
+		if m.confirmMethod == control.NetworkQuotaGroupsDelete.Name() {
 			return m.confirmQuotaGroupDelete()
 		}
-		return m.invokeNetworkMutation("network_assignments.clear", "")
+		return m.invokeNetworkMutation(control.NetworkAssignmentsClear.Name(), "")
 	case "n", "N", "esc", "q":
 		m.mode = modeNetworkPicker
 		m.confirmMethod, m.confirmTitle, m.confirmAction, m.confirmParams = "", "", "", nil
@@ -316,15 +309,15 @@ func (m *app) invokeNetworkMutation(method, profileID string) tea.Cmd {
 	m.network.saving = true
 	m.status = "saving network assignment…"
 	result := networkResultMsg{epoch: m.networkEpoch, connectionID: m.network.connectionID, pane: m.network.pane, method: method, profileID: profileID}
-	params := map[string]any{"connectionID": result.connectionID}
-	if method == "network_assignments.set" {
-		params["profileID"] = profileID
+	params := map[string]any{"connectionId": result.connectionID}
+	if method == control.NetworkAssignmentsSet.Name() {
+		params["profileId"] = profileID
 	}
 	path := m.ipcPath
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		_, result.err = daemon.CallIPC(ctx, path, daemon.IPCRequest{ID: "gobroom", Method: method, Params: params})
+		_, result.err = control.Do(ctx, path, control.Request{ID: "gobroom", Method: method, Params: params})
 		return result
 	}
 }

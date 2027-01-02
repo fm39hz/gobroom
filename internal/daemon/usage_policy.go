@@ -3,23 +3,15 @@ package daemon
 import (
 	"context"
 	"crypto/subtle"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/fm39hz/gobroom/internal/api"
+	"github.com/fm39hz/gobroom/internal/control"
 	"github.com/fm39hz/gobroom/internal/kernel"
 	"github.com/fm39hz/gobroom/internal/store"
-	usageworker "github.com/fm39hz/gobroom/internal/usage"
 )
-
-type UsageDetailOptions = usageworker.DetailOptions
-
-type UsageDetailRequest struct {
-	ID int64 `json:"id"`
-	UsageDetailOptions
-}
 
 // UsagePolicy is a host-side grant, separate from module classification and
 // caller authorization. Capturing data never grants permission to read it.
@@ -45,31 +37,20 @@ func (d *Daemon) controlHTTPHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/network/control", d.networkHTTPControl)
 	mux.HandleFunc("POST /api/usage/detail", func(w http.ResponseWriter, r *http.Request) {
-		var input UsageDetailRequest
-		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&input); err != nil || input.ID <= 0 {
-			http.Error(w, "invalid usage detail request", http.StatusBadRequest)
+		var params map[string]any
+		if err := control.DecodeHTTPBody(w, r, 4096, &params); err != nil {
+			control.WriteHTTPError(w, err)
 			return
 		}
-		if err := d.usagePolicy.Authorize(input.UsageDetailOptions); err != nil {
-			http.Error(w, "usage detail denied by host policy", http.StatusForbidden)
-			return
-		}
-		item, err := d.fetchUsageDetail(r.Context(), input.ID, input.UsageDetailOptions)
-		if err != nil {
-			http.Error(w, "usage detail unavailable", http.StatusNotFound)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(item)
+		d.serveHTTPControl(w, r, control.UsageDetail.Name(), params, http.StatusOK, "")
 	})
+	d.registerHTTPResources(mux)
 	mux.Handle("/", d.server.HandlerWithOptions(api.HandlerOptions{ControlPlane: true}))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		want := "Bearer " + d.config.HTTPControlToken
 		if d.config.HTTPControlToken == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte(want)) != 1 {
 			w.Header().Set("WWW-Authenticate", "Bearer")
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			control.WriteHTTPResult(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized", "code": string(control.CodeDenied)})
 			return
 		}
 		mux.ServeHTTP(w, r)
@@ -106,16 +87,16 @@ func (policy UsagePolicy) Validate() error {
 
 func (policy UsagePolicy) Authorize(options UsageDetailOptions) error {
 	if !policy.AllowManagementDetails {
-		return fmt.Errorf("usage details are disabled by host policy")
+		return control.Fail(control.CodeDenied, "usage details are disabled by host policy")
 	}
 	if options.IncludePrivate && !options.IncludeExtensions {
-		return fmt.Errorf("private usage requires extension details")
+		return control.Fail(control.CodeInvalidParams, "private usage requires extension details")
 	}
 	if options.IncludePrivate && !policy.AllowPrivateDetails {
-		return fmt.Errorf("private usage details are disabled by host policy")
+		return control.Fail(control.CodeDenied, "private usage details are disabled by host policy")
 	}
 	if options.IncludeRaw && !policy.AllowRawDetails {
-		return fmt.Errorf("raw usage details are disabled by host policy")
+		return control.Fail(control.CodeDenied, "raw usage details are disabled by host policy")
 	}
 	return nil
 }

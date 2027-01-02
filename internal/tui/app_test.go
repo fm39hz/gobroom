@@ -1243,9 +1243,9 @@ func TestConnectionModelListToPublicComboOnboardingEndToEnd(t *testing.T) {
 			return daemon.IPCResponse{ID: request.ID, OK: true, Result: value}
 		}
 		var input struct {
-			NodeID           string   `json:"nodeID"`
-			ConnectionID     string   `json:"connectionID"`
-			ModelIDs         []string `json:"modelIDs"`
+			NodeID           string   `json:"nodeId"`
+			ConnectionID     string   `json:"connectionId"`
+			ModelIDs         []string `json:"modelIds"`
 			EntitlementsOnly bool     `json:"entitlementsOnly"`
 		}
 		encoded, marshalErr := json.Marshal(request.Params)
@@ -1651,12 +1651,12 @@ func TestSelectedConnectionModelImportReviewsAndSubmitsOnlyCheckedIDs(t *testing
 	if previewRequest.Method != "connections.preview_models" || importRequest.Method != "providers.refresh_models" {
 		t.Fatalf("request sequence=%q then %q", previewRequest.Method, importRequest.Method)
 	}
-	if importRequest.Params["nodeID"] != "node-a" || importRequest.Params["connectionID"] != "conn-a" {
+	if importRequest.Params["nodeId"] != "node-a" || importRequest.Params["connectionId"] != "conn-a" {
 		t.Fatalf("selected connection context lost: %#v", importRequest.Params)
 	}
-	selectedIDs, ok := importRequest.Params["modelIDs"].([]any)
+	selectedIDs, ok := importRequest.Params["modelIds"].([]any)
 	if !ok || len(selectedIDs) != 2 || selectedIDs[0] != "model-a" || selectedIDs[1] != "model-c" {
-		t.Fatalf("import did not submit exact checked upstream IDs: %#v", importRequest.Params["modelIDs"])
+		t.Fatalf("import did not submit exact checked upstream IDs: %#v", importRequest.Params["modelIds"])
 	}
 	updated, refresh := model.Update(importResult)
 	model = updated.(*app)
@@ -1702,9 +1702,9 @@ func TestSelectedConnectionModelImportReviewsAndSubmitsOnlyCheckedIDs(t *testing
 	if entitlementApply.Method != "providers.refresh_models" {
 		t.Fatalf("entitlement-only method=%q", entitlementApply.Method)
 	}
-	modelIDs, ok := entitlementApply.Params["modelIDs"].([]any)
+	modelIDs, ok := entitlementApply.Params["modelIds"].([]any)
 	if !ok || len(modelIDs) != 0 {
-		t.Fatalf("empty selection should be explicit entitlements-only apply: %#v", entitlementApply.Params["modelIDs"])
+		t.Fatalf("empty selection should be explicit entitlements-only apply: %#v", entitlementApply.Params["modelIds"])
 	}
 }
 
@@ -1755,7 +1755,7 @@ func TestStaticCatalogImportPreselectsOnlyExistingConnectionAssignments(t *testi
 	importResult := importCommand()
 	previewRequest := <-requests
 	importRequest := <-requests
-	selectedIDs, ok := importRequest.Params["modelIDs"].([]any)
+	selectedIDs, ok := importRequest.Params["modelIds"].([]any)
 	if previewRequest.Method != "connections.preview_models" || importRequest.Method != "providers.refresh_models" || !ok || len(selectedIDs) != 2 {
 		t.Fatalf("static assignment request sequence=%#v then %#v", previewRequest, importRequest)
 	}
@@ -1848,7 +1848,7 @@ func TestProviderCreateFormLetsDaemonDeriveProtocolDefinition(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, exists := params["definitionID"]; exists {
+	if _, exists := params["definitionId"]; exists {
 		t.Fatalf("provider form should not pin OpenAI definition when protocol is changed: %#v", params)
 	}
 	if params["protocol"] != "anthropic" {
@@ -1867,7 +1867,7 @@ func TestProviderEditFormPreservesExactDefinitionContractVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if params["definitionID"] != node.DefinitionID || params["definitionContractVersion"] != uint64(2) {
+	if params["definitionId"] != node.DefinitionID || params["definitionContractVersion"] != uint64(2) {
 		t.Fatalf("provider edit form did not preserve exact definition ref: %#v", params)
 	}
 }
@@ -1988,7 +1988,7 @@ func TestSourcePickerBuildsFamilyFromProviderVariants(t *testing.T) {
 	if len(model.form.typedSources) != 3 || model.form.typedSources[0].Fidelity != "alias" || len(model.form.typedSources[0].Evidence) == 0 {
 		t.Fatalf("typed source references=%#v", model.form.typedSources)
 	}
-	if note, _ := model.form.typedSources[0].Evidence[0]["note"].(string); !strings.Contains(note, "qwen-3.7-max") {
+	if note := model.form.typedSources[0].Evidence[0].Note; !strings.Contains(note, "qwen-3.7-max") {
 		t.Fatalf("suggested alias evidence should retain the reviewed canonical identity, got %#v", model.form.typedSources[0].Evidence)
 	}
 	if got := model.form.inputs[0].Value(); got != "qwen-3.7-max" {
@@ -2126,7 +2126,7 @@ func TestConnectionCustomModelAssignmentPickerScopesAndSerializesConnections(t *
 	if err != nil {
 		t.Fatal(err)
 	}
-	if params["providerNodeID"] != "node-a" || !reflect.DeepEqual(params["connectionIds"], []string{"conn-a", "conn-b"}) {
+	if params["providerNodeId"] != "node-a" || !reflect.DeepEqual(params["connectionIds"], []string{"conn-a", "conn-b"}) {
 		t.Fatalf("custom assignment payload lost provider/account scope: %#v", params)
 	}
 }
@@ -2146,7 +2146,7 @@ func TestConnectionInferenceProbeFormPinsExactConnectionAndModel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if params["connectionID"] != selected.ID || params["modelID"] != "vendor/custom-model" {
+	if params["connectionId"] != selected.ID || params["modelId"] != "vendor/custom-model" {
 		t.Fatalf("probe request lost exact account/model scope: %#v", params)
 	}
 	updated, _ := model.Update(actionMsg{method: "connections.test_inference", result: json.RawMessage(`{"connectionId":"conn-probe","modelId":"vendor/custom-model","operation":"chat","endpoint":"https://provider.test/v1/chat/completions","httpStatus":200,"responseBytes":128}`)})
@@ -2182,13 +2182,13 @@ func TestOperationProbeFormBindsOnlyDeclaredNonChatOperations(t *testing.T) {
 		t.Fatalf("operation probe choices included non-executable/chat bindings: title=%q choices=%#v", model.form.title, model.form.operationChoices)
 	}
 	setFormValue(model.form, "operation", string(provider.OperationAudio))
-	setFormValue(model.form, "modelID", "vendor/asr-v4")
+	setFormValue(model.form, "modelId", "vendor/asr-v4")
 	setFormValue(model.form, "payload", `{"audio_url":"https://assets.test/sample.wav"}`)
 	params, err := model.form.Params()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if params["connectionID"] != "conn-a" || params["operationID"] != string(provider.OperationAudio) || params["modelID"] != "vendor/asr-v4" || string(params["payload"].(json.RawMessage)) != `{"audio_url":"https://assets.test/sample.wav"}` {
+	if params["connectionId"] != "conn-a" || params["operationId"] != string(provider.OperationAudio) || params["modelId"] != "vendor/asr-v4" || string(params["payload"].(json.RawMessage)) != `{"audio_url":"https://assets.test/sample.wav"}` {
 		t.Fatalf("typed operation probe params=%#v", params)
 	}
 	setFormValue(model.form, "operation", "chat")

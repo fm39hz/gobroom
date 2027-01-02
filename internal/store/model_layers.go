@@ -458,7 +458,7 @@ func (s *Store) DeletePhysicalModel(name string) error {
 		return err
 	}
 	if count, _ := result.RowsAffected(); count == 0 {
-		return fmt.Errorf("physical model %q not found", name)
+		return notFoundf("physical model %q not found", name)
 	}
 	return nil
 }
@@ -719,7 +719,7 @@ func (s *Store) DeleteComboModel(name string) error {
 		return err
 	}
 	if count, _ := result.RowsAffected(); count == 0 {
-		return fmt.Errorf("combo model %q not found", name)
+		return notFoundf("combo model %q not found", name)
 	}
 	return nil
 }

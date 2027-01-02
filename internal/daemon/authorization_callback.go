@@ -16,19 +16,6 @@ import (
 	"github.com/fm39hz/gobroom/internal/provider"
 )
 
-type AuthorizationCallbackMode = provider.AuthorizationCallbackMode
-
-const (
-	AuthorizationCallbackLoopback     = provider.AuthorizationCallbackLoopback
-	AuthorizationCallbackManual       = provider.AuthorizationCallbackManual
-	AuthorizationCallbackProxiedHTTPS = provider.AuthorizationCallbackProxiedHTTPS
-)
-
-type AuthorizationCallbackView struct {
-	ActionID string                    `json:"actionId"`
-	Mode     AuthorizationCallbackMode `json:"mode"`
-}
-
 type authorizationCallbackKey struct{ owner, action string }
 
 type authorizationCallbackBinding struct {

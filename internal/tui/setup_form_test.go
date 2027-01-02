@@ -37,7 +37,7 @@ func TestSetupFormTypedPayloadPreservesStringAndLargeInteger(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if params["sessionID"] != view.SessionID || params["actionID"] != action.ID || params["revision"] != view.Revision {
+	if params["sessionId"] != view.SessionID || params["actionId"] != action.ID || params["revision"] != view.Revision {
 		t.Fatalf("unexpected pinned context: %#v", params)
 	}
 	got := string(params["value"].(json.RawMessage))

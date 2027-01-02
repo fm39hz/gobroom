@@ -37,7 +37,7 @@ not implement their own combo traversal, route selection or credential logic.
 Likewise, CLI/TUI are clients and do not access SQLite or perform routing.
 
 The local IPC protocol is HTTP/1.1 `POST /ipc/v1` over the Unix socket, carrying
-the typed `IPCRequest`/`IPCResponse` JSON envelopes. `CallIPC` uses Go's HTTP
+the typed `control.Request`/`control.Response` JSON envelopes. `control.Do` uses Go's HTTP
 transport with a Unix dialer; the server uses Go's request contexts and shutdown
 handling. Requests and client responses are capped at 32 MiB, and one envelope
 is accepted per request. Socket file

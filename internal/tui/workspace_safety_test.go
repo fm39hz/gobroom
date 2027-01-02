@@ -1,11 +1,12 @@
 package tui
 
 import (
-	"charm.land/lipgloss/v2"
 	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
+
+	"charm.land/lipgloss/v2"
 
 	tea "charm.land/bubbletea/v2"
 )
@@ -106,7 +107,7 @@ func TestWorkspaceConnectionActionsUseExactOwnerAndRoute(t *testing.T) {
 					t.Fatal("probe form unavailable")
 				}
 				params, err := m.form.Params()
-				if err != nil || params["connectionID"] != "account-b" || params["modelID"] != "model-b" {
+				if err != nil || params["connectionId"] != "account-b" || params["modelId"] != "model-b" {
 					t.Fatal("probe lost account/upstream scope")
 				}
 			case "group":

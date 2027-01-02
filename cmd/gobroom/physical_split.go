@@ -8,8 +8,8 @@ import (
 	"os"
 	"strings"
 
+	"github.com/fm39hz/gobroom/internal/control"
 	"github.com/fm39hz/gobroom/internal/jsonvalue"
-	"github.com/fm39hz/gobroom/internal/store"
 	"github.com/spf13/cobra"
 )
 
@@ -34,8 +34,8 @@ func physicalSplitCommands() []*cobra.Command {
 				}
 				seen[routeID] = struct{}{}
 			}
-			input := store.PhysicalSplitPreviewInput{Source: source, TargetName: target, CanonicalName: canonicalName, RouteIDs: routeIDs}
-			return invokeSetup("physical_models.split_preview", input)
+			input := control.PhysicalSplitPreview{Source: source, TargetName: target, CanonicalName: canonicalName, RouteIDs: routeIDs}
+			return run(control.PhysicalModelsSplitPreview, input)
 		},
 	}
 	preview.Flags().StringVar(&source, "source", "", "existing Physical model name")
@@ -68,7 +68,7 @@ func physicalSplitCommands() []*cobra.Command {
 			if len(data) > maxJSONInputBytes {
 				return fmt.Errorf("physical split draft exceeds %d byte limit", maxJSONInputBytes)
 			}
-			var draft store.PhysicalSplitDraft
+			var draft control.PhysicalSplitDraft
 			if err := jsonvalue.UnmarshalStrict(data, &draft); err != nil {
 				return fmt.Errorf("invalid physical split draft: %w", err)
 			}
@@ -85,7 +85,7 @@ func physicalSplitCommands() []*cobra.Command {
 			if strings.TrimSpace(draft.Target.Name) == "" || len(draft.Target.Sources) == 0 {
 				return fmt.Errorf("physical split draft target requires a name and at least one source")
 			}
-			return invokeSetup("physical_models.split", draft)
+			return run(control.PhysicalModelsSplit, draft)
 		},
 	}
 	commit.Flags().StringVar(&draftPath, "file", "", "reviewed split draft JSON file")

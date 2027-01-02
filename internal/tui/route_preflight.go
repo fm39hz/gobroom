@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/fm39hz/gobroom/internal/control"
 )
 
 type preflightBinding struct {
@@ -107,5 +108,5 @@ func (m *app) submitWorkspacePreflight(fields map[string]any) tea.Cmd {
 		params["modelId"] = id
 	}
 	m.resize()
-	return m.scopeWorkspaceCommand(m.invoke("routes.explain", params), w)
+	return m.scopeWorkspaceCommand(m.invoke(control.RoutesExplain.Name(), params), w)
 }

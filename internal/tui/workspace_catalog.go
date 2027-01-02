@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/fm39hz/gobroom/internal/control"
 	"github.com/fm39hz/gobroom/internal/modelgraph"
 )
 
@@ -45,7 +46,7 @@ func buildWorkspaceCatalog(owner entry, raw map[sectionID]json.RawMessage, provi
 		if catalog.Title == owner.key || catalog.Title == "" {
 			catalog.Title = value.Name
 		}
-		rows, err := makeEntries("connections.list", sectionJSON(sectionConnections), providers)
+		rows, err := makeEntries(control.ConnectionsList.Name(), sectionJSON(sectionConnections), providers)
 		if err != nil {
 			return workspaceCatalog{}, fmt.Errorf("build provider connections: %w", err)
 		}
@@ -94,7 +95,7 @@ func buildWorkspaceCatalog(owner entry, raw map[sectionID]json.RawMessage, provi
 				connectionIDs[evidence.ConnectionID] = struct{}{}
 			}
 		}
-		rows, err := makeEntries("connections.list", sectionJSON(sectionConnections), providers)
+		rows, err := makeEntries(control.ConnectionsList.Name(), sectionJSON(sectionConnections), providers)
 		if err != nil {
 			return workspaceCatalog{}, fmt.Errorf("build discovered route connections: %w", err)
 		}
@@ -121,7 +122,7 @@ func buildWorkspaceCatalog(owner entry, raw map[sectionID]json.RawMessage, provi
 			}
 		}
 		matches := map[string]bool{}
-		canonical, _ := value.Identity["canonicalName"].(string)
+		canonical := value.Identity.CanonicalName
 		if canonical == "" {
 			canonical = value.Name
 		}
@@ -184,11 +185,11 @@ func buildWorkspaceCatalog(owner entry, raw map[sectionID]json.RawMessage, provi
 			}
 			if !found {
 				row = entry{
-					key: refKey, title: "Missing " + member.Kind + " " + member.ID,
+					key: refKey, title: "Missing " + string(member.Kind) + " " + member.ID,
 					summary:  "Referenced model is not present in the workspace catalog",
-					detail:   "Kind  " + member.Kind + "\nID    " + member.ID,
-					modelRef: member.ID, modelKind: member.Kind,
-					payload: workspaceMissingReference{Kind: member.Kind, ID: member.ID},
+					detail:   "Kind  " + string(member.Kind) + "\nID    " + member.ID,
+					modelRef: member.ID, modelKind: string(member.Kind),
+					payload: workspaceMissingReference{Kind: string(member.Kind), ID: member.ID},
 				}
 			} else {
 				row.key = refKey

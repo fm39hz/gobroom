@@ -13,18 +13,20 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/fm39hz/gobroom/internal/control"
 )
 
 func TestIPCEnvelopePreservesJSONNumbers(t *testing.T) {
 	var request IPCRequest
-	if err := decodeIPCEnvelope(strings.NewReader(`{"method":"fixture","params":{"account":9007199254740993,"revision":18446744073709551615}}`), &request); err != nil {
+	if err := control.DecodeEnvelope(strings.NewReader(`{"method":"fixture","params":{"account":9007199254740993,"revision":18446744073709551615}}`), &request); err != nil {
 		t.Fatal(err)
 	}
 	var typed struct {
 		Account  uint64 `json:"account"`
 		Revision uint64 `json:"revision"`
 	}
-	if err := decodeParams(request.Params, &typed); err != nil {
+	if err := control.DecodeParams(request.Params, &typed); err != nil {
 		t.Fatal(err)
 	}
 	if typed.Account != 9007199254740993 || typed.Revision != ^uint64(0) {

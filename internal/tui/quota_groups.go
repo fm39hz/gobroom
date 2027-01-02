@@ -13,12 +13,11 @@ import (
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/fm39hz/gobroom/internal/daemon"
-	"github.com/fm39hz/gobroom/internal/netpolicy"
+	"github.com/fm39hz/gobroom/internal/control"
 )
 
-type quotaGroup = netpolicy.QuotaGroup
-type quotaGroupsView = netpolicy.QuotaGroupsView
+type quotaGroup = control.QuotaGroup
+type quotaGroupsView = control.QuotaGroupsView
 type quotaGroupManagerState struct {
 	ready, pending, saving, editingMembers bool
 	revision                               uint64
@@ -57,12 +56,12 @@ func (m *app) openQuotaGroups() tea.Cmd {
 	m.picker.ResetFilter()
 	_ = setSearchItems(&m.picker, nil)
 	m.status = "loading contextual quota groups…"
-	r := quotaGroupResultMsg{epoch: m.networkEpoch, connectionID: m.network.connectionID, pane: m.network.pane, method: "network_quota_groups.list"}
+	r := quotaGroupResultMsg{epoch: m.networkEpoch, connectionID: m.network.connectionID, pane: m.network.pane, method: control.NetworkQuotaGroupsList.Name()}
 	path := m.ipcPath
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 		defer cancel()
-		response, err := daemon.CallIPC(ctx, path, daemon.IPCRequest{ID: "gobroom", Method: r.method})
+		response, err := control.Do(ctx, path, control.Request{ID: "gobroom", Method: r.method})
 		if err == nil {
 			encoded, e := json.Marshal(response.Result)
 			if e != nil {
@@ -72,7 +71,7 @@ func (m *app) openQuotaGroups() tea.Cmd {
 			}
 		}
 		if err == nil {
-			response, err = daemon.CallIPC(ctx, path, daemon.IPCRequest{ID: "gobroom", Method: "connections.list"})
+			response, err = control.Do(ctx, path, control.Request{ID: "gobroom", Method: control.ConnectionsList.Name()})
 			if err == nil {
 				encoded, e := json.Marshal(response.Result)
 				if e != nil {
@@ -92,12 +91,12 @@ func (m *app) handleQuotaGroupResult(r quotaGroupResultMsg) tea.Cmd {
 		return nil
 	}
 	s := m.network.groups
-	if r.method == "network_quota_groups.upsert" || r.method == "network_quota_groups.delete" {
+	if r.method == control.NetworkQuotaGroupsUpsert.Name() || r.method == control.NetworkQuotaGroupsDelete.Name() {
 		s.saving = false
 		if r.err != nil {
 			message := strings.ToLower(r.err.Error())
 			if strings.Contains(message, "conflict") || strings.Contains(message, "revision") || strings.Contains(message, "generation") {
-				if r.method == "network_quota_groups.upsert" {
+				if r.method == control.NetworkQuotaGroupsUpsert.Name() {
 					m.status = "quota group revision/generation conflict · draft retained; reload before retrying"
 				} else {
 					m.status = "quota group revision/generation conflict · reload before retrying"
@@ -266,10 +265,10 @@ func (m *app) updateQuotaGroupKey(msg tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 		m.confirmTitle = fmt.Sprintf("Delete quota group %s (generation %s)?", g.ID, g.Generation)
-		m.confirmMethod = "network_quota_groups.delete"
+		m.confirmMethod = control.NetworkQuotaGroupsDelete.Name()
 		m.confirmAction = "deleting quota group"
 		revision, generation := s.revision, g.Generation
-		m.confirmParams = quotaGroupParams(netpolicy.QuotaGroupDelete{ID: g.ID, ExpectedRevision: &revision, ExpectedGeneration: &generation})
+		m.confirmParams = quotaGroupParams(control.QuotaGroupDelete{ID: g.ID, ExpectedRevision: &revision, ExpectedGeneration: &generation})
 		m.mode = modeConfirm
 		return nil
 	case "g":
@@ -311,19 +310,19 @@ func (m *app) updateQuotaGroupFormKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.status = "quota group requires id, generation, budget, and at least one selected connection"
 			return nil
 		}
-		mutation := netpolicy.QuotaGroupMutation{QuotaGroup: netpolicy.QuotaGroup{ID: f.values[0], Generation: f.values[1], Budget: f.values[2], Connections: members}, ExpectedRevision: &s.revision}
+		mutation := control.QuotaGroupMutation{QuotaGroup: control.QuotaGroup{ID: f.values[0], Generation: f.values[1], Budget: f.values[2], Connections: members}, ExpectedRevision: &s.revision}
 		if !f.creating {
 			generation := f.originalGeneration
 			mutation.ExpectedGeneration = &generation
 		}
 		params := quotaGroupParams(mutation)
 		s.saving = true
-		r := quotaGroupResultMsg{epoch: m.networkEpoch, connectionID: m.network.connectionID, pane: m.network.pane, method: "network_quota_groups.upsert"}
+		r := quotaGroupResultMsg{epoch: m.networkEpoch, connectionID: m.network.connectionID, pane: m.network.pane, method: control.NetworkQuotaGroupsUpsert.Name()}
 		path := m.ipcPath
 		return func() tea.Msg {
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
-			_, r.err = daemon.CallIPC(ctx, path, daemon.IPCRequest{ID: "gobroom", Method: r.method, Params: params})
+			_, r.err = control.Do(ctx, path, control.Request{ID: "gobroom", Method: r.method, Params: params})
 			return r
 		}
 	}
@@ -409,13 +408,13 @@ func (m *app) confirmQuotaGroupDelete() tea.Cmd {
 	}
 	s := m.network.groups
 	s.saving = true
-	r := quotaGroupResultMsg{epoch: m.networkEpoch, connectionID: m.network.connectionID, pane: m.network.pane, method: "network_quota_groups.delete"}
+	r := quotaGroupResultMsg{epoch: m.networkEpoch, connectionID: m.network.connectionID, pane: m.network.pane, method: control.NetworkQuotaGroupsDelete.Name()}
 	params := m.confirmParams
 	path := m.ipcPath
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		_, r.err = daemon.CallIPC(ctx, path, daemon.IPCRequest{ID: "gobroom", Method: r.method, Params: params})
+		_, r.err = control.Do(ctx, path, control.Request{ID: "gobroom", Method: r.method, Params: params})
 		return r
 	}
 }

@@ -8,9 +8,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/fm39hz/gobroom/internal/daemon"
-	"github.com/fm39hz/gobroom/internal/kernel"
-	"github.com/fm39hz/gobroom/internal/store"
+	"github.com/fm39hz/gobroom/internal/control"
 	"github.com/fm39hz/gobroom/internal/tui"
 	"github.com/spf13/cobra"
 )
@@ -23,12 +21,7 @@ var (
 )
 
 func main() {
-	defaults, err := daemon.DefaultConfig()
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-	root := newRootCommand(defaults.IPCPath, tui.Run)
+	root := newRootCommand(control.DefaultSocketPath(), tui.Run)
 	if err := root.Execute(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -51,12 +44,12 @@ func newRootCommand(defaultIPC string, runTUI tuiRunner) *cobra.Command {
 	root.PersistentFlags().StringVar(&ipcPath, "ipc", ipcPath, "daemon IPC socket")
 	root.PersistentFlags().BoolVar(&outputJSON, "json", true, "print JSON output")
 
-	root.AddCommand(simpleCommand("status", "show daemon status", "status", nil))
-	root.AddCommand(simpleCommand("reload", "reload daemon snapshot", "reload", nil))
-	root.AddCommand(simpleCommand("shutdown", "stop daemon after draining requests", "shutdown", nil))
+	root.AddCommand(simpleCommand("status", "show daemon status", control.StatusGet))
+	root.AddCommand(simpleCommand("reload", "reload daemon snapshot", control.Reload))
+	root.AddCommand(simpleCommand("shutdown", "stop daemon after draining requests", control.Shutdown))
 	var resolveModel string
 	resolve := &cobra.Command{Use: "resolve", Short: "resolve a published model", RunE: func(*cobra.Command, []string) error {
-		return invoke("resolve", map[string]any{"model": resolveModel})
+		return run(control.Resolve, control.ResolveParams{Model: resolveModel})
 	}}
 	resolve.Flags().StringVar(&resolveModel, "model", "", "published model name")
 	root.AddCommand(resolve)
@@ -68,43 +61,33 @@ func newRootCommand(defaultIPC string, runTUI tuiRunner) *cobra.Command {
 	return root
 }
 
-func simpleCommand(use, short, method string, flags map[string]*string) *cobra.Command {
-	cmd := &cobra.Command{Use: use, Short: short, RunE: func(cmd *cobra.Command, _ []string) error {
-		params := map[string]any{}
-		if flags != nil {
-			for name, ptr := range flags {
-				if ptr != nil && *ptr != "" {
-					params[name] = *ptr
-				}
-			}
-		}
-		return invoke(method, params)
+// simpleCommand calls a method with no input beyond its defaults.
+func simpleCommand[P, R any](use, short string, method control.Method[P, R]) *cobra.Command {
+	return &cobra.Command{Use: use, Short: short, RunE: func(*cobra.Command, []string) error {
+		var defaults P
+		return run(method, defaults)
 	}}
-	for name, ptr := range flags {
-		cmd.Flags().StringVar(ptr, name, "", name)
-	}
-	return cmd
 }
 
 func persistenceCommand() *cobra.Command {
 	command := &cobra.Command{Use: "persistence", Short: "inspect and retry runtime persistence"}
 	command.AddCommand(&cobra.Command{Use: "status", Short: "show pending and dead-letter persistence records", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
-		return invoke("persistence.status", nil)
+		return run(control.PersistenceGet, control.None{})
 	}})
 	command.AddCommand(&cobra.Command{Use: "retry", Short: "requeue durable dead-letter records", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
-		return invoke("persistence.retry", nil)
+		return run(control.PersistenceRetry, control.None{})
 	}})
 	return command
 }
 
 func resourceCommands() []*cobra.Command {
 	providers := &cobra.Command{Use: "providers", Short: "manage provider nodes"}
-	providers.AddCommand(listCommand("list", "providers.list", nil))
-	providers.AddCommand(listCommand("catalog", "providers.catalog", nil))
+	providers.AddCommand(listCommand("list", control.ProvidersList))
+	providers.AddCommand(listCommand("catalog", control.ProvidersCatalog))
 	var name, prefix, baseURL, protocol, definitionID, modelsPath, authMode, providerID string
 	var definitionContractVersion uint64
 	create := &cobra.Command{Use: "create", Short: "create provider node", RunE: func(*cobra.Command, []string) error {
-		return invoke("providers.create", map[string]any{"name": name, "prefix": prefix, "baseUrl": baseURL, "protocol": protocol, "definitionID": definitionID, "definitionContractVersion": definitionContractVersion, "modelsPath": modelsPath, "authMode": authMode})
+		return run(control.ProvidersCreate, control.CreateProviderInput{Name: name, Prefix: prefix, BaseURL: baseURL, Protocol: protocol, DefinitionID: definitionID, DefinitionContractVersion: definitionContractVersion, ModelsPath: modelsPath, AuthMode: authMode})
 	}}
 	create.Flags().StringVar(&name, "name", "", "display name")
 	create.Flags().StringVar(&prefix, "prefix", "", "wire prefix")
@@ -116,41 +99,43 @@ func resourceCommands() []*cobra.Command {
 	create.Flags().StringVar(&authMode, "auth-mode", "", "credential type (defaults from provider definition)")
 	providers.AddCommand(create)
 	update := &cobra.Command{Use: "update", Short: "update provider node", RunE: func(*cobra.Command, []string) error {
-		return invoke("providers.update", map[string]any{"id": providerID, "name": name, "prefix": prefix, "baseUrl": baseURL, "protocol": protocol, "definitionID": definitionID, "definitionContractVersion": definitionContractVersion, "modelsPath": modelsPath, "authMode": authMode})
+		return run(control.ProvidersUpdate, control.UpdateProviderInput{ID: providerID, Name: name, Prefix: prefix, BaseURL: baseURL, Protocol: protocol, DefinitionID: definitionID, DefinitionContractVersion: definitionContractVersion, ModelsPath: modelsPath, AuthMode: authMode})
 	}}
 	bindProviderFlags(update, &providerID, &name, &prefix, &baseURL, &protocol, &definitionID, &definitionContractVersion, &modelsPath, &authMode)
 	providers.AddCommand(update)
-	providers.AddCommand(idCommand("delete", "delete provider node", "providers.delete", "id", &providerID))
-	refresh := idCommand("refresh-models", "refresh provider model catalog", "providers.refresh_models", "nodeID", &providerID)
+	providers.AddCommand(idCommand("delete", "delete provider node", control.ProvidersDelete, "id", &providerID, byID))
+	refresh := idCommand("refresh-models", "refresh provider model catalog", control.ProvidersRefreshModels, "nodeID", &providerID, func(id string) control.RefreshModelsInput { return control.RefreshModelsInput{NodeID: id} })
 	var refreshConnectionID string
 	refresh.Flags().StringVar(&refreshConnectionID, "connection-id", "", "enabled connection to use (defaults to highest priority)")
 	refresh.RunE = func(*cobra.Command, []string) error {
-		return invoke("providers.refresh_models", map[string]any{"nodeID": providerID, "connectionID": refreshConnectionID, "reconcile": true})
+		return run(control.ProvidersRefreshModels, control.RefreshModelsInput{NodeID: providerID, ConnectionID: refreshConnectionID, Reconcile: true})
 	}
 	providers.AddCommand(refresh)
 
 	connections := &cobra.Command{Use: "connections", Short: "manage provider connections"}
 	var nodeID, connID, connName, credentialType, secret string
 	var priority int
-	connections.AddCommand(listCommand("list", "connections.list", map[string]*string{"nodeID": &nodeID}))
+	connections.AddCommand(idCommand("list", control.ConnectionsList.Name(), control.ConnectionsList, "nodeID", &nodeID, func(id string) control.ConnectionFilter {
+		return control.ConnectionFilter{NodeID: id}
+	}))
 	var activationLimit int
 	activationList := &cobra.Command{Use: "activation-list", Short: "list credential activation jobs", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
-		return invoke("credential_activation.list", map[string]any{"limit": activationLimit})
+		return run(control.CredentialActivationList, control.LimitParams{Limit: &activationLimit})
 	}}
 	activationList.Flags().IntVar(&activationLimit, "limit", 128, "maximum activation jobs to return")
 	connections.AddCommand(activationList)
 	activationGet := &cobra.Command{Use: "activation-get", Short: "show a connection's credential activation", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
-		return invoke("credential_activation.get", map[string]any{"connectionID": connID})
+		return run(control.CredentialActivationGet, control.ConnectionKey{ConnectionID: connID})
 	}}
 	activationGet.Flags().StringVar(&connID, "connection-id", "", "connection ID")
 	connections.AddCommand(activationGet)
 	activationRetry := &cobra.Command{Use: "activation-retry", Short: "retry a connection's credential activation", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
-		return invoke("credential_activation.retry", map[string]any{"connectionID": connID})
+		return run(control.CredentialActivationRetry, control.ConnectionKey{ConnectionID: connID})
 	}}
 	activationRetry.Flags().StringVar(&connID, "connection-id", "", "connection ID")
 	connections.AddCommand(activationRetry)
 	createConn := &cobra.Command{Use: "create", Short: "create connection", RunE: func(*cobra.Command, []string) error {
-		return invoke("connections.create", map[string]any{"providerNodeID": nodeID, "name": connName, "credentialType": credentialType, "secret": secret, "priority": priority})
+		return run(control.ConnectionsCreate, control.CreateConnectionInput{ProviderNodeID: nodeID, Name: connName, CredentialType: credentialType, Secret: secret, Priority: priority})
 	}}
 	createConn.Flags().StringVar(&nodeID, "node-id", "", "provider node ID")
 	createConn.Flags().StringVar(&connName, "name", "", "connection name")
@@ -159,7 +144,7 @@ func resourceCommands() []*cobra.Command {
 	createConn.Flags().IntVar(&priority, "priority", 100, "selection priority")
 	connections.AddCommand(createConn)
 	updateConn := &cobra.Command{Use: "update", Short: "update connection", RunE: func(*cobra.Command, []string) error {
-		return invoke("connections.update", map[string]any{"id": connID, "name": connName, "credentialType": credentialType, "secret": secret, "priority": priority})
+		return run(control.ConnectionsUpdate, control.UpdateConnectionInput{ID: connID, Name: connName, CredentialType: credentialType, Secret: secret, Priority: priority})
 	}}
 	updateConn.Flags().StringVar(&connID, "id", "", "connection ID")
 	updateConn.Flags().StringVar(&connName, "name", "", "connection name")
@@ -167,9 +152,9 @@ func resourceCommands() []*cobra.Command {
 	updateConn.Flags().StringVar(&secret, "secret", "", "new secret")
 	updateConn.Flags().IntVar(&priority, "priority", 0, "selection priority")
 	connections.AddCommand(updateConn)
-	connections.AddCommand(idCommand("delete", "delete connection", "connections.delete", "id", &connID))
+	connections.AddCommand(idCommand("delete", "delete connection", control.ConnectionsDelete, "id", &connID, byID))
 	testConn := &cobra.Command{Use: "test", Short: "test one connection's model-list endpoint without importing", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
-		return invoke("connections.test", map[string]any{"connectionID": connID})
+		return run(control.ConnectionsTest, control.ConnectionKey{ConnectionID: connID})
 	}}
 	testConn.Flags().StringVar(&connID, "connection-id", "", "enabled connection ID")
 	connections.AddCommand(testConn)
@@ -178,7 +163,7 @@ func resourceCommands() []*cobra.Command {
 		if probeModelID == "" {
 			return fmt.Errorf("--model-id is required for an inference probe")
 		}
-		return invoke("connections.test_inference", map[string]any{"connectionID": connID, "modelID": probeModelID})
+		return run(control.ConnectionsTestInference, control.InferenceTestInput{ConnectionID: connID, ModelID: probeModelID})
 	}}
 	testInference.Flags().StringVar(&connID, "connection-id", "", "enabled connection ID")
 	testInference.Flags().StringVar(&probeModelID, "model-id", "", "exact upstream model ID (probe may incur provider cost)")
@@ -202,7 +187,7 @@ func resourceCommands() []*cobra.Command {
 		if err != nil {
 			return err
 		}
-		response, err := daemon.CallOperationProbe(cmd.Context(), ipcPath, daemon.OperationProbeRequest{
+		response, err := control.CallOperationProbe(cmd.Context(), ipcPath, control.OperationProbeInput{
 			ConnectionID: connID,
 			OperationID:  probeOperationID,
 			ModelID:      probeOperationModelID,
@@ -221,23 +206,21 @@ func resourceCommands() []*cobra.Command {
 	connections.AddCommand(testOperation)
 	connections.AddCommand(setupCommand())
 	previewConnModels := &cobra.Command{Use: "preview-models", Short: "review one connection's full model catalog without importing", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
-		return invoke("connections.preview_models", map[string]any{"connectionID": connID})
+		return run(control.ConnectionsPreviewModels, control.ConnectionKey{ConnectionID: connID})
 	}}
 	previewConnModels.Flags().StringVar(&connID, "connection-id", "", "enabled connection ID")
 	connections.AddCommand(previewConnModels)
 	var selectedModelIDs []string
 	var entitlementsOnly bool
 	refreshConnModels := &cobra.Command{Use: "refresh-models", Short: "import all or selected models using one connection", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
-		params := map[string]any{"nodeID": nodeID, "connectionID": connID, "reconcile": !entitlementsOnly}
+		input := control.RefreshModelsInput{NodeID: nodeID, ConnectionID: connID, Reconcile: !entitlementsOnly, EntitlementsOnly: entitlementsOnly}
 		if entitlementsOnly && len(selectedModelIDs) > 0 {
 			return fmt.Errorf("--entitlements-only cannot be combined with --model-id")
 		}
-		if entitlementsOnly {
-			params["entitlementsOnly"] = true
-		} else if selectedModelIDs != nil {
-			params["modelIDs"] = selectedModelIDs
+		if !entitlementsOnly {
+			input.ModelIDs = selectedModelIDs
 		}
-		return invoke("providers.refresh_models", params)
+		return run(control.ProvidersRefreshModels, input)
 	}}
 	refreshConnModels.Flags().StringVar(&nodeID, "node-id", "", "provider node ID")
 	refreshConnModels.Flags().StringVar(&connID, "connection-id", "", "enabled connection ID")
@@ -246,14 +229,14 @@ func resourceCommands() []*cobra.Command {
 	connections.AddCommand(refreshConnModels)
 
 	models := &cobra.Command{Use: "models", Short: "manage model catalog"}
-	models.AddCommand(listCommand("list", "models.list", nil))
+	models.AddCommand(listCommand("list", control.ModelsList))
 	var modelID, modelNodeID, modelKind, externalID, displayName string
 	var modelConnectionIDs []string
 	custom := &cobra.Command{Use: "upsert", Short: "upsert custom model", RunE: func(*cobra.Command, []string) error {
 		if modelKind == "custom" && len(modelConnectionIDs) == 0 {
 			return fmt.Errorf("--connection-id is required for custom models")
 		}
-		return invoke("custom_models.upsert", map[string]any{"id": modelID, "providerNodeID": modelNodeID, "kind": modelKind, "externalID": externalID, "displayName": displayName, "connectionIds": modelConnectionIDs})
+		return run(control.CustomModelsUpsert, control.UpsertCatalogModelInput{ID: modelID, ProviderNodeID: modelNodeID, Kind: modelKind, ExternalID: externalID, DisplayName: displayName, ConnectionIDs: modelConnectionIDs})
 	}}
 	custom.Flags().StringVar(&modelID, "id", "", "catalog ID")
 	custom.Flags().StringVar(&modelNodeID, "node-id", "", "provider node ID")
@@ -263,14 +246,14 @@ func resourceCommands() []*cobra.Command {
 	custom.Flags().StringArrayVar(&modelConnectionIDs, "connection-id", nil, "connection ID assigned to this custom model (repeat to assign multiple accounts)")
 	var capabilityName, capabilityState string
 	capability := &cobra.Command{Use: "set-capability", Short: "assert what a route supports when its provider publishes nothing", Long: "Record your own evidence for one route capability. It takes precedence over provider metadata and survives catalog refresh. Use --state unknown to withdraw it.", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
-		return invoke("models.set_capability", map[string]any{"id": modelID, "capability": capabilityName, "state": capabilityState})
+		return run(control.ModelsSetCapability, control.CapabilityAssertion{ID: modelID, Capability: capabilityName, State: control.SupportState(capabilityState)})
 	}}
 	capability.Flags().StringVar(&modelID, "id", "", "catalog route ID")
 	capability.Flags().StringVar(&capabilityName, "capability", "tools.function", "tools.function, reasoning, input.image, input.audio, input.video or input.pdf")
 	capability.Flags().StringVar(&capabilityState, "state", "", "native, unsupported or unknown")
 	_ = capability.MarkFlagRequired("id")
 	_ = capability.MarkFlagRequired("state")
-	models.AddCommand(custom, capability, idCommand("delete", "delete catalog model", "custom_models.delete", "id", &modelID))
+	models.AddCommand(custom, capability, idCommand("delete", "delete catalog model", control.CustomModelsDelete, "id", &modelID, byID))
 
 	physical := &cobra.Command{Use: "physical-models", Short: "manage physical model identities"}
 	var physicalID, physicalName, physicalPolicy, physicalPolicyOptions string
@@ -279,15 +262,15 @@ func resourceCommands() []*cobra.Command {
 	var physicalAllowedLosses, physicalDeniedLosses []string
 	var physicalDiscoverable bool
 	var allowCompatibleSources, allowDynamicSources bool
-	physical.AddCommand(listCommand("list", "physical_models.list", nil))
+	physical.AddCommand(listCommand("list", control.PhysicalModelsList))
 	physical.AddCommand(physicalSplitCommands()...)
 	physical.AddCommand(&cobra.Command{Use: "reconcile", Short: "assign unbound catalog routes to private Physical models", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
-		return invoke("physical_models.reconcile", nil)
+		return run(control.PhysicalModelsReconcile, control.None{})
 	}})
 	physicalUpsert := &cobra.Command{Use: "upsert", Short: "create or update a physical model", RunE: func(*cobra.Command, []string) error {
-		sources := make([]map[string]any, 0, len(physicalSources))
+		sources := make([]control.RouteReference, 0, len(physicalSources))
 		for _, source := range physicalSources {
-			sources = append(sources, map[string]any{"routeId": source, "fidelity": "alias", "evidence": []map[string]any{{"source": "user_assertion", "confidence": 0.5, "note": "manually grouped by config author"}}})
+			sources = append(sources, control.RouteReference{RouteID: source, Fidelity: "alias", Evidence: []control.Evidence{{Source: "user_assertion", Confidence: 0.5, Note: "manually grouped by config author"}}})
 		}
 		policyOptions := map[string]any{}
 		if strings.TrimSpace(physicalPolicyOptions) != "" {
@@ -298,7 +281,7 @@ func resourceCommands() []*cobra.Command {
 				return fmt.Errorf("policy options: %w", err)
 			}
 		}
-		return invoke("physical_models.upsert", map[string]any{"id": physicalID, "name": physicalName, "sources": sources, "policy": store.StrategySpec{Ref: kernel.StrategyRef(physicalPolicy, physicalPolicyVersion), Config: policyOptions}, "lossPolicy": map[string]any{"allow": physicalAllowedLosses, "deny": physicalDeniedLosses}, "allowCompatibleSources": allowCompatibleSources, "allowDynamicSources": allowDynamicSources, "discoverable": physicalDiscoverable, "enabled": true})
+		return run(control.PhysicalModelsUpsert, control.PhysicalModel{ID: physicalID, Name: physicalName, Sources: sources, Policy: control.StrategySpec{Ref: control.StrategyRef(physicalPolicy, physicalPolicyVersion), Config: policyOptions}, LossPolicy: control.LossPolicy{Allow: physicalAllowedLosses, Deny: physicalDeniedLosses}, AllowCompatibleSources: allowCompatibleSources, AllowDynamicSources: allowDynamicSources, Discoverable: physicalDiscoverable, Enabled: true})
 	}}
 	physicalUpsert.Flags().StringVar(&physicalID, "id", "", "stable Physical ID; include to rename without changing identity")
 	physicalUpsert.Flags().StringVar(&physicalName, "name", "", "physical model name")
@@ -311,7 +294,7 @@ func resourceCommands() []*cobra.Command {
 	physicalUpsert.Flags().BoolVar(&allowDynamicSources, "allow-dynamic-sources", false, "allow dynamic upstream routing sources")
 	physicalUpsert.Flags().StringArrayVar(&physicalAllowedLosses, "allow-loss", nil, "allow a named semantic loss on this model path (repeatable)")
 	physicalUpsert.Flags().StringArrayVar(&physicalDeniedLosses, "deny-loss", nil, "deny a named semantic loss on this model path (repeatable; denial wins)")
-	physical.AddCommand(physicalUpsert, idCommand("delete", "delete physical model", "physical_models.delete", "id", &physicalID))
+	physical.AddCommand(physicalUpsert, idCommand("delete", "delete physical model", control.PhysicalModelsDelete, "id", &physicalID, byModelKey))
 
 	typedCombos := &cobra.Command{Use: "combo-models", Short: "manage typed combo models"}
 	var typedComboID, typedComboName, typedComboStrategy string
@@ -320,27 +303,20 @@ func resourceCommands() []*cobra.Command {
 	var typedMembers []string
 	var comboAllowedLosses, comboDeniedLosses []string
 	var comboDiscoverable bool
-	typedCombos.AddCommand(listCommand("list", "combo_models.list", nil))
-	typedCombos.AddCommand(listCommand("strategies", "strategies.list", nil))
+	typedCombos.AddCommand(listCommand("list", control.ComboModelsList))
+	typedCombos.AddCommand(listCommand("strategies", control.StrategiesList))
 	typedComboUpsert := &cobra.Command{Use: "upsert", Short: "create or update a combo model", RunE: func(*cobra.Command, []string) error {
-		members := make([]map[string]any, 0, len(typedMembers))
+		members := make([]control.ModelReference, 0, len(typedMembers))
 		for index, raw := range typedMembers {
-			var member struct {
-				Kind   string `json:"kind"`
-				ID     string `json:"id"`
-				Weight int    `json:"weight,omitempty"`
-			}
+			var member control.ModelReference
 			if err := json.Unmarshal([]byte(raw), &member); err != nil {
 				return fmt.Errorf("member %d: invalid JSON: %w", index+1, err)
 			}
 			if (member.Kind != "physical" && member.Kind != "combo") || member.ID == "" {
 				return fmt.Errorf("member %d: kind must be physical or combo and id is required", index+1)
 			}
-			item := map[string]any{"kind": member.Kind, "id": member.ID}
-			if member.Weight > 0 {
-				item["weight"] = member.Weight
-			}
-			members = append(members, item)
+			member.Weight = max(member.Weight, 0)
+			members = append(members, member)
 		}
 		options := map[string]any{}
 		if strings.TrimSpace(typedComboOptions) != "" {
@@ -351,7 +327,7 @@ func resourceCommands() []*cobra.Command {
 				return fmt.Errorf("strategy options: %w", err)
 			}
 		}
-		return invoke("combo_models.upsert", map[string]any{"id": typedComboID, "name": typedComboName, "members": members, "strategy": store.StrategySpec{Ref: kernel.StrategyRef(typedComboStrategy, typedComboStrategyVersion), Config: options}, "lossPolicy": map[string]any{"allow": comboAllowedLosses, "deny": comboDeniedLosses}, "discoverable": comboDiscoverable, "enabled": true})
+		return run(control.ComboModelsUpsert, control.ComboModel{ID: typedComboID, Name: typedComboName, Members: members, Strategy: control.StrategySpec{Ref: control.StrategyRef(typedComboStrategy, typedComboStrategyVersion), Config: options}, LossPolicy: control.LossPolicy{Allow: comboAllowedLosses, Deny: comboDeniedLosses}, Discoverable: comboDiscoverable, Enabled: true})
 	}}
 	typedComboUpsert.Flags().StringVar(&typedComboID, "id", "", "stable Combo ID; include to rename without changing identity")
 	typedComboUpsert.Flags().StringVar(&typedComboName, "name", "", "combo model name")
@@ -362,44 +338,48 @@ func resourceCommands() []*cobra.Command {
 	typedComboUpsert.Flags().BoolVar(&comboDiscoverable, "discoverable", false, "include this combo in /v1/models")
 	typedComboUpsert.Flags().StringArrayVar(&comboAllowedLosses, "allow-loss", nil, "allow a named semantic loss on this model path (repeatable)")
 	typedComboUpsert.Flags().StringArrayVar(&comboDeniedLosses, "deny-loss", nil, "deny a named semantic loss on this model path (repeatable; denial wins)")
-	typedCombos.AddCommand(typedComboUpsert, idCommand("delete", "delete combo model", "combo_models.delete", "id", &typedComboID))
+	typedCombos.AddCommand(typedComboUpsert, idCommand("delete", "delete combo model", control.ComboModelsDelete, "id", &typedComboID, byModelKey))
 
 	return []*cobra.Command{providers, connections, models, physical, typedCombos}
 }
 
 func extensionCommands() *cobra.Command {
 	command := &cobra.Command{Use: "extensions", Short: "inspect versioned extension contracts"}
-	command.AddCommand(listCommand("catalog", "extensions.catalog", nil))
+	command.AddCommand(listCommand("catalog", control.ExtensionsCatalog))
 	return command
 }
 
 func healthCommand() *cobra.Command {
-	return listCommand("health", "health.list", nil)
+	return listCommand("health", control.HealthList)
 }
-func quotaCommand() *cobra.Command { return listCommand("quota", "quota.list", nil) }
+func quotaCommand() *cobra.Command { return listCommand("quota", control.QuotaList) }
 func usageCommand() *cobra.Command {
-	command := listCommand("usage", "usage.list", nil)
+	command := listCommand("usage", control.UsageList)
 	command.AddCommand(usageDetailCommand())
 	return command
 }
-func usageSummaryCommand() *cobra.Command { return listCommand("usage-summary", "usage.summary", nil) }
+func usageSummaryCommand() *cobra.Command {
+	return listCommand("usage-summary", control.UsageSummaries)
+}
 func logsCommand() *cobra.Command {
 	var limit int
 	command := &cobra.Command{Use: "logs", Short: "show recent daemon and data-plane logs", RunE: func(*cobra.Command, []string) error {
-		return invoke("logs.list", map[string]any{"limit": limit})
+		return run(control.LogsList, control.LimitParams{Limit: &limit})
 	}}
 	command.Flags().IntVar(&limit, "limit", 100, "number of recent records (1-256)")
 	return command
 }
 func usagePruneCommand() *cobra.Command {
 	var before string
-	cmd := &cobra.Command{Use: "usage-prune", Short: "prune usage before a cutoff", RunE: func(*cobra.Command, []string) error { return invoke("usage.prune", map[string]any{"before": before}) }}
+	cmd := &cobra.Command{Use: "usage-prune", Short: "prune usage before a cutoff", RunE: func(*cobra.Command, []string) error {
+		return run(control.UsagePrune, control.PruneParams{Before: before})
+	}}
 	cmd.Flags().StringVar(&before, "before", "", "RFC3339 cutoff")
 	return cmd
 }
 
 func configExportCommand() *cobra.Command {
-	return listCommand("config-export", "config.export", nil)
+	return listCommand("config-export", control.ConfigExport)
 }
 func configValidateCommand() *cobra.Command {
 	return &cobra.Command{Use: "config-validate", Short: "validate config bundle JSON", RunE: func(cmd *cobra.Command, _ []string) error {
@@ -407,7 +387,7 @@ func configValidateCommand() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return invoke("config.validate", raw)
+		return invoke(control.ConfigValidate.Name(), raw)
 	}}
 }
 func configDiffCommand() *cobra.Command {
@@ -416,7 +396,7 @@ func configDiffCommand() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return invoke("config.diff", raw)
+		return invoke(control.ConfigDiff.Name(), raw)
 	}}
 }
 func configApplyCommand() *cobra.Command {
@@ -425,7 +405,7 @@ func configApplyCommand() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		return invoke("config.apply", raw)
+		return invoke(control.ConfigApply.Name(), raw)
 	}}
 }
 func routeExplainCommand() *cobra.Command {
@@ -433,15 +413,15 @@ func routeExplainCommand() *cobra.Command {
 	var minContext int64
 	var exactEffort bool
 	cmd := &cobra.Command{Use: "route-explain", Short: "explain route order and optional request compatibility", RunE: func(cmd *cobra.Command, _ []string) error {
-		params := map[string]any{"model": model, "requestClass": requestClass, "sessionID": sessionID}
+		input := control.ExplainInput{Model: model, RequestClass: requestClass, SessionID: sessionID}
 		if minContext < 0 || (requestFile == "" && (minContext > 0 || exactEffort)) {
 			return fmt.Errorf("context and effort checks require --request-file and a nonnegative context minimum")
 		}
 		if minContext > 0 {
-			params["minimumContextTokens"] = minContext
+			input.MinimumContextTokens = &minContext
 		}
 		if exactEffort {
-			params["requireExactEffort"] = true
+			input.RequireExactEffort = &exactEffort
 		}
 		if requestFile != "" {
 			var body map[string]any
@@ -462,10 +442,12 @@ func routeExplainCommand() *cobra.Command {
 			if body == nil {
 				return fmt.Errorf("compatibility request must be a JSON object")
 			}
-			params["request"] = body
-			params["requestPath"] = requestPath
+			if input.Request, err = json.Marshal(body); err != nil {
+				return fmt.Errorf("encode compatibility request: %w", err)
+			}
+			input.RequestPath = requestPath
 		}
-		return invoke("routes.explain", params)
+		return run(control.RoutesExplain, input)
 	}}
 	cmd.Flags().StringVar(&model, "model", "", "exposed model")
 	cmd.Flags().StringVar(&requestClass, "request-class", "", "request class bucket")
@@ -480,11 +462,11 @@ func routeExplainCommand() *cobra.Command {
 func compatibilityCommand() *cobra.Command {
 	command := &cobra.Command{Use: "compatibility", Short: "manage semantic compatibility policy"}
 	ceiling := &cobra.Command{Use: "loss-ceiling", Short: "manage the server-wide named-loss ceiling"}
-	ceiling.AddCommand(listCommand("get", "compatibility.loss-ceiling.get", nil))
+	ceiling.AddCommand(listCommand("get", control.CompatibilityLossCeilingGet))
 	var allowOnly bool
 	var allowed, denied []string
 	set := &cobra.Command{Use: "set", Short: "set the server-wide loss ceiling", RunE: func(*cobra.Command, []string) error {
-		return invoke("compatibility.loss-ceiling.set", map[string]any{"allowOnly": allowOnly, "allow": allowed, "deny": denied})
+		return run(control.CompatibilityLossCeilingSet, control.LossPolicyCeiling{AllowOnly: allowOnly, Allow: allowed, Deny: denied})
 	}}
 	set.Flags().BoolVar(&allowOnly, "allow-only", false, "require every enabled model loss to be listed in --allow")
 	set.Flags().StringArrayVar(&allowed, "allow", nil, "named loss admitted by the server ceiling (repeatable)")
@@ -494,17 +476,20 @@ func compatibilityCommand() *cobra.Command {
 	return command
 }
 
-func listCommand(use, method string, flags map[string]*string) *cobra.Command {
-	return simpleCommand(use, method, method, flags)
+func listCommand[P, R any](use string, method control.Method[P, R]) *cobra.Command {
+	return simpleCommand(use, method.Name(), method)
 }
 
-func idCommand(use, short, method, flag string, value *string) *cobra.Command {
+func idCommand[P, R any](use, short string, method control.Method[P, R], flag string, value *string, input func(string) P) *cobra.Command {
 	cmd := &cobra.Command{Use: use, Short: short, RunE: func(*cobra.Command, []string) error {
-		return invoke(method, map[string]any{flag: *value})
+		return run(method, input(*value))
 	}}
 	cmd.Flags().StringVar(value, flag, "", flag)
 	return cmd
 }
+
+func byID(id string) control.IDParams       { return control.IDParams{ID: id} }
+func byModelKey(id string) control.ModelKey { return control.ModelKey{ID: id} }
 
 func bindProviderFlags(cmd *cobra.Command, id, name, prefix, baseURL, protocol, definitionID *string, definitionContractVersion *uint64, modelsPath, authMode *string) {
 	cmd.Flags().StringVar(id, "id", "", "provider node ID")
@@ -548,7 +533,7 @@ func validateOperationStdin(payloadPath, artifactsPath string) error {
 	return nil
 }
 
-func readProbeFiles(stdin io.Reader, path string) ([]daemon.ProbeFileSpec, error) {
+func readProbeFiles(stdin io.Reader, path string) ([]control.ProbeFileSpec, error) {
 	if path == "" {
 		return nil, nil
 	}
@@ -564,15 +549,25 @@ func readProbeFiles(stdin io.Reader, path string) ([]daemon.ProbeFileSpec, error
 		defer file.Close()
 		reader = file
 	}
-	files, err := daemon.DecodeProbeFileSpecs(reader)
+	files, err := control.DecodeProbeFileSpecs(reader)
 	if err != nil {
 		return nil, fmt.Errorf("decode artifacts manifest: %w", err)
 	}
 	return files, nil
 }
 
+// run prints the daemon's answer as it came, so fields newer than this client
+// stay visible.
+func run[P, R any](method control.Method[P, R], input P) error {
+	params, err := control.EncodeParams(input)
+	if err != nil {
+		return fmt.Errorf("cannot encode %s request", method.Name())
+	}
+	return invoke(method.Name(), params)
+}
+
 func invoke(method string, params map[string]any) error {
-	response, err := daemon.CallIPC(context.Background(), ipcPath, daemon.IPCRequest{ID: "cli", Method: method, Params: params})
+	response, err := control.Do(context.Background(), ipcPath, control.Request{ID: "cli", Method: method, Params: params})
 	if err != nil {
 		return err
 	}

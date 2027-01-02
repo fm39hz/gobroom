@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fm39hz/gobroom/internal/control"
 	"github.com/fm39hz/gobroom/internal/discovery"
 )
 
@@ -53,7 +54,7 @@ func TestCallOperationProbeStreamsMultipartMetadataAndFiles(t *testing.T) {
 			seen <- err
 			return
 		}
-		var metadata probeUploadMetadata
+		var metadata control.ProbeUpload
 		if err := json.Unmarshal(metadataBytes, &metadata); err != nil {
 			seen <- err
 			return
@@ -62,7 +63,7 @@ func TestCallOperationProbeStreamsMultipartMetadataAndFiles(t *testing.T) {
 			seen <- errors.New("probe metadata did not preserve exact request fields")
 			return
 		}
-		if len(metadata.Files) != 1 || metadata.Files[0] != (probeUploadField{Field: "file-0", Role: "audio-input"}) {
+		if len(metadata.Files) != 1 || metadata.Files[0] != (control.ProbeUploadField{Field: "file-0", Role: "audio-input"}) {
 			seen <- errors.New("probe metadata did not preserve role/field mapping")
 			return
 		}

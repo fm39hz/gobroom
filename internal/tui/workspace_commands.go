@@ -7,8 +7,8 @@ import (
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
+	"github.com/fm39hz/gobroom/internal/control"
 	"github.com/fm39hz/gobroom/internal/extensions"
-	"github.com/fm39hz/gobroom/internal/runtime"
 )
 
 func (w *mainWorkspace) modelID() string {
@@ -37,7 +37,7 @@ func (m *app) explainWorkspaceRoutes() tea.Cmd {
 	if id := w.modelID(); id != "" {
 		params["modelId"] = id
 	}
-	return m.invoke("routes.explain", params)
+	return m.invoke(control.RoutesExplain.Name(), params)
 }
 
 func (m *app) showWorkspaceRoutes(result actionMsg) {
@@ -45,7 +45,7 @@ func (m *app) showWorkspaceRoutes(result actionMsg) {
 	if w.dirty || w.busy || w.conflict || w.unavailable || w.details || w.leaving {
 		return
 	}
-	var routes []runtime.RouteExplanation
+	var routes []control.RouteExplanation
 	if result.err != nil || json.Unmarshal(result.result, &routes) != nil {
 		w.err = "Could not check live routes · retry with x"
 		m.status = w.err

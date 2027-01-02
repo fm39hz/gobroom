@@ -9,9 +9,8 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/fm39hz/gobroom/internal/daemon"
+	"github.com/fm39hz/gobroom/internal/control"
 	"github.com/fm39hz/gobroom/internal/extensions"
-	"github.com/fm39hz/gobroom/internal/provider"
 )
 
 // Only public session state survives a command. Values live in the submitted
@@ -37,15 +36,15 @@ type setupFormMsg struct {
 }
 
 func (m *app) invokeSetup(method string, params map[string]any) tea.Cmd {
-	if method == "auth.setup.start" {
+	if method == control.AuthSetupStart.Name() {
 		m.setupAutoOpenRevoked = false
-		m.setupConnectionID, _ = params["connectionID"].(string)
+		m.setupConnectionID, _ = params["connectionId"].(string)
 	}
 	epoch, sessionID, path := m.setupEpoch, m.setupSessionID, m.ipcPath
 	revision := m.setupView.Revision
-	actionID, _ := params["actionID"].(string)
+	actionID, _ := params["actionId"].(string)
 	var schemaRef extensions.Ref
-	if method == "auth.setup.advance" {
+	if method == control.AuthSetupAdvance.Name() {
 		if submitted, ok := params["revision"].(uint64); ok {
 			revision = submitted
 		}
@@ -56,7 +55,7 @@ func (m *app) invokeSetup(method string, params map[string]any) tea.Cmd {
 		}
 	}
 	requestContext, requestCancel := context.WithCancel(context.Background())
-	if method == "auth.setup.start" {
+	if method == control.AuthSetupStart.Name() {
 		m.setupStartCancel = requestCancel
 	}
 	return func() tea.Msg {
@@ -64,7 +63,7 @@ func (m *app) invokeSetup(method string, params map[string]any) tea.Cmd {
 		defer delete(params, "value")
 		ctx, cancel := context.WithTimeout(requestContext, 20*time.Second)
 		defer cancel()
-		response, err := daemon.CallIPC(ctx, path, daemon.IPCRequest{Method: method, Params: params})
+		response, err := control.Do(ctx, path, control.Request{Method: method, Params: params})
 		message := setupResultMsg{epoch: epoch, sessionID: sessionID, method: method, revision: revision, actionID: actionID, schemaRef: schemaRef, err: err}
 		if err == nil {
 			message.result, message.err = json.Marshal(response.Result)
@@ -104,10 +103,10 @@ func (m *app) discardSetupInput() {
 	}
 }
 
-func (m *app) setupInputs() []provider.AuthorizationAction {
-	var inputs []provider.AuthorizationAction
+func (m *app) setupInputs() []control.AuthorizationAction {
+	var inputs []control.AuthorizationAction
 	for _, action := range m.setupView.Actions {
-		if action.Kind == provider.AuthorizationInput {
+		if action.Kind == control.AuthorizationInput {
 			inputs = append(inputs, action)
 		}
 	}
@@ -209,14 +208,14 @@ func (m *app) cancelSetup() tea.Cmd {
 	m.setupCancelPending = true
 	m.loading = true
 	m.status = "cancelling connection setup…"
-	return m.invokeSetup("auth.setup.cancel", map[string]any{"sessionID": m.setupSessionID})
+	return m.invokeSetup(control.AuthSetupCancel.Name(), map[string]any{"sessionId": m.setupSessionID})
 }
 
 func (m *app) handleSetupResult(message setupResultMsg) tea.Cmd {
 	if message.epoch != m.setupEpoch {
 		return nil
 	}
-	if message.method == "auth.setup.start" {
+	if message.method == control.AuthSetupStart.Name() {
 		if !m.setupStartPending || message.sessionID != "" {
 			return nil
 		}
@@ -224,13 +223,13 @@ func (m *app) handleSetupResult(message setupResultMsg) tea.Cmd {
 	} else if message.sessionID == "" || message.sessionID != m.setupSessionID {
 		return nil
 	}
-	if m.setupCancelPending && message.method != "auth.setup.cancel" {
+	if m.setupCancelPending && message.method != control.AuthSetupCancel.Name() {
 		return nil
 	}
-	if (message.method == "auth.setup.get" || message.method == "auth.setup.advance") && message.revision < m.setupView.Revision {
+	if (message.method == control.AuthSetupGet.Name() || message.method == control.AuthSetupAdvance.Name()) && message.revision < m.setupView.Revision {
 		return nil
 	}
-	if message.method == "auth.setup.advance" && message.schemaRef != (extensions.Ref{}) && !m.setupBindingCurrent(&setupFormBinding{SessionID: message.sessionID, ActionID: message.actionID, Revision: message.revision, SchemaRef: message.schemaRef}) {
+	if message.method == control.AuthSetupAdvance.Name() && message.schemaRef != (extensions.Ref{}) && !m.setupBindingCurrent(&setupFormBinding{SessionID: message.sessionID, ActionID: message.actionID, Revision: message.revision, SchemaRef: message.schemaRef}) {
 		return nil
 	}
 	if message.err != nil {
@@ -241,16 +240,16 @@ func (m *app) handleSetupResult(message setupResultMsg) tea.Cmd {
 		m.setupNeedsRefresh = m.setupSessionID != ""
 		m.status = "connection setup unavailable or input rejected; values cleared; D retries"
 		m.syncDetail()
-		if message.method == "auth.setup.advance" || message.method == "auth.setup.cancel" {
-			return m.invokeSetup("auth.setup.get", map[string]any{"sessionID": m.setupSessionID})
+		if message.method == control.AuthSetupAdvance.Name() || message.method == control.AuthSetupCancel.Name() {
+			return m.invokeSetup(control.AuthSetupGet.Name(), map[string]any{"sessionId": m.setupSessionID})
 		}
 		return nil
 	}
-	if message.method == "auth.setup.cancel" {
+	if message.method == control.AuthSetupCancel.Name() {
 		m.setupCancelPending = false
 		m.discardSetupInput()
 		m.setupSessionID = ""
-		m.setupView = daemon.AuthorizationSetupView{}
+		m.setupView = control.AuthorizationSetupView{}
 		m.setupSubmitting, m.setupNeedsRefresh, m.loading = false, false, false
 		m.status = "connection setup cancelled"
 		m.previewExtra, m.previewTitle = "", ""
@@ -258,7 +257,7 @@ func (m *app) handleSetupResult(message setupResultMsg) tea.Cmd {
 		m.syncDetail()
 		return nil
 	}
-	var view daemon.AuthorizationSetupView
+	var view control.AuthorizationSetupView
 	if json.Unmarshal(message.result, &view) != nil || view.SessionID == "" || view.ConnectionID == "" || view.Revision == 0 {
 		m.setupSubmitting, m.setupStartPending, m.loading = false, false, false
 		m.discardSetupInput()
@@ -266,19 +265,19 @@ func (m *app) handleSetupResult(message setupResultMsg) tea.Cmd {
 		m.status = "invalid public setup state; D retries"
 		return nil
 	}
-	if message.method != "auth.setup.start" && view.SessionID != m.setupSessionID {
+	if message.method != control.AuthSetupStart.Name() && view.SessionID != m.setupSessionID {
 		return nil
 	}
 	if m.setupView.SessionID == view.SessionID && (view.Revision < m.setupView.Revision || view.ConnectionID != m.setupView.ConnectionID) {
 		return nil
 	}
-	if m.setupSubmitting && message.method == "auth.setup.get" && view.Revision <= m.setupView.Revision {
+	if m.setupSubmitting && message.method == control.AuthSetupGet.Name() && view.Revision <= m.setupView.Revision {
 		return nil
 	}
 	editing := m.form != nil && m.form.setup != nil
 	changed := m.setupView.SessionID != view.SessionID || m.setupView.Revision != view.Revision || !reflect.DeepEqual(m.setupView.Actions, view.Actions)
 	// A sign-in page comes first: its input is only the manual fallback.
-	autoOpen := setupURL(view) == "" && !m.setupAutoOpenRevoked && (m.setupAutoOpen || (message.method == "auth.setup.advance") || (editing && changed))
+	autoOpen := setupURL(view) == "" && !m.setupAutoOpenRevoked && (m.setupAutoOpen || (message.method == control.AuthSetupAdvance.Name()) || (editing && changed))
 	if changed || view.Status != "awaiting_user" {
 		m.discardSetupInput()
 	}

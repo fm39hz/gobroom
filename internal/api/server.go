@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -15,6 +14,7 @@ import (
 	"time"
 
 	"github.com/fm39hz/gobroom/internal/artifacts"
+	"github.com/fm39hz/gobroom/internal/control"
 	"github.com/fm39hz/gobroom/internal/controlplane"
 	"github.com/fm39hz/gobroom/internal/extensions"
 	"github.com/fm39hz/gobroom/internal/ingress"
@@ -66,12 +66,7 @@ type AccessLogRecord struct {
 	Operation  normalize.Operation `json:"operation,omitempty"`
 }
 
-type ReloadResult struct {
-	Control          controlplane.ReloadResult `json:"control"`
-	ServingVersion   uint64                    `json:"servingVersion"`
-	ServingPublished bool                      `json:"servingPublished"`
-	FailureStage     string                    `json:"failureStage"`
-}
+type ReloadResult = control.ReloadResult
 
 type accessLogContextKey struct{}
 
@@ -170,10 +165,7 @@ func (s *Server) HandlerWithOptions(options HandlerOptions) http.Handler {
 		r.Get("/api/kernel/resolve", s.resolve)
 		r.Get("/api/provider-definitions", s.providerDefinitions)
 		r.Get("/api/extensions", s.extensions)
-		r.HandleFunc("/api/providers", s.providerCollection)
-		r.HandleFunc("/api/connections", s.connectionsCollection)
 		r.HandleFunc("/api/models", s.models)
-		r.HandleFunc("/api/custom-models", s.customModels)
 	}
 	if options.DataPlane {
 		r.Get("/v1/models", s.dataPlane(s.models, nil))
@@ -223,7 +215,7 @@ func (s *Server) SetProviderDefinitionCatalog(catalog []provider.DefinitionMetad
 }
 
 func (s *Server) providerDefinitions(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"definitions": s.providerCatalog})
+	control.WriteHTTPResult(w, http.StatusOK, map[string]any{"definitions": s.providerCatalog})
 }
 
 func (s *Server) SetExtensionCatalog(catalog extensions.CatalogView) {
@@ -233,7 +225,7 @@ func (s *Server) SetExtensionCatalog(catalog extensions.CatalogView) {
 }
 
 func (s *Server) extensions(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, s.extensionCatalog)
+	control.WriteHTTPResult(w, http.StatusOK, s.extensionCatalog)
 }
 
 func (s *Server) SetDataPlaneToken(token string) { s.dataPlaneToken = token }
@@ -241,7 +233,7 @@ func (s *Server) dataPlane(next http.HandlerFunc, codec OperationIngress) http.H
 	return func(w http.ResponseWriter, r *http.Request) {
 		if s.dataPlaneToken != "" && r.Header.Get("Authorization") != "Bearer "+s.dataPlaneToken {
 			if codec == nil {
-				writeJSON(w, http.StatusUnauthorized, map[string]any{"error": map[string]string{"message": "data plane authentication required"}})
+				control.WriteHTTPResult(w, http.StatusUnauthorized, map[string]any{"error": map[string]string{"message": "data plane authentication required"}})
 			} else {
 				s.renderClientFailure(w, r, codec, "", http.StatusUnauthorized, kernel.ClientFailure{Code: "authentication_required", Type: "authentication_error", Message: "data plane authentication required"}, nil, kernel.EffectNotDispatched)
 			}
@@ -251,7 +243,7 @@ func (s *Server) dataPlane(next http.HandlerFunc, codec OperationIngress) http.H
 	}
 }
 
-func (s *Server) Status() map[string]any {
+func (s *Server) Status() control.Status {
 	controlVersion := uint64(0)
 	if s.control != nil {
 		controlVersion = s.control.Version()
@@ -264,26 +256,25 @@ func (s *Server) Status() map[string]any {
 	if s.control == nil || s.controlErr != nil || controlVersion != servingVersion {
 		status = "degraded"
 	}
-	result := map[string]any{"name": "gobroomd", "status": status, "controlSnapshotVersion": controlVersion, "servingSnapshotVersion": servingVersion}
-	result["runtime"] = readRuntimeStatus()
+	result := control.Status{Name: "gobroomd", Status: status, ControlSnapshotVersion: controlVersion, ServingSnapshotVersion: servingVersion, Runtime: readRuntimeStatus()}
 	if s.usagePersistenceObserver != nil {
 		usageStatus := s.usagePersistenceObserver()
-		result["usagePersistence"] = usageStatus
+		result.UsagePersistence = &usageStatus
 		if usageStatus.Failed > 0 || usageStatus.Abandoned > 0 || usageStatus.QueueDropped > 0 {
-			result["status"] = "degraded"
+			result.Status = "degraded"
 		}
 	}
 	if s.sessionPersistenceObserver != nil {
 		sessionStatus := s.sessionPersistenceObserver()
-		result["sessionPersistence"] = sessionStatus
+		result.SessionPersistence = &sessionStatus
 		if sessionStatus.Faulted() {
-			result["status"] = "degraded"
+			result.Status = "degraded"
 		}
 	}
 	if last := s.lastReload.Load(); last != nil {
-		result["lastReload"] = *last
+		result.LastReload = last
 		if last.FailureStage != "" {
-			result["status"] = "degraded"
+			result.Status = "degraded"
 		}
 	}
 	return result
@@ -362,222 +353,27 @@ func (s *Server) dataPlaneSnapshot() kernel.Snapshot {
 
 func (s *Server) status(w http.ResponseWriter, _ *http.Request) {
 	status := s.Status()
-	status["uptimeSeconds"] = int(time.Since(s.started).Seconds())
-	writeJSON(w, http.StatusOK, status)
-}
-
-func (s *Server) reloadSnapshot(w http.ResponseWriter) bool {
-	result, err := s.Reload()
-	if err != nil {
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": err.Error(), "reload": result})
-		return false
-	}
-	return true
+	uptime := int(time.Since(s.started).Seconds())
+	status.UptimeSeconds = &uptime
+	control.WriteHTTPResult(w, http.StatusOK, status)
 }
 
 func (s *Server) resolve(w http.ResponseWriter, r *http.Request) {
 	name := r.URL.Query().Get("model")
 	if name == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "model is required"})
+		control.WriteHTTPError(w, control.Fail(control.CodeInvalidParams, "model is required"))
 		return
 	}
 	if s.control == nil {
-		writeError(w, fmt.Errorf("control plane unavailable"))
+		control.WriteHTTPError(w, control.Fail(control.CodeUnavailable, "control plane unavailable"))
 		return
 	}
 	resolved, err := s.control.Resolve(name)
 	if err != nil {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+		control.WriteHTTPError(w, control.Fail(control.CodeNotFound, err.Error()))
 		return
 	}
-	writeJSON(w, http.StatusOK, resolved)
-}
-
-func (s *Server) providers(w http.ResponseWriter, _ *http.Request) {
-	items, err := s.store.ProviderNodes()
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"providers": items})
-}
-
-func (s *Server) providerCollection(w http.ResponseWriter, r *http.Request) {
-	if r.Method == http.MethodGet {
-		s.providers(w, r)
-		return
-	}
-	if r.Method == http.MethodDelete {
-		id := r.URL.Query().Get("id")
-		if id == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "id is required"})
-			return
-		}
-		if s.control != nil {
-			if err := s.control.ValidateProviderDelete(id); err != nil {
-				writeError(w, err)
-				return
-			}
-		}
-		if err := s.store.DeleteProviderNode(id); err != nil {
-			writeError(w, err)
-			return
-		}
-		if !s.reloadSnapshot(w) {
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-		return
-	}
-	if r.Method == http.MethodPut {
-		var input store.UpdateProviderNodeInput
-		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
-			return
-		}
-		if input.ID == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "id is required"})
-			return
-		}
-		if input.DefinitionID == "" {
-			if input.Protocol != "" {
-				input.DefinitionID = store.DefaultDefinitionForProtocol(input.Protocol)
-			} else if current, err := s.store.ProviderNode(input.ID); err == nil {
-				input.DefinitionID = current.DefinitionID
-			}
-		}
-		prefixes := provider.NewPrefixRegistry()
-		for _, node := range mustProviderNodes(s.store) {
-			if node.ID != input.ID {
-				if err := prefixes.AddNode(node.Prefix, node.DefinitionID); err != nil {
-					writeError(w, err)
-					return
-				}
-			}
-		}
-		if input.Prefix != "" {
-			if err := prefixes.AddNode(input.Prefix, input.DefinitionID); err != nil {
-				writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
-				return
-			}
-		}
-		item, err := s.store.UpdateProviderNode(input)
-		if err != nil {
-			writeError(w, err)
-			return
-		}
-		if !s.reloadSnapshot(w) {
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"provider": item})
-		return
-	}
-	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", "GET, POST, DELETE")
-		w.WriteHeader(http.StatusMethodNotAllowed)
-		return
-	}
-	var input store.CreateProviderNodeInput
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
-		return
-	}
-	if input.DefinitionID == "" {
-		input.DefinitionID = store.DefaultDefinitionForProtocol(input.Protocol)
-	}
-	prefixes := provider.NewPrefixRegistry()
-	existing, err := s.store.ProviderNodes()
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	for _, node := range existing {
-		if err := prefixes.AddNode(node.Prefix, node.DefinitionID); err != nil {
-			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
-			return
-		}
-	}
-	if err := prefixes.AddNode(input.Prefix, input.DefinitionID); err != nil {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
-		return
-	}
-	node, err := s.store.CreateProviderNode(input)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	if !s.reloadSnapshot(w) {
-		return
-	}
-	writeJSON(w, http.StatusCreated, map[string]any{"provider": node})
-}
-
-func (s *Server) connectionsCollection(w http.ResponseWriter, r *http.Request) {
-	switch r.Method {
-	case http.MethodGet:
-		items, err := s.store.Connections(r.URL.Query().Get("nodeID"))
-		if err != nil {
-			writeError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"connections": items})
-	case http.MethodPost:
-		var input store.CreateConnectionInput
-		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
-			return
-		}
-		item, err := s.store.CreateConnection(input)
-		if err != nil {
-			writeError(w, err)
-			return
-		}
-		if !s.reloadSnapshot(w) {
-			return
-		}
-		writeJSON(w, http.StatusCreated, map[string]any{"connection": item})
-	case http.MethodPut:
-		var input store.UpdateConnectionInput
-		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
-			return
-		}
-		if input.ID == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "id is required"})
-			return
-		}
-		item, err := s.store.UpdateConnection(input)
-		if err != nil {
-			writeError(w, err)
-			return
-		}
-		if !s.reloadSnapshot(w) {
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"connection": item})
-	case http.MethodDelete:
-		id := r.URL.Query().Get("id")
-		if id == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "id is required"})
-			return
-		}
-		if err := s.store.DeleteConnection(id); err != nil {
-			writeError(w, err)
-			return
-		}
-		if !s.reloadSnapshot(w) {
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	default:
-		w.Header().Set("Allow", "GET, POST, PUT, DELETE")
-		w.WriteHeader(http.StatusMethodNotAllowed)
-	}
-}
-
-func mustProviderNodes(s *store.Store) []store.ProviderNode {
-	items, _ := s.ProviderNodes()
-	return items
+	control.WriteHTTPResult(w, http.StatusOK, resolved)
 }
 
 func (s *Server) models(w http.ResponseWriter, _ *http.Request) {
@@ -595,53 +391,7 @@ func (s *Server) models(w http.ResponseWriter, _ *http.Request) {
 		item := public[name]
 		data = append(data, map[string]any{"id": item.Name, "object": "model", "created": 0, "owned_by": item.OwnedBy, "gobroom_target": item.TargetRef})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"object": "list", "data": data})
-}
-
-func (s *Server) customModels(w http.ResponseWriter, r *http.Request) {
-	switch r.Method {
-	case http.MethodGet:
-		items, err := s.store.Models()
-		if err != nil {
-			writeError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"models": items})
-	case http.MethodPut:
-		var item store.UpsertCatalogModelInput
-		if err := json.NewDecoder(r.Body).Decode(&item); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
-			return
-		}
-		if item.Kind == "" {
-			item.Kind = "custom"
-		}
-		if err := s.store.UpsertCatalogModel(item); err != nil {
-			writeError(w, err)
-			return
-		}
-		if !s.reloadSnapshot(w) {
-			return
-		}
-		writeJSON(w, http.StatusOK, item)
-	case http.MethodDelete:
-		id := r.URL.Query().Get("id")
-		if id == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "id is required"})
-			return
-		}
-		if err := s.store.DeleteCatalogModel(id); err != nil {
-			writeError(w, err)
-			return
-		}
-		if !s.reloadSnapshot(w) {
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	default:
-		w.Header().Set("Allow", "GET, PUT, DELETE")
-		w.WriteHeader(http.StatusMethodNotAllowed)
-	}
+	control.WriteHTTPResult(w, http.StatusOK, map[string]any{"object": "list", "data": data})
 }
 
 const maxIngressBodyBytes = ingress.MaxRequestBodyBytes
@@ -754,14 +504,6 @@ func (w *trackingWriter) FlushError() error {
 
 func (w *trackingWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
-func writeJSON(w http.ResponseWriter, status int, value any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(value)
-}
-func writeError(w http.ResponseWriter, err error) {
-	writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-}
 func logging(next http.Handler, sink func(AccessLogRecord)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.URL.Path, "/v1/") {

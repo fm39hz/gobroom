@@ -36,3 +36,53 @@ gobroom TUI mode -> IPC client + Bubble Tea
 No UI package may be imported by `internal/*` or `cmd/gobroomd`. Shared request
 and response payloads should live in a UI-independent control contract as that
 surface matures.
+
+## Control protocol
+
+`POST /ipc/v1` on the Unix socket carries one JSON envelope each way. The path
+is the protocol version.
+
+```text
+request   {id, method, params}
+response  {id, ok: true,  result}
+          {id, ok: false, code, error}
+```
+
+- **Contract**: `internal/control` owns the envelope, every method with its
+  parameter and result types, the error codes and the client. Frontends import
+  it and never the daemon, kernel or store; `TestFrontendsDependOnTheContractOnly`
+  enforces that. Wire types are aliases to the package that owns the record, so
+  each has one definition.
+- **Methods** are `resource.action` in snake_case, declared once in
+  `internal/control/methods.go` with their types. `internal/daemon/ipc_methods.go`
+  binds each to a handler `func(ctx, input) (result, error)`, and the compiler
+  checks both sides. Renamed methods stay callable through `control.Aliases`.
+- **Parameters** match without regard to case. Unknown or repeated names are
+  refused. The error names the parameter, never its value.
+- **Results** use camelCase keys with `Id`/`Url` spelling. A reflection test,
+  `TestControlResultsUseCamelCaseKeys`, holds every declared type to it.
+- **Errors** always carry a `code`; `error` is for people and may change.
+  `control.CodeOf` is the only mapping from domain errors to codes.
+  `control.Call` returns failures as `*control.Error`.
+
+To add a method: declare it in `methods.go`, implement
+`(*Daemon).control<Name>`, and add the `serve` line.
+
+| Code | Meaning |
+| --- | --- |
+| `invalid_request` | the envelope cannot be read |
+| `unknown_method` | no such method |
+| `invalid_params` | a parameter is missing, malformed or unknown |
+| `not_found` | the named record does not exist |
+| `denied` | host policy forbids the call |
+| `conflict` | current state or revision forbids the change |
+| `unavailable` | the runtime part needed is not running |
+| `cancelled` | the caller left or the deadline passed |
+| `too_large` | a message exceeded its size limit |
+| `failed` | anything else; read `error` |
+
+The optional HTTP control listener uses the same methods. `/api/providers`,
+`/api/connections` and `/api/custom-models` only translate verbs to methods
+(`internal/daemon/http_resources.go`), so a change runs the same checks and side
+effects on either transport. Failures are `{error, code}` with the matching HTTP
+status.

@@ -1,21 +1,15 @@
 package api
 
-import "runtime/metrics"
+import (
+	"runtime/metrics"
 
-type runtimeStatus struct {
-	Goroutines          uint64 `json:"goroutines"`
-	GOMAXPROCS          uint64 `json:"gomaxprocs"`
-	HeapObjectsBytes    uint64 `json:"heapObjectsBytes"`
-	TotalAllocatedBytes uint64 `json:"totalAllocatedBytes"`
-	TotalFreedBytes     uint64 `json:"totalFreedBytes"`
-	MemoryTotalBytes    uint64 `json:"memoryTotalBytes"`
-	HeapReleasedBytes   uint64 `json:"heapReleasedBytes"`
-}
+	"github.com/fm39hz/gobroom/internal/control"
+)
 
 // readRuntimeStatus samples the current daemon process only when status is
 // requested. The named uint64 metrics are part of the supported Go runtime;
 // there is no background collector or forced garbage collection.
-func readRuntimeStatus() runtimeStatus {
+func readRuntimeStatus() control.RuntimeStatus {
 	const (
 		goroutines = iota
 		gomaxprocs
@@ -40,7 +34,7 @@ func readRuntimeStatus() runtimeStatus {
 			panic("runtime metric " + sample.Name + " is not uint64")
 		}
 	}
-	return runtimeStatus{
+	return control.RuntimeStatus{
 		Goroutines:          samples[goroutines].Value.Uint64(),
 		GOMAXPROCS:          samples[gomaxprocs].Value.Uint64(),
 		HeapObjectsBytes:    samples[heapObjects].Value.Uint64(),

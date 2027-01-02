@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"charm.land/bubbles/v2/list"
+	"github.com/fm39hz/gobroom/internal/control"
 )
 
 func (m *app) addVisibleWorkspaceCandidates() {
@@ -210,7 +211,7 @@ func (m *app) cycleWorkspaceFidelity() {
 			continue
 		}
 		ref := &w.physical.Sources[i]
-		cycle := map[string]string{"": "exact", "exact": "alias", "alias": "compatible", "compatible": "dynamic", "dynamic": "unknown", "unknown": "exact"}
+		cycle := map[control.SourceFidelity]control.SourceFidelity{"": "exact", "exact": "alias", "alias": "compatible", "compatible": "dynamic", "dynamic": "unknown", "unknown": "exact"}
 		ref.Fidelity = cycle[ref.Fidelity]
 		if ref.Fidelity == "alias" && len(ref.Evidence) == 0 {
 			*ref = userAssertedAlias(ref.RouteID)

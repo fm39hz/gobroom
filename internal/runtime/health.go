@@ -12,20 +12,20 @@ import (
 )
 
 type RouteHealth struct {
-	Lane          HealthLane     `json:"lane,omitempty"`
-	OperationRef  extensions.Ref `json:"operationRef,omitzero"`
-	Failures      int
-	Successes     int
-	Invalid       bool
-	Generation    string `json:"-"`
-	CooldownUntil time.Time
-	LastError     string
-	LastCause     kernel.OutcomeCause
-	LastScope     kernel.OutcomeScope
-	LastEvidence  kernel.EvidenceSource
-	Confidence    float64
-	LastAttempt   time.Time
-	LastSuccess   time.Time
+	Lane          HealthLane            `json:"lane,omitempty"`
+	OperationRef  extensions.Ref        `json:"operationRef,omitzero"`
+	Failures      int                   `json:"failures"`
+	Successes     int                   `json:"successes"`
+	Invalid       bool                  `json:"invalid"`
+	Generation    string                `json:"-"`
+	CooldownUntil time.Time             `json:"cooldownUntil"`
+	LastError     string                `json:"lastError"`
+	LastCause     kernel.OutcomeCause   `json:"lastCause"`
+	LastScope     kernel.OutcomeScope   `json:"lastScope"`
+	LastEvidence  kernel.EvidenceSource `json:"lastEvidence"`
+	Confidence    float64               `json:"confidence"`
+	LastAttempt   time.Time             `json:"lastAttempt"`
+	LastSuccess   time.Time             `json:"lastSuccess"`
 }
 
 type HealthLane string

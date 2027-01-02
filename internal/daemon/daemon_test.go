@@ -23,6 +23,7 @@ import (
 	openai "github.com/fm39hz/gobroom/internal/adapter/openai"
 	"github.com/fm39hz/gobroom/internal/api"
 	"github.com/fm39hz/gobroom/internal/auth"
+	"github.com/fm39hz/gobroom/internal/control"
 	"github.com/fm39hz/gobroom/internal/controlplane"
 	"github.com/fm39hz/gobroom/internal/discovery"
 	"github.com/fm39hz/gobroom/internal/extensions"
@@ -326,12 +327,12 @@ func TestIPCControlCRUDUsesDaemonServices(t *testing.T) {
 	if !hasStickyLimit {
 		t.Fatal("strategy catalog omitted round-robin-fallback's stickyLimit contract")
 	}
-	response = d.handleIPC(nil, IPCRequest{ID: "loss-ceiling-get", Method: "compatibility.loss-ceiling.get"})
+	response = d.handleIPC(nil, IPCRequest{ID: "loss-ceiling-get", Method: "compatibility.loss_ceiling.get"})
 	if !response.OK {
 		t.Fatal(response.Error)
 	}
 	ceiling := kernel.LossPolicyCeiling{AllowOnly: true, Allow: []string{"reasoning.effort.clamped"}, Deny: []string{"tools.history.dropped"}}
-	response = d.handleIPC(nil, IPCRequest{ID: "loss-ceiling-set", Method: "compatibility.loss-ceiling.set", Params: map[string]any{"allowOnly": ceiling.AllowOnly, "allow": ceiling.Allow, "deny": ceiling.Deny}})
+	response = d.handleIPC(nil, IPCRequest{ID: "loss-ceiling-set", Method: "compatibility.loss_ceiling.set", Params: map[string]any{"allowOnly": ceiling.AllowOnly, "allow": ceiling.Allow, "deny": ceiling.Deny}})
 	if !response.OK {
 		t.Fatal(response.Error)
 	}
@@ -561,8 +562,8 @@ func TestConfigApplyPersistsPortableProviderDefinitionAndRequiresRestart(t *test
 	if !response.OK {
 		t.Fatalf("portable provider bundle apply failed: %s", response.Error)
 	}
-	result, ok := response.Result.(map[string]any)
-	if !ok || result["restartRequired"] != true {
+	result, ok := response.Result.(control.ApplyResult)
+	if !ok || !result.RestartRequired || result.Status.Status != "applied" {
 		t.Fatalf("portable definition apply did not disclose frozen-catalog restart: %#v", response.Result)
 	}
 	stored, err := s.ProviderDefinitions()
@@ -1588,19 +1589,19 @@ func TestDaemonIPCReloadAndDeviceAuthRemainResponsiveDuringHTTPStream(t *testing
 		t.Fatalf("create streaming provider: %s", createdProvider.Error)
 	}
 	providerResult, ok := createdProvider.Result.(map[string]any)
-	if !ok || providerResult["ID"] == nil {
+	if !ok || providerResult["id"] == nil {
 		t.Fatalf("provider creation result=%#v", createdProvider.Result)
 	}
-	providerNodeID, _ := providerResult["ID"].(string)
+	providerNodeID, _ := providerResult["id"].(string)
 	createdConnection := callIPC("connections.create", map[string]any{"providerNodeID": providerNodeID, "name": "stream account", "credentialType": "api_key", "secret": "stream-secret"})
 	if !createdConnection.OK {
 		t.Fatalf("create streaming connection: %s", createdConnection.Error)
 	}
 	connectionResult, ok := createdConnection.Result.(map[string]any)
-	if !ok || connectionResult["ID"] == nil {
+	if !ok || connectionResult["id"] == nil {
 		t.Fatalf("connection creation result=%#v", createdConnection.Result)
 	}
-	connectionID, _ := connectionResult["ID"].(string)
+	connectionID, _ := connectionResult["id"].(string)
 	if refreshed := callIPC("providers.refresh_models", map[string]any{"nodeID": providerNodeID, "connectionID": connectionID}); !refreshed.OK {
 		t.Fatalf("discover streaming model: %s", refreshed.Error)
 	}

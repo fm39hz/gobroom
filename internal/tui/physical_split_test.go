@@ -69,7 +69,7 @@ func TestPhysicalSplitKeyPreviewCommitAndCancel(t *testing.T) {
 	if m.workspace.splitDraft == nil || m.workspace.physical.Name != "target" {
 		t.Fatal("preview did not open target review")
 	}
-	if len(m.workspace.physical.Sources) != 1 || m.workspace.physical.Sources[0].Evidence[0]["source"] != "review" {
+	if len(m.workspace.physical.Sources) != 1 || m.workspace.physical.Sources[0].Evidence[0].Source != "review" {
 		t.Fatal("target draft lost source evidence")
 	}
 	m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})

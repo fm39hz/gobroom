@@ -13,7 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/fm39hz/gobroom/internal/daemon"
+	"github.com/fm39hz/gobroom/internal/control"
 )
 
 // account is the connection the workspace acts on: its owner, or the focused
@@ -42,7 +42,7 @@ func (m *app) showsUnsignedAccount(id string) bool {
 	return slices.ContainsFunc(accounts, func(account connection) bool { return account.ID == id && account.NeedsSignIn })
 }
 
-func setupURL(view daemon.AuthorizationSetupView) string {
+func setupURL(view control.AuthorizationSetupView) string {
 	for _, action := range view.Actions {
 		if action.URL != "" {
 			return action.URL

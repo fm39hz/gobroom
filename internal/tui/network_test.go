@@ -434,7 +434,7 @@ func TestNetworkPickerNavigationDoesNotSaveAndEnterAppliesExactIDs(t *testing.T)
 		t.Fatalf("j/k did not move profile cursor: %#v", model.picker.SelectedItem())
 	}
 	networkTestRun(t, model, networkTestKey(t, model, tea.KeyEnter))
-	networkTestWantMutation(t, rpc, "network_assignments.set", map[string]any{"connectionID": "conn-a", "profileID": "profile-b"})
+	networkTestWantMutation(t, rpc, "network_assignments.set", map[string]any{"connectionId": "conn-a", "profileId": "profile-b"})
 }
 
 func TestNetworkPickerDisabledProfileCannotApply(t *testing.T) {
@@ -493,7 +493,7 @@ func TestNetworkPickerClearRequiresConfirmation(t *testing.T) {
 			}
 			networkTestRun(t, model, networkTestKey(t, model, key))
 			if confirm {
-				networkTestWantMutation(t, rpc, "network_assignments.clear", map[string]any{"connectionID": "conn-a"})
+				networkTestWantMutation(t, rpc, "network_assignments.clear", map[string]any{"connectionId": "conn-a"})
 			} else if len(rpc.mutations()) != 0 {
 				t.Fatalf("cancelled clear mutated assignment: %#v", rpc.mutations())
 			}
@@ -521,7 +521,7 @@ func TestNetworkPickerLateReplyCannotRetargetAnotherConnection(t *testing.T) {
 		networkTestRun(t, model, follow)
 	}
 	networkTestRun(t, model, networkTestKey(t, model, tea.KeyEnter))
-	networkTestWantMutation(t, rpc, "network_assignments.set", map[string]any{"connectionID": "conn-b", "profileID": "profile-a"})
+	networkTestWantMutation(t, rpc, "network_assignments.set", map[string]any{"connectionId": "conn-b", "profileId": "profile-a"})
 }
 
 func TestNetworkPickerLateReplyCannotReopenAfterEscape(t *testing.T) {
@@ -600,5 +600,5 @@ func TestNetworkPickerFilterDoesNotSave(t *testing.T) {
 		t.Fatal("accepting filter text saved network assignment")
 	}
 	networkTestRun(t, model, networkTestKey(t, model, tea.KeyEnter))
-	networkTestWantMutation(t, rpc, "network_assignments.set", map[string]any{"connectionID": "conn-a", "profileID": "profile-b"})
+	networkTestWantMutation(t, rpc, "network_assignments.set", map[string]any{"connectionId": "conn-a", "profileId": "profile-b"})
 }

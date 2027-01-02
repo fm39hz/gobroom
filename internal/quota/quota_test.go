@@ -2,10 +2,11 @@ package quota
 
 import (
 	"encoding/json"
-	"github.com/fm39hz/gobroom/internal/extensions"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/fm39hz/gobroom/internal/extensions"
 )
 
 func TestSnapshotValidatesSharedConstraintBeforeOperationScope(t *testing.T) {

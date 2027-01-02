@@ -53,7 +53,7 @@ func networkControlCall(t *testing.T, d *Daemon, method string, input any) IPCRe
 	if err := decoder.Decode(&params); err != nil {
 		t.Fatal(err)
 	}
-	if binary := os.Getenv("GOBROOM_TEST_CLI"); binary != "" && (strings.HasPrefix(method, "network_profiles.") || strings.HasPrefix(method, "network_assignments.") || strings.HasPrefix(method, "network_quota_groups.")) {
+	if binary := os.Getenv("GOBROOM_TEST_CLI"); binary != "" && d.config.IPCPath != "" && (strings.HasPrefix(method, "network_profiles.") || strings.HasPrefix(method, "network_assignments.") || strings.HasPrefix(method, "network_quota_groups.")) {
 		args := []string{"--ipc", d.config.IPCPath, "--json", "network"}
 		switch method {
 		case "network_quota_groups.list":
@@ -114,8 +114,8 @@ func TestNetworkProfileControlsKeepOptionsPrivateAndRejectBadReplacement(t *test
 	if response := networkControlCall(t, d, "network_profiles.upsert", profile); !response.OK {
 		t.Fatalf("profile upsert: %s", response.Error)
 	}
-	for _, method := range []string{"network_profiles.list", "network_profiles.get"} {
-		response := networkControlCall(t, d, method, map[string]any{"id": profile.ID})
+	for method, params := range map[string]map[string]any{"network_profiles.list": {}, "network_profiles.get": {"id": profile.ID}} {
+		response := networkControlCall(t, d, method, params)
 		data, _ := json.Marshal(response)
 		if !response.OK || strings.Contains(string(data), "private-password") || strings.Contains(string(data), "private-user") || strings.Contains(string(data), "proxy.invalid") {
 			t.Fatalf("default profile response leaked options or failed: %s", data)

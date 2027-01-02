@@ -1,35 +1,16 @@
 package daemon
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net"
 	"net/http"
 	"strconv"
 	"sync"
+
+	"github.com/fm39hz/gobroom/internal/control"
 )
-
-const (
-	ipcEndpointPath    = "/ipc/v1"
-	maxIPCMessageBytes = 32 << 20
-)
-
-type IPCRequest struct {
-	ID     string         `json:"id"`
-	Method string         `json:"method"`
-	Params map[string]any `json:"params,omitempty"`
-}
-
-type IPCResponse struct {
-	ID     string `json:"id"`
-	OK     bool   `json:"ok"`
-	Result any    `json:"result,omitempty"`
-	Error  string `json:"error,omitempty"`
-}
 
 type IPCHandler func(context.Context, IPCRequest) IPCResponse
 
@@ -89,33 +70,33 @@ func (s *IPCServer) startLocked(ctx context.Context, socket *ipcSocket, ownsSock
 		return err
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST "+ipcEndpointPath, s.serveRequest)
+	mux.HandleFunc("POST "+control.EndpointPath, s.serveRequest)
 	if s.operationProbe != nil {
-		mux.HandleFunc("POST "+operationProbePath, s.operationProbe)
+		mux.HandleFunc("POST "+control.OperationProbePath, s.operationProbe)
 	}
 	s.run = newIPCRun(ctx, socket, ownsSocket, mux)
 	return nil
 }
 
 func (s *IPCServer) serveRequest(writer http.ResponseWriter, request *http.Request) {
-	if request.ContentLength > maxIPCMessageBytes {
-		_ = writeIPCResponse(writer, http.StatusRequestEntityTooLarge, IPCResponse{Error: "IPC request exceeds size limit"})
+	if request.ContentLength > control.MaxMessageBytes {
+		_ = writeIPCResponse(writer, http.StatusRequestEntityTooLarge, IPCResponse{Code: control.CodeTooLarge, Error: "IPC request exceeds size limit"})
 		return
 	}
-	request.Body = http.MaxBytesReader(writer, request.Body, maxIPCMessageBytes)
+	request.Body = http.MaxBytesReader(writer, request.Body, control.MaxMessageBytes)
 	var envelope IPCRequest
-	if err := decodeIPCEnvelope(request.Body, &envelope); err != nil {
-		status := http.StatusBadRequest
+	if err := control.DecodeEnvelope(request.Body, &envelope); err != nil {
+		status, code := http.StatusBadRequest, control.CodeInvalidRequest
 		var oversized *http.MaxBytesError
 		if errors.As(err, &oversized) {
-			status = http.StatusRequestEntityTooLarge
+			status, code = http.StatusRequestEntityTooLarge, control.CodeTooLarge
 		}
-		_ = writeIPCResponse(writer, status, IPCResponse{ID: envelope.ID, Error: err.Error()})
+		_ = writeIPCResponse(writer, status, failure(envelope, control.Fail(code, err.Error())))
 		return
 	}
 	response := s.handler(request.Context(), envelope)
 	if err := request.Context().Err(); err != nil {
-		response = IPCResponse{ID: envelope.ID, Error: err.Error()}
+		response = failure(envelope, control.Fail(control.CodeCancelled, err.Error()))
 	}
 	_ = writeIPCResponse(writer, http.StatusOK, response)
 	if s.afterReply != nil {
@@ -125,13 +106,13 @@ func (s *IPCServer) serveRequest(writer http.ResponseWriter, request *http.Reque
 
 func writeIPCResponse(writer http.ResponseWriter, status int, response IPCResponse) error {
 	payload, err := json.Marshal(response)
-	if err != nil || len(payload) > maxIPCMessageBytes {
+	if err != nil || len(payload) > control.MaxMessageBytes {
 		status = http.StatusInternalServerError
-		message := "IPC response cannot be encoded"
+		code, message := control.CodeFailed, "IPC response cannot be encoded"
 		if err == nil {
-			message = "IPC response exceeds size limit"
+			code, message = control.CodeTooLarge, "IPC response exceeds size limit"
 		}
-		payload, _ = json.Marshal(IPCResponse{ID: response.ID, Error: message})
+		payload, _ = json.Marshal(IPCResponse{ID: response.ID, Code: code, Error: message})
 	}
 	writer.Header().Set("Content-Type", "application/json")
 	// An explicit length lets shutdown acknowledge its response completely
@@ -142,22 +123,6 @@ func writeIPCResponse(writer http.ResponseWriter, status int, response IPCRespon
 		return err
 	}
 	return http.NewResponseController(writer).Flush()
-}
-
-func decodeIPCEnvelope(reader io.Reader, target any) error {
-	decoder := json.NewDecoder(reader)
-	decoder.UseNumber()
-	if err := decoder.Decode(target); err != nil {
-		return err
-	}
-	var extra json.RawMessage
-	if err := decoder.Decode(&extra); err != io.EOF {
-		if err == nil {
-			return fmt.Errorf("only one IPC envelope is allowed per request")
-		}
-		return err
-	}
-	return nil
 }
 
 // Close cancels request contexts, closes connections and waits for handlers to
@@ -171,67 +136,4 @@ func (s *IPCServer) Close() error {
 		return nil
 	}
 	return run.close()
-}
-
-func CallIPC(ctx context.Context, path string, request IPCRequest) (IPCResponse, error) {
-	if err := ctx.Err(); err != nil {
-		return IPCResponse{}, err
-	}
-	payload, err := json.Marshal(request)
-	if err != nil {
-		return IPCResponse{}, err
-	}
-	if len(payload) > maxIPCMessageBytes {
-		return IPCResponse{}, fmt.Errorf("IPC request exceeds size limit")
-	}
-	httpRequest, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://gobroom.local"+ipcEndpointPath, bytes.NewReader(payload))
-	if err != nil {
-		return IPCResponse{}, err
-	}
-	httpRequest.Header.Set("Content-Type", "application/json")
-	return callIPCRequest(ctx, path, httpRequest, request.Method)
-}
-
-func callIPCRequest(ctx context.Context, path string, httpRequest *http.Request, method string) (IPCResponse, error) {
-	var dialer net.Dialer
-	transport := &http.Transport{
-		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return dialer.DialContext(ctx, "unix", path)
-		},
-		DisableKeepAlives: true,
-	}
-	defer transport.CloseIdleConnections()
-	client := &http.Client{
-		Transport: transport,
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}
-	httpResponse, err := client.Do(httpRequest)
-	if err != nil {
-		if ctx.Err() != nil {
-			return IPCResponse{}, ctx.Err()
-		}
-		return IPCResponse{}, err
-	}
-	defer httpResponse.Body.Close()
-	limited := &io.LimitedReader{R: httpResponse.Body, N: maxIPCMessageBytes + 1}
-	var response IPCResponse
-	decodeErr := decodeIPCEnvelope(limited, &response)
-	if ctx.Err() != nil {
-		return IPCResponse{}, ctx.Err()
-	}
-	if limited.N == 0 {
-		return IPCResponse{}, fmt.Errorf("IPC response exceeds size limit")
-	}
-	if decodeErr != nil {
-		return IPCResponse{}, decodeErr
-	}
-	if !response.OK {
-		return response, fmt.Errorf("IPC %s: %s", method, response.Error)
-	}
-	if httpResponse.StatusCode != http.StatusOK {
-		return response, fmt.Errorf("IPC %s: HTTP status %d", method, httpResponse.StatusCode)
-	}
-	return response, nil
 }

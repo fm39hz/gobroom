@@ -5,166 +5,31 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/fm39hz/gobroom/internal/control"
 	"github.com/fm39hz/gobroom/internal/extensions"
-	"github.com/fm39hz/gobroom/internal/kernel"
-	"github.com/fm39hz/gobroom/internal/quota"
 )
 
-type providerNode struct {
-	ID, Name, BaseURL, Protocol, DefinitionID, Prefix, ModelsPath, AuthMode string
-	DefinitionContractVersion                                               uint64 `json:"definitionContractVersion"`
-	Enabled                                                                 bool
-}
-
-type capability struct {
-	State       string          `json:"state"`
-	Formats     []string        `json:"formats,omitempty"`
-	MaxItems    int             `json:"maxItems,omitempty"`
-	Constraints json.RawMessage `json:"constraints,omitempty"`
-}
-
-type connection struct {
-	ID, ProviderNodeID, Name, Email, CredentialType string
-	Priority                                        int
-	Enabled                                         bool
-	NeedsSignIn                                     bool `json:"needsSignIn,omitempty"`
-}
-
-type catalogModel struct {
-	ID, NodeID, Kind, ExternalID, DisplayName string
-	Profile                                   map[string]capability `json:"profile,omitempty"`
-	Limits                                    map[string]any        `json:"limits,omitempty"`
-	ConnectionIDs                             []string              `json:"connectionIds,omitempty"`
-}
-
-type discoveredRoute struct {
-	ID, ProviderNodeID, ProviderPrefix, Kind, ExternalID, DisplayName string
-	Profile                                                           map[string]capability
-	Limits                                                            map[string]any            `json:"limits,omitempty"`
-	ConnectionAvailability                                            []connectionModelEvidence `json:"connectionAvailability,omitempty"`
-	Enabled                                                           bool
-	LastSeenAt                                                        string
-}
-
-type connectionModelEvidence struct {
-	ConnectionID   string `json:"connectionId"`
-	ConnectionName string `json:"connectionName"`
-	Status         string `json:"status"`
-	Source         string `json:"source,omitempty"`
-	ObservedAt     string `json:"observedAt,omitempty"`
-	Enabled        bool   `json:"enabled"`
-}
-
-type routeReference struct {
-	RouteID  string           `json:"routeId"`
-	Fidelity string           `json:"fidelity,omitempty"`
-	Evidence []map[string]any `json:"evidence,omitempty"`
-}
-type modelReference struct {
-	Kind   string `json:"kind"`
-	ID     string `json:"id"`
-	Weight int    `json:"weight,omitempty"`
-}
-type strategySpec struct {
-	Ref    extensions.Ref `json:"ref"`
-	Config map[string]any `json:"config,omitempty"`
-}
-
-type physicalModel struct {
-	ID                     string                `json:"id,omitempty"`
-	Name                   string                `json:"name"`
-	Identity               map[string]any        `json:"identity,omitempty"`
-	Sources                []routeReference      `json:"sources"`
-	Policy                 strategySpec          `json:"policy"`
-	LossPolicy             kernel.LossPolicy     `json:"lossPolicy"`
-	Profile                map[string]capability `json:"profile,omitempty"`
-	Limits                 map[string]any        `json:"limits,omitempty"`
-	Projection             map[string]any        `json:"projection,omitempty"`
-	Reasoning              map[string]any        `json:"reasoning,omitempty"`
-	Discoverable           bool                  `json:"discoverable"`
-	Enabled                bool                  `json:"enabled"`
-	AllowCompatibleSources bool                  `json:"allowCompatibleSources,omitempty"`
-	AllowDynamicSources    bool                  `json:"allowDynamicSources,omitempty"`
-}
-
-type comboModel struct {
-	ID           string            `json:"id,omitempty"`
-	Name         string            `json:"name"`
-	Members      []modelReference  `json:"members"`
-	Strategy     strategySpec      `json:"strategy"`
-	LossPolicy   kernel.LossPolicy `json:"lossPolicy"`
-	Discoverable bool              `json:"discoverable"`
-	Enabled      bool              `json:"enabled"`
-	Reasoning    map[string]any    `json:"reasoning,omitempty"`
-}
-
-type routeHealth struct {
-	Lane          string         `json:"lane"`
-	OperationRef  extensions.Ref `json:"operationRef"`
-	Failures      int
-	Successes     int
-	Invalid       bool
-	CooldownUntil time.Time
-	LastError     string
-	LastCause     string
-	LastScope     string
-	LastEvidence  string
-	Confidence    float64
-	LastAttempt   time.Time
-	LastSuccess   time.Time
-}
-
-type routeHealthView struct {
-	routeHealth
-	Operations     []routeHealth `json:"operations"`
-	Authentication []routeHealth `json:"authentication"`
-}
-
-type quotaSnapshot struct {
-	OperationRef   extensions.Ref `json:"operationRef"`
-	ProviderNodeID string
-	ConnectionID   string
-	ModelRef       string
-	WindowName     string
-	Used           float64
-	Limit          *float64
-	Remaining      *float64
-	ResetAt        *time.Time
-	Source         string
-	Authority      string    `json:"authority"`
-	ObservedAt     time.Time `json:"observedAt"`
-	RoutingEffect  string    `json:"routingEffect,omitempty"`
-}
-
-type usageRecord struct {
-	ID                                                                           int64
-	Timestamp, LogicalModel, ProviderNodeID, ExternalModel, ConnectionID, Status string
-	LatencyMS, InputTokens, OutputTokens                                         *int64
-	CachedReadTokens, CachedWriteTokens, ReasoningTokens                         *int64
-	EstimatedCost                                                                *float64
-	RequestClass, SessionID                                                      string
-	TTFTMS                                                                       *int64
-	OutputTokensPerSecond                                                        *float64
-	AccountingIssues                                                             []kernel.UsageIssue              `json:"accountingIssues,omitempty"`
-	CompatibilityPlan                                                            *kernel.CompatibilityPlanSummary `json:"compatibilityPlan,omitempty"`
-}
-
-type logRecord struct {
-	At         time.Time `json:"at"`
-	Level      string    `json:"level"`
-	Message    string    `json:"message"`
-	RequestID  string    `json:"requestId,omitempty"`
-	Method     string    `json:"method,omitempty"`
-	Path       string    `json:"path,omitempty"`
-	Status     int       `json:"status,omitempty"`
-	DurationMS int64     `json:"durationMs,omitempty"`
-	Bytes      int64     `json:"bytes,omitempty"`
-	Model      string    `json:"model,omitempty"`
-	Operation  string    `json:"operation,omitempty"`
-}
+// Short names for the wire types this package renders.
+type (
+	providerNode            = control.Provider
+	capability              = control.Capability
+	connection              = control.ConnectionView
+	catalogModel            = control.Model
+	discoveredRoute         = control.DiscoveredRoute
+	connectionModelEvidence = control.ConnectionModelEvidence
+	routeReference          = control.RouteReference
+	modelReference          = control.ModelReference
+	strategySpec            = control.StrategySpec
+	physicalModel           = control.PhysicalModel
+	comboModel              = control.ComboModel
+	quotaSnapshot           = control.QuotaSnapshot
+	usageRecord             = control.UsageRecord
+	logRecord               = control.LogRecord
+)
 
 type entry struct {
 	inUse                                 bool // exposed or referenced by a Combo
@@ -200,7 +65,7 @@ func (e entry) memberReference() modelReference {
 	case comboModel:
 		id = modelIdentity(model.ID, id)
 	}
-	return modelReference{Kind: e.modelKind, ID: id}
+	return modelReference{Kind: control.ModelReferenceKind(e.modelKind), ID: id}
 }
 
 func modelIdentity(id, name string) string {
@@ -260,11 +125,11 @@ func (c modelWorkspaceClient) Build(discoveredJSON, physicalJSON, comboJSON json
 			if route, ok := routes[source.RouteID]; ok {
 				label := route.title
 				sources = append(sources, route.summary)
-				if !route.payload.(discoveredRoute).hasAvailableAccount() {
+				if !hasAvailableAccount(route.payload.(discoveredRoute)) {
 					unresolved++
 				}
 				if source.Fidelity != "" {
-					label += " [" + source.Fidelity + "]"
+					label += " [" + string(source.Fidelity) + "]"
 				}
 				if len(source.Evidence) > 0 {
 					label += " {" + evidenceSummary(source.Evidence) + "}"
@@ -297,7 +162,7 @@ func (c modelWorkspaceClient) Build(discoveredJSON, physicalJSON, comboJSON json
 	for _, value := range comboModels {
 		members := make([]string, 0, len(value.Members))
 		for _, member := range value.Members {
-			label := member.Kind + ":" + modelIdentity(names[modelReferenceKey(member)], member.ID)
+			label := string(member.Kind) + ":" + modelIdentity(names[modelReferenceKey(member)], member.ID)
 			if value.Strategy.Ref.ID == "weighted-fallback" {
 				weight := member.Weight
 				if weight < 1 {
@@ -324,31 +189,31 @@ func (c modelWorkspaceClient) Build(discoveredJSON, physicalJSON, comboJSON json
 	return modelWorkspace{Discovered: discovered, Physical: physical, Combos: combos}, nil
 }
 
-func (route discoveredRoute) hasAvailableAccount() bool {
+func hasAvailableAccount(route discoveredRoute) bool {
 	return route.Enabled && slices.ContainsFunc(route.ConnectionAvailability, connectionEvidenceAllowsRoute)
 }
 
-func tokenSummary(limits map[string]any) string {
-	size := func(key string) string {
-		if n, ok := limits[key].(float64); ok && n > 0 {
-			return fmt.Sprintf("%.0f", n)
+func tokenSummary(limits control.TokenLimits) string {
+	size := func(tokens int64) string {
+		if tokens > 0 {
+			return strconv.FormatInt(tokens, 10)
 		}
 		return "unknown"
 	}
-	return "context " + size("maxTotalTokens") + " · output " + size("maxOutputTokens") + " · input " + size("maxInputTokens")
+	return "context " + size(limits.MaxTotalTokens) + " · output " + size(limits.MaxOutputTokens) + " · input " + size(limits.MaxInputTokens)
 }
 
 func physicalLimits(value physicalModel) string {
-	guaranteed, _ := value.Projection["guaranteedLimits"].(map[string]any)
-	available, _ := value.Projection["availableLimits"].(map[string]any)
-	if guaranteed == nil && available == nil {
+	guaranteed, available := value.Projection.Limits, value.Projection.AvailableLimits
+	none := control.TokenLimits{}
+	if guaranteed == none && available == none {
 		return "Declared · " + tokenSummary(value.Limits)
 	}
 	return "Guaranteed · " + tokenSummary(guaranteed) + "\nAvailable · " + tokenSummary(available)
 }
 
 func effortSummary(profile map[string]capability) string {
-	reasoning := profile[kernel.CapabilityReasoning]
+	reasoning := profile[control.CapabilityReasoning]
 	if reasoning.State == "unsupported" {
 		return "unsupported"
 	}
@@ -378,7 +243,7 @@ func capabilitySummary(value map[string]capability) string {
 		if state == "" {
 			state = "unknown"
 		}
-		declared = append(declared, name+"="+state)
+		declared = append(declared, name+"="+string(state))
 	}
 	sort.Strings(declared)
 	if len(declared) == 0 {
@@ -387,11 +252,10 @@ func capabilitySummary(value map[string]capability) string {
 	return strings.Join(declared, ", ")
 }
 
-func evidenceSummary(items []map[string]any) string {
+func evidenceSummary(items []control.Evidence) string {
 	parts := make([]string, 0, len(items))
 	for _, item := range items {
-		source, _ := item["source"].(string)
-		note, _ := item["note"].(string)
+		source, note := item.Source, item.Note
 		if source != "" && note != "" {
 			parts = append(parts, source+": "+note)
 		} else if source != "" {
@@ -418,7 +282,7 @@ func makeEntries(method string, raw json.RawMessage, knownProviders []providerNo
 			return nil, err
 		}
 		return []entry{{key: "daemon", title: "Daemon", summary: value.Status, detail: daemonStatusDetail(value), payload: value}}, nil
-	case "providers.list":
+	case control.ProvidersList.Name():
 		var values []providerNode
 		if err := decode(&values); err != nil {
 			return nil, err
@@ -433,7 +297,7 @@ func makeEntries(method string, raw json.RawMessage, knownProviders []providerNo
 			entries = append(entries, entry{key: value.ID, title: value.Name, summary: fmt.Sprintf("%s  ·  %s  ·  %s", value.Prefix, value.Protocol, state), detail: detail, parentID: value.ID, payload: value})
 		}
 		return entries, nil
-	case "connections.list":
+	case control.ConnectionsList.Name():
 		var values []connection
 		if err := decode(&values); err != nil {
 			return nil, err
@@ -460,7 +324,7 @@ func makeEntries(method string, raw json.RawMessage, knownProviders []providerNo
 			entries = append(entries, entry{key: value.ID, title: title, summary: fmt.Sprintf("%s  ·  %s  ·  priority %d", providerName, value.CredentialType, value.Priority), detail: detail, parentID: value.ProviderNodeID, payload: value})
 		}
 		return entries, nil
-	case "models.list":
+	case control.ModelsList.Name():
 		var values []catalogModel
 		if err := decode(&values); err != nil {
 			return nil, err
@@ -486,8 +350,8 @@ func makeEntries(method string, raw json.RawMessage, knownProviders []providerNo
 			entries = append(entries, entry{key: value.ID, title: physical, summary: fmt.Sprintf("%s  ·  %s  ·  %s", nodeName, value.Kind, caps), detail: detail, parentID: value.NodeID, routeRef: physical, payload: value})
 		}
 		return entries, nil
-	case "health.list":
-		var values map[string]routeHealthView
+	case control.HealthList.Name():
+		var values map[string]control.RouteHealthView
 		if err := decode(&values); err != nil {
 			return nil, err
 		}
@@ -528,7 +392,7 @@ func makeEntries(method string, raw json.RawMessage, knownProviders []providerNo
 		}
 		sort.Slice(entries, func(i, j int) bool { return entries[i].key < entries[j].key })
 		return entries, nil
-	case "quota.list":
+	case control.QuotaList.Name():
 		var values []quotaSnapshot
 		if err := decode(&values); err != nil {
 			var byKey map[string]quotaSnapshot
@@ -570,7 +434,7 @@ func makeEntries(method string, raw json.RawMessage, knownProviders []providerNo
 				detail += "\n\nOperation\n" + value.OperationRef.Key()
 				name += " · " + value.OperationRef.Key()
 			}
-			identity := quota.Identity{Provider: value.ProviderNodeID, Connection: value.ConnectionID, Model: value.ModelRef, Window: value.WindowName, Operation: value.OperationRef}
+			identity := control.QuotaIdentity{Provider: value.ProviderNodeID, Connection: value.ConnectionID, Model: value.ModelRef, Window: value.WindowName, Operation: value.OperationRef}
 			key, err := identity.MarshalText()
 			if err != nil {
 				return nil, err
@@ -579,7 +443,7 @@ func makeEntries(method string, raw json.RawMessage, knownProviders []providerNo
 		}
 		sort.Slice(entries, func(i, j int) bool { return entries[i].key < entries[j].key })
 		return entries, nil
-	case "usage.list":
+	case control.UsageList.Name():
 		var values []usageRecord
 		if err := decode(&values); err != nil {
 			return nil, err
@@ -621,7 +485,7 @@ func makeEntries(method string, raw json.RawMessage, knownProviders []providerNo
 			entries = append(entries, entry{key: fmt.Sprintf("%d", value.ID), title: value.LogicalModel, summary: fmt.Sprintf("%s · %s", value.Status, formatInt64(value.LatencyMS, " ms")), detail: detail, payload: value})
 		}
 		return entries, nil
-	case "logs.list":
+	case control.LogsList.Name():
 		var values []logRecord
 		if err := decode(&values); err != nil {
 			return nil, err
@@ -638,8 +502,8 @@ func makeEntries(method string, raw json.RawMessage, knownProviders []providerNo
 			entries = append(entries, entry{key: fmt.Sprintf("%d", index), title: title, summary: summary, detail: detail, payload: value})
 		}
 		return entries, nil
-	case "transform_bindings.list":
-		var values []kernel.TransformBinding
+	case control.TransformBindingsList.Name():
+		var values []control.TransformBinding
 		if err := decode(&values); err != nil {
 			return nil, err
 		}
@@ -664,7 +528,7 @@ func makeEntries(method string, raw json.RawMessage, knownProviders []providerNo
 			entries = append(entries, entry{key: value.ID, title: value.ID, summary: fmt.Sprintf("%s · %s · %s", value.TransformRef.ID, scope, state), detail: detail, payload: value})
 		}
 		return entries, nil
-	case "extensions.catalog":
+	case control.ExtensionsCatalog.Name():
 		var catalog extensions.CatalogView
 		if err := decode(&catalog); err != nil {
 			return nil, err
@@ -675,7 +539,7 @@ func makeEntries(method string, raw json.RawMessage, knownProviders []providerNo
 		}
 		entries := make([]entry, 0)
 		for _, descriptor := range catalog.Descriptors {
-			if descriptor.Ref.Kind != kernel.RequestTransformKind && descriptor.Ref.Kind != kernel.ResponseTransformKind {
+			if descriptor.Ref.Kind != control.RequestTransformKind && descriptor.Ref.Kind != control.ResponseTransformKind {
 				continue
 			}
 			options := "none"
@@ -753,7 +617,7 @@ func findTransformDescriptor(raw json.RawMessage, ref extensions.Ref) (extension
 		return extensions.Descriptor{}, false
 	}
 	for _, descriptor := range catalog.Descriptors {
-		if descriptor.Ref == ref && (ref.Kind == kernel.RequestTransformKind || ref.Kind == kernel.ResponseTransformKind) {
+		if descriptor.Ref == ref && (ref.Kind == control.RequestTransformKind || ref.Kind == control.ResponseTransformKind) {
 			return descriptor, true
 		}
 	}
@@ -761,11 +625,11 @@ func findTransformDescriptor(raw json.RawMessage, ref extensions.Ref) (extension
 }
 
 func makeConnectionEntries(providerJSON, connectionJSON json.RawMessage, knownProviders []providerNode) ([]entry, error) {
-	providers, err := makeEntries("providers.list", providerJSON, knownProviders)
+	providers, err := makeEntries(control.ProvidersList.Name(), providerJSON, knownProviders)
 	if err != nil {
 		return nil, err
 	}
-	connections, err := makeEntries("connections.list", connectionJSON, knownProviders)
+	connections, err := makeEntries(control.ConnectionsList.Name(), connectionJSON, knownProviders)
 	if err != nil {
 		return nil, err
 	}
@@ -782,7 +646,7 @@ func makeConnectionEntries(providerJSON, connectionJSON json.RawMessage, knownPr
 }
 
 func makeSourceEntries(catalogJSON json.RawMessage, knownProviders []providerNode) ([]entry, error) {
-	items, err := makeEntries("models.list", catalogJSON, knownProviders)
+	items, err := makeEntries(control.ModelsList.Name(), catalogJSON, knownProviders)
 	if err != nil {
 		return nil, err
 	}
@@ -861,7 +725,7 @@ func makeDiscoveredEntries(raw json.RawMessage, knownProviders []providerNode, c
 		if accountSummary == "" {
 			accountSummary = availability
 		}
-		if !value.hasAvailableAccount() {
+		if !hasAvailableAccount(value) {
 			accountSummary = "unresolved · " + accountSummary
 		}
 		if !value.Enabled {
@@ -877,11 +741,11 @@ func makeDiscoveredEntries(raw json.RawMessage, knownProviders []providerNode, c
 }
 
 func makeRuntimeEntries(healthJSON, quotaJSON json.RawMessage, providers []providerNode) ([]entry, error) {
-	health, err := makeEntries("health.list", healthJSON, providers)
+	health, err := makeEntries(control.HealthList.Name(), healthJSON, providers)
 	if err != nil {
 		return nil, err
 	}
-	quotaItems, err := makeEntries("quota.list", quotaJSON, providers)
+	quotaItems, err := makeEntries(control.QuotaList.Name(), quotaJSON, providers)
 	if err != nil {
 		return nil, err
 	}

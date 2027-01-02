@@ -23,7 +23,7 @@ func TestNetworkCommandsInvokeTypedRPCs(t *testing.T) {
 		params map[string]any
 	}{
 		{name: "profiles list", args: []string{"profiles", "list"}, method: "network_profiles.list"},
-		{name: "profile get defaults private false", args: []string{"profiles", "get", "--id", "home"}, method: "network_profiles.get", params: map[string]any{"id": "home", "includePrivate": false}},
+		{name: "profile get defaults private false", args: []string{"profiles", "get", "--id", "home"}, method: "network_profiles.get", params: map[string]any{"id": "home"}},
 		{name: "profile get explicit private", args: []string{"profiles", "get", "--id", "home", "--include-private"}, method: "network_profiles.get", params: map[string]any{"id": "home", "includePrivate": true}},
 		{name: "profile upsert stdin", args: []string{"profiles", "upsert", "--file", "-"}, input: profileJSON, method: "network_profiles.upsert", params: map[string]any{
 			"id": "home", "name": "Home proxy", "transport": map[string]any{"kind": "network_transport", "id": "http-proxy", "contractVersion": json.Number("1")},
@@ -32,8 +32,8 @@ func TestNetworkCommandsInvokeTypedRPCs(t *testing.T) {
 		{name: "profile upsert file", args: func() []string { return nil }(), method: "network_profiles.upsert"},
 		{name: "profile delete", args: []string{"profiles", "delete", "--id", "home"}, method: "network_profiles.delete", params: map[string]any{"id": "home"}},
 		{name: "assignments list", args: []string{"assignments", "list"}, method: "network_assignments.list"},
-		{name: "assignment set", args: []string{"assignments", "set", "--connection-id", "conn-1", "--profile-id", "home"}, method: "network_assignments.set", params: map[string]any{"connectionID": "conn-1", "profileID": "home"}},
-		{name: "assignment clear", args: []string{"assignments", "clear", "--connection-id", "conn-1"}, method: "network_assignments.clear", params: map[string]any{"connectionID": "conn-1"}},
+		{name: "assignment set", args: []string{"assignments", "set", "--connection-id", "conn-1", "--profile-id", "home"}, method: "network_assignments.set", params: map[string]any{"connectionId": "conn-1", "profileId": "home"}},
+		{name: "assignment clear", args: []string{"assignments", "clear", "--connection-id", "conn-1"}, method: "network_assignments.clear", params: map[string]any{"connectionId": "conn-1"}},
 		{name: "quota groups list", args: []string{"quota-groups", "list"}, method: "network_quota_groups.list"},
 		{name: "quota group get", args: []string{"quota-groups", "get", "--id", "office"}, method: "network_quota_groups.get", params: map[string]any{"id": "office"}},
 		{name: "quota group upsert create", args: []string{"quota-groups", "upsert", "--file", "-"}, input: `{"id":"office","generation":"v1","budget":"daily","connections":["conn-1","conn-2"],"expectedRevision":0}`, method: "network_quota_groups.upsert", params: map[string]any{"id": "office", "generation": "v1", "budget": "daily", "connections": []any{"conn-1", "conn-2"}, "expectedRevision": json.Number("0")}},

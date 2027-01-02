@@ -41,21 +41,21 @@ const (
 // Remaining gates the route until ResetAt; RoutingEffectObserve retains a
 // balance/usage observation without treating it as an entitlement limit.
 type Snapshot struct {
-	OperationRef   extensions.Ref `json:"operationRef,omitzero"`
-	ProviderNodeID string
-	ConnectionID   string
-	ModelRef       string
-	WindowName     string
+	OperationRef   extensions.Ref    `json:"operationRef,omitzero"`
+	ProviderNodeID string            `json:"providerNodeId"`
+	ConnectionID   string            `json:"connectionId"`
+	ModelRef       string            `json:"modelRef"`
+	WindowName     string            `json:"windowName"`
 	Generation     string            `json:"-"`
 	Authority      EvidenceAuthority `json:"authority,omitempty"`
 	ObservedAt     time.Time         `json:"observedAt,omitempty"`
-	Used           float64
-	Limit          *float64
-	Remaining      *float64
-	ResetAt        *time.Time
-	LocalRetryAt   *time.Time `json:"localRetryAt,omitempty"`
-	Source         string
-	RoutingEffect  RoutingEffect `json:"routingEffect,omitempty"`
+	Used           float64           `json:"used"`
+	Limit          *float64          `json:"limit"`
+	Remaining      *float64          `json:"remaining"`
+	ResetAt        *time.Time        `json:"resetAt"`
+	LocalRetryAt   *time.Time        `json:"localRetryAt,omitempty"`
+	Source         string            `json:"source"`
+	RoutingEffect  RoutingEffect     `json:"routingEffect,omitempty"`
 	// Constraint is host-admitted shared ownership. It is never inferred from
 	// provider output; nil retains the ordinary origin-scoped identity.
 	Constraint    *ConstraintRef `json:"constraint,omitempty"`
@@ -84,6 +84,11 @@ func (s Snapshot) Identity() Identity {
 func (i Identity) MarshalText() ([]byte, error) {
 	type wire Identity
 	return json.Marshal(wire(i))
+}
+
+func (i *Identity) UnmarshalText(text []byte) error {
+	type wire Identity
+	return json.Unmarshal(text, (*wire)(i))
 }
 
 func (s Snapshot) ValidateOperation() error {

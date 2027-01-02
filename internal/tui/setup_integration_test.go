@@ -227,7 +227,7 @@ func awaitSetupActivation(t *testing.T, model *app) *app {
 	for model.setupSessionID != "" {
 		select {
 		case <-ticker.C:
-			command := model.invokeSetup("auth.setup.get", map[string]any{"sessionID": model.setupSessionID})
+			command := model.invokeSetup("auth.setup.get", map[string]any{"sessionId": model.setupSessionID})
 			rawMessage := setupIntegrationCommand(t, command)
 			message, ok := rawMessage.(setupResultMsg)
 			if !ok {
@@ -271,11 +271,11 @@ func TestSetupAuthorizationE2EOverUnixIPC(t *testing.T) {
 	t.Cleanup(func() { _ = d.Stop(context.Background()) })
 
 	var node store.ProviderNode
-	if err := json.Unmarshal(setupIntegrationCall(t, config.IPCPath, "providers.create", map[string]any{"name": "TUI setup", "prefix": "tuisetup", "baseURL": httpServer.URL + "/v1", "protocol": "openai_chat", "definitionID": setupIntegrationDefinitionID, "definitionContractVersion": 1, "authMode": "interactive"}), &node); err != nil {
+	if err := json.Unmarshal(setupIntegrationCall(t, config.IPCPath, "providers.create", map[string]any{"name": "TUI setup", "prefix": "tuisetup", "baseURL": httpServer.URL + "/v1", "protocol": "openai_chat", "definitionId": setupIntegrationDefinitionID, "definitionContractVersion": 1, "authMode": "interactive"}), &node); err != nil {
 		t.Fatal(err)
 	}
 	var connection store.ConnectionRecord
-	if err := json.Unmarshal(setupIntegrationCall(t, config.IPCPath, "connections.create", map[string]any{"providerNodeID": node.ID, "name": "Interactive account", "credentialType": "interactive", "secret": "seed-credential"}), &connection); err != nil {
+	if err := json.Unmarshal(setupIntegrationCall(t, config.IPCPath, "connections.create", map[string]any{"providerNodeId": node.ID, "name": "Interactive account", "credentialType": "interactive", "secret": "seed-credential"}), &connection); err != nil {
 		t.Fatal(err)
 	}
 
@@ -397,7 +397,7 @@ func TestSetupAuthorizationE2EOverUnixIPC(t *testing.T) {
 		if strings.Contains(string(output), "otp-final-value") || strings.Contains(string(output), "sealed-first-step") {
 			t.Fatal("installed CLI echoed submitted input")
 		}
-		model = setupIntegrationUpdate(t, model, model.invokeSetup("auth.setup.get", map[string]any{"sessionID": model.setupSessionID}))
+		model = setupIntegrationUpdate(t, model, model.invokeSetup("auth.setup.get", map[string]any{"sessionId": model.setupSessionID}))
 	} else {
 		_, command = model.updateKey(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 		model = setupIntegrationUpdate(t, model, command)
@@ -413,7 +413,7 @@ func TestSetupAuthorizationE2EOverUnixIPC(t *testing.T) {
 
 	// The credential produced by the flow must be activated and used by the
 	// normal inference path, proving persistence and provider binding.
-	probe := setupIntegrationCall(t, config.IPCPath, "connections.test_inference", map[string]any{"connectionID": connection.ID, "modelID": "tuisetup:test-model"})
+	probe := setupIntegrationCall(t, config.IPCPath, "connections.test_inference", map[string]any{"connectionId": connection.ID, "modelId": "tuisetup:test-model"})
 	if len(probe) == 0 {
 		t.Fatalf("authenticated inference failed: %s", probe)
 	}
@@ -434,11 +434,11 @@ func TestSetupAuthorizationEscResumeAndCtrlXCancelOverUnixIPC(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = d.Stop(context.Background()) })
 	var node store.ProviderNode
-	if err := json.Unmarshal(setupIntegrationCall(t, config.IPCPath, "providers.create", map[string]any{"name": "TUI cancel", "prefix": "tuicancel", "baseURL": "https://unused.invalid/v1", "protocol": "openai_chat", "definitionID": setupIntegrationDefinitionID, "definitionContractVersion": 1, "authMode": "interactive"}), &node); err != nil {
+	if err := json.Unmarshal(setupIntegrationCall(t, config.IPCPath, "providers.create", map[string]any{"name": "TUI cancel", "prefix": "tuicancel", "baseURL": "https://unused.invalid/v1", "protocol": "openai_chat", "definitionId": setupIntegrationDefinitionID, "definitionContractVersion": 1, "authMode": "interactive"}), &node); err != nil {
 		t.Fatal(err)
 	}
 	var connection store.ConnectionRecord
-	if err := json.Unmarshal(setupIntegrationCall(t, config.IPCPath, "connections.create", map[string]any{"providerNodeID": node.ID, "name": "Interactive account", "credentialType": "interactive", "secret": "seed-credential"}), &connection); err != nil {
+	if err := json.Unmarshal(setupIntegrationCall(t, config.IPCPath, "connections.create", map[string]any{"providerNodeId": node.ID, "name": "Interactive account", "credentialType": "interactive", "secret": "seed-credential"}), &connection); err != nil {
 		t.Fatal(err)
 	}
 	model := newApp(config.IPCPath)

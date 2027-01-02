@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/fm39hz/gobroom/internal/api"
+	"github.com/fm39hz/gobroom/internal/control"
 	"github.com/fm39hz/gobroom/internal/controlplane"
 	"github.com/fm39hz/gobroom/internal/extensions"
 	"github.com/fm39hz/gobroom/internal/kernel"
@@ -201,7 +202,7 @@ func TestConfigApplyRejectionsPreserveServingAndInflightRequests(t *testing.T) {
 		t.Fatalf("provider result=%#v", createdProvider.Result)
 	}
 	var node store.ProviderNode
-	if err := decodeParams(providerResult, &node); err != nil {
+	if err := control.DecodeParams(providerResult, &node); err != nil {
 		t.Fatal(err)
 	}
 	createdConnection := callIPC("connections.create", map[string]any{"providerNodeID": node.ID, "name": "isolation account", "credentialType": "api_key", "secret": "test-secret"})
@@ -213,7 +214,7 @@ func TestConfigApplyRejectionsPreserveServingAndInflightRequests(t *testing.T) {
 		t.Fatalf("connection result=%#v", createdConnection.Result)
 	}
 	var connection store.ConnectionRecord
-	if err := decodeParams(connectionResult, &connection); err != nil {
+	if err := control.DecodeParams(connectionResult, &connection); err != nil {
 		t.Fatal(err)
 	}
 	if refreshed := callIPC("providers.refresh_models", map[string]any{"nodeID": node.ID, "connectionID": connection.ID}); !refreshed.OK {

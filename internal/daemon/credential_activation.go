@@ -11,25 +11,6 @@ import (
 const credentialActivationAttempts = 5
 const credentialActivationInterval = time.Second
 
-type CredentialActivationProgress = store.CredentialActivationProgress
-type CredentialTransition = store.CredentialTransition
-
-const (
-	CredentialRenewal    = store.CredentialRenewal
-	PrincipalReplacement = store.PrincipalReplacement
-)
-
-type CredentialActivationView struct {
-	ConnectionID        string                       `json:"connectionId"`
-	Transition          store.CredentialTransition   `json:"transition"`
-	CredentialCommitted bool                         `json:"credentialCommitted"`
-	Status              string                       `json:"status"`
-	Attempts            int                          `json:"attempts"`
-	NextAttempt         time.Time                    `json:"nextAttempt,omitzero"`
-	ErrorCode           string                       `json:"errorCode,omitempty"`
-	Progress            CredentialActivationProgress `json:"progress"`
-}
-
 func activationView(a store.CredentialActivation) CredentialActivationView {
 	return CredentialActivationView{ConnectionID: a.Commit.ConnectionID, Transition: a.Commit.Transition, CredentialCommitted: true, Status: a.Status, Attempts: a.Attempts, NextAttempt: a.NextAttempt, ErrorCode: a.ErrorCode, Progress: a.Progress}
 }

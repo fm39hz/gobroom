@@ -337,7 +337,7 @@ func TestInstalledCLIQoderNativeVertical(t *testing.T) {
 	}
 	// Exercise an installed-client mutation, not only read-only catalog access.
 	bundle := portabilityCLI(t, cli, f.host.config.IPCPath, nil, "config-export")
-	portabilityCLI(t, cli, f.host.config.IPCPath, nil, "combo-models", "delete", "--name", "qoder-native-role")
+	portabilityCLI(t, cli, f.host.config.IPCPath, nil, "combo-models", "delete", "--id", "qoder-native-role")
 	if status, _ := f.call(t); status < 400 || f.calls.Load() != 0 {
 		t.Fatal("deleted role still dispatched inference")
 	}

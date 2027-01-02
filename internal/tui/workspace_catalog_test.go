@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/fm39hz/gobroom/internal/control"
 )
 
 func TestBuildWorkspaceCatalogProviderScopesConnections(t *testing.T) {
@@ -62,7 +64,7 @@ func TestBuildWorkspaceCatalogConnectionRequiresScopedAvailabilityEvidence(t *te
 }
 
 func TestBuildWorkspaceCatalogPhysicalPreservesSourceOrderAndMissingReferences(t *testing.T) {
-	owner := entry{key: "physical-a", title: "Physical A", modelRef: "physical-a", modelKind: "physical", payload: physicalModel{Name: "physical-a", Sources: []routeReference{{RouteID: "route-b", Fidelity: "exact", Evidence: []map[string]any{{"source": "review", "note": "kept"}}}, {RouteID: "missing-route"}}}}
+	owner := entry{key: "physical-a", title: "Physical A", modelRef: "physical-a", modelKind: "physical", payload: physicalModel{Name: "physical-a", Sources: []routeReference{{RouteID: "route-b", Fidelity: "exact", Evidence: []control.Evidence{{Source: "review", Note: "kept"}}}, {RouteID: "missing-route"}}}}
 	raw := map[sectionID]json.RawMessage{
 		sectionDiscovered:  json.RawMessage(`[{"id":"route-a","providerNodeId":"p1","providerPrefix":"one","kind":"discovered","externalId":"A"},{"id":"route-b","providerNodeId":"p1","providerPrefix":"one","kind":"discovered","externalId":"B"}]`),
 		sectionPhysical:    json.RawMessage(`[{"name":"physical-a","sources":[{"routeId":"route-b","fidelity":"exact","evidence":[{"source":"review","note":"kept"}]},{"routeId":"missing-route"}],"policy":{"ref":{"kind":"strategy","id":"round-robin","contractVersion":1}},"enabled":true}]`),

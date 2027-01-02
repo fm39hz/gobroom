@@ -18,12 +18,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/fm39hz/gobroom/internal/daemon"
-	"github.com/fm39hz/gobroom/internal/discovery"
+	"github.com/fm39hz/gobroom/internal/control"
 	"github.com/fm39hz/gobroom/internal/extensions"
-	"github.com/fm39hz/gobroom/internal/kernel"
-	"github.com/fm39hz/gobroom/internal/provider"
-	"github.com/fm39hz/gobroom/internal/store"
 )
 
 type sectionID int
@@ -54,20 +50,20 @@ type section struct {
 
 var sections = []section{
 	{id: sectionStatus, label: "Status", method: "status"},
-	{id: sectionProviders, label: "Providers", method: "providers.list"},
-	{id: sectionConnections, label: "Connections", method: "connections.list"},
-	{id: sectionModels, label: "Model sources", method: "models.list"},
-	{id: sectionHealth, label: "Health", method: "health.list"},
-	{id: sectionQuota, label: "Quota", method: "quota.list"},
-	{id: sectionUsage, label: "Usage", method: "usage.list"},
-	{id: sectionLogs, label: "Logs", method: "logs.list"},
-	{id: sectionDiscovered, label: "Discovered", method: "discovered_models.list"},
-	{id: sectionPhysical, label: "Physical", method: "physical_models.list"},
-	{id: sectionComboModels, label: "Combos", method: "combo_models.list"},
-	{id: sectionStrategies, label: "Strategies", method: "strategies.list"},
-	{id: sectionProviderCatalog, label: "Provider definition catalog", method: "providers.catalog"},
-	{id: sectionTransformBindings, label: "Transform bindings", method: "transform_bindings.list"},
-	{id: sectionExtensionCatalog, label: "Extension catalog", method: "extensions.catalog"},
+	{id: sectionProviders, label: "Providers", method: control.ProvidersList.Name()},
+	{id: sectionConnections, label: "Connections", method: control.ConnectionsList.Name()},
+	{id: sectionModels, label: "Model sources", method: control.ModelsList.Name()},
+	{id: sectionHealth, label: "Health", method: control.HealthList.Name()},
+	{id: sectionQuota, label: "Quota", method: control.QuotaList.Name()},
+	{id: sectionUsage, label: "Usage", method: control.UsageList.Name()},
+	{id: sectionLogs, label: "Logs", method: control.LogsList.Name()},
+	{id: sectionDiscovered, label: "Discovered", method: control.DiscoveredModelsList.Name()},
+	{id: sectionPhysical, label: "Physical", method: control.PhysicalModelsList.Name()},
+	{id: sectionComboModels, label: "Combos", method: control.ComboModelsList.Name()},
+	{id: sectionStrategies, label: "Strategies", method: control.StrategiesList.Name()},
+	{id: sectionProviderCatalog, label: "Provider definition catalog", method: control.ProvidersCatalog.Name()},
+	{id: sectionTransformBindings, label: "Transform bindings", method: control.TransformBindingsList.Name()},
+	{id: sectionExtensionCatalog, label: "Extension catalog", method: control.ExtensionsCatalog.Name()},
 }
 
 type dashboardPaneID int
@@ -169,7 +165,7 @@ type actionMsg struct {
 	usageDetail usageDetailRequest
 }
 
-type authActivationResult = daemon.CredentialActivationView
+type authActivationResult = control.CredentialActivationView
 
 func authActivationCompletion(flow, connectionID string, activation *authActivationResult) (message string, poll bool, retryHint string) {
 	ready := flow + " completed · connection credential saved"
@@ -310,10 +306,10 @@ type app struct {
 	commandErr            string
 
 	providers           []providerNode
-	providerCatalog     []provider.DefinitionMetadata
+	providerCatalog     []control.ProviderDefinition
 	providerContextID   string
-	strategyCatalog     []kernel.StrategyDefinition
-	importPreview       discovery.ConnectionModelsPreview
+	strategyCatalog     []control.StrategyDefinition
+	importPreview       control.ModelsPreview
 	importSelected      map[string]bool
 	importExisting      map[string]bool
 	importAssigned      map[string]bool
@@ -339,7 +335,7 @@ type app struct {
 	lastG                bool
 	setupSessionID       string
 	setupEpoch           uint64
-	setupView            daemon.AuthorizationSetupView
+	setupView            control.AuthorizationSetupView
 	setupSubmitting      bool
 	setupCancelPending   bool
 	setupStartPending    bool
@@ -491,7 +487,7 @@ func (m *app) fetch(id sectionID) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 		defer cancel()
-		response, err := daemon.CallIPC(ctx, m.ipcPath, daemon.IPCRequest{ID: "gobroom", Method: item.method})
+		response, err := control.Do(ctx, m.ipcPath, control.Request{ID: "gobroom", Method: item.method})
 		if err != nil {
 			return fetchMsg{section: id, err: err}
 		}
@@ -500,20 +496,30 @@ func (m *app) fetch(id sectionID) tea.Cmd {
 	}
 }
 
+// invoke runs a method whose input is known here. Forms, which choose the method
+// at run time, use app.invoke.
+func invoke[P, R any](m *app, method control.Method[P, R], input P) tea.Cmd {
+	params, err := control.EncodeParams(input)
+	if err != nil {
+		return func() tea.Msg { return actionMsg{method: method.Name(), err: err} }
+	}
+	return m.invoke(method.Name(), params)
+}
+
 func (m *app) invoke(method string, params map[string]any) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		if method == "connections.test_operation" {
+		if method == control.ConnectionsTestOperation.Name() {
 			request, files := operationProbeInput(params)
-			response, err := daemon.CallOperationProbe(ctx, m.ipcPath, request, files)
+			response, err := control.CallOperationProbe(ctx, m.ipcPath, request, files)
 			if err != nil {
 				return actionMsg{method: method, err: err}
 			}
 			result, err := json.Marshal(response.Result)
 			return actionMsg{method: method, result: result, err: err}
 		}
-		response, err := daemon.CallIPC(ctx, m.ipcPath, daemon.IPCRequest{ID: "gobroom", Method: method, Params: params})
+		response, err := control.Do(ctx, m.ipcPath, control.Request{ID: "gobroom", Method: method, Params: params})
 		if err != nil {
 			return actionMsg{method: method, err: err}
 		}
@@ -522,13 +528,13 @@ func (m *app) invoke(method string, params map[string]any) tea.Cmd {
 	}
 }
 
-func operationProbeInput(params map[string]any) (daemon.OperationProbeRequest, []daemon.ProbeFileSpec) {
-	request := daemon.OperationProbeRequest{}
-	request.ConnectionID, _ = params["connectionID"].(string)
-	request.OperationID, _ = params["operationID"].(string)
-	request.ModelID, _ = params["modelID"].(string)
+func operationProbeInput(params map[string]any) (control.OperationProbeInput, []control.ProbeFileSpec) {
+	request := control.OperationProbeInput{}
+	request.ConnectionID, _ = params["connectionId"].(string)
+	request.OperationID, _ = params["operationId"].(string)
+	request.ModelID, _ = params["modelId"].(string)
 	request.Payload, _ = params["payload"].(json.RawMessage)
-	files, _ := params["artifactFiles"].([]daemon.ProbeFileSpec)
+	files, _ := params["artifactFiles"].([]control.ProbeFileSpec)
 	return request, files
 }
 
@@ -540,7 +546,7 @@ func (m *app) rebuildStrategyPicker() {
 	_ = setSearchItems(&m.strategyPicker, items)
 }
 
-func strategyEntry(definition kernel.StrategyDefinition) entry {
+func strategyEntry(definition control.StrategyDefinition) entry {
 	lines := []string{definition.Label, definition.Description}
 	searchable := []string{definition.Label, definition.ID, definition.Ref.Key()}
 	if len(definition.Options) == 0 {
@@ -599,7 +605,7 @@ func (m *app) updateStrategyPickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) 
 		if !ok || m.form == nil {
 			return m, nil
 		}
-		definition := selected.payload.(kernel.StrategyDefinition)
+		definition := selected.payload.(control.StrategyDefinition)
 		strategyField, optionsField := -1, -1
 		for index, field := range m.form.fields {
 			if field.key == "strategy" || field.key == "policy" {
@@ -691,7 +697,7 @@ func (m *app) updateModelImportKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 		m.mode, m.loading = modeBrowse, true
-		if m.importPreview.Evidence == provider.ModelCatalogProviderRegistry {
+		if m.importPreview.Evidence == control.ModelCatalogProviderRegistry {
 			m.status = fmt.Sprintf("syncing %d explicit model assignments to %s…", len(selected), m.importPreview.ConnectionID)
 		} else if len(selected) == 0 {
 			m.status = "applying account availability without importing route IDs…"
@@ -699,7 +705,7 @@ func (m *app) updateModelImportKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.status = fmt.Sprintf("importing %d selected model IDs with %s…", len(selected), m.importPreview.ConnectionID)
 		}
 		m.resize()
-		return m, m.scopeWorkspaceCommand(m.invoke("providers.refresh_models", map[string]any{"nodeID": m.importPreview.ProviderNodeID, "connectionID": m.importPreview.ConnectionID, "modelIDs": selected, "reconcile": true}), m.workspace)
+		return m, m.scopeWorkspaceCommand(invoke(m, control.ProvidersRefreshModels, control.RefreshModelsInput{NodeID: m.importPreview.ProviderNodeID, ConnectionID: m.importPreview.ConnectionID, ModelIDs: selected, Reconcile: true}), m.workspace)
 	}
 	updated, cmd := updateSearchList(m.importPicker, msg)
 	m.importPicker = updated
@@ -712,12 +718,12 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.handleWorkspaceAction(message)
 	case workspaceCommandMsg:
 		if message.workspace != m.workspace || message.mode != m.mode || message.form != m.form {
-			if message.result.method == "routes.explain" {
+			if message.result.method == control.RoutesExplain.Name() {
 				return m, nil
 			}
 			return m, m.refreshAfter(message.result.method)
 		}
-		if message.result.method == "routes.explain" {
+		if message.result.method == control.RoutesExplain.Name() {
 			if message.base != "" && (message.base != string(m.workspace.base) || message.epoch != m.workspace.epoch) {
 				return m, nil
 			}
@@ -761,7 +767,7 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.handleSetupForm(message)
 	case setupPollTick:
 		if message.epoch == m.setupEpoch && message.pollID == m.setupPollID && message.sessionID != "" && message.sessionID == m.setupSessionID && !m.setupSubmitting && !m.setupCancelPending {
-			return m, m.invokeSetup("auth.setup.get", map[string]any{"sessionID": message.sessionID})
+			return m, m.invokeSetup(control.AuthSetupGet.Name(), map[string]any{"sessionId": message.sessionID})
 		}
 		return m, nil
 	case tea.WindowSizeMsg:
@@ -864,7 +870,7 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, m.refreshAfter(message.method)
 		}
-		if message.method == "usage.detail" {
+		if message.method == control.UsageDetail.Name() {
 			if m.acceptsUsageDetail(message.usageDetail) {
 				m.applyUsageDetail(message)
 			}
@@ -880,8 +886,8 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.syncDetail()
 			return m, nil
 		}
-		if message.method == "connections.preview_models" {
-			var preview discovery.ConnectionModelsPreview
+		if message.method == control.ConnectionsPreviewModels.Name() {
+			var preview control.ModelsPreview
 			if err := json.Unmarshal(message.result, &preview); err != nil {
 				m.status = "decode connection model preview: " + err.Error()
 				m.syncDetail()
@@ -916,7 +922,7 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					item.summary += " · new route"
 					item.title += "  · new"
 				}
-				if preview.Evidence == provider.ModelCatalogProviderRegistry {
+				if preview.Evidence == control.ModelCatalogProviderRegistry {
 					if m.importAssigned[model.ID] {
 						item.summary += " · assigned here"
 						item.title += " · assigned here"
@@ -925,7 +931,7 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					}
 				}
 				items = append(items, item)
-				if preview.Evidence != provider.ModelCatalogProviderRegistry || m.importAssigned[model.ID] {
+				if preview.Evidence != control.ModelCatalogProviderRegistry || m.importAssigned[model.ID] {
 					m.importSelected[model.ID] = true
 				}
 			}
@@ -935,7 +941,7 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.mode = modeModelImport
 			m.loading = false
 			m.lastError = ""
-			if preview.Evidence == provider.ModelCatalogProviderRegistry {
+			if preview.Evidence == control.ModelCatalogProviderRegistry {
 				m.status = fmt.Sprintf("static catalog · %d models already assigned · upstream availability unverified", len(preview.AssignedModelIDs))
 			} else if m.importBaselineKnown {
 				m.status = fmt.Sprintf("reviewing %d IDs · all checked; deselect routes not to import", len(preview.Models))
@@ -952,16 +958,12 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.previewExtra, m.previewTitle = "", ""
 		m.usageDetailPreview = nil
 		m.previewKey, m.pendingPreviewKey = m.pendingPreviewKey, ""
-		if message.method == "routes.explain" {
+		if message.method == control.RoutesExplain.Name() {
 			m.previewExtra = pretty(json.RawMessage(message.result))
 			m.previewTitle = "Effective route order"
 		}
-		if message.method == "connections.test" {
-			var result struct {
-				Endpoint    string `json:"endpoint"`
-				ModelsFound int    `json:"modelsFound"`
-				Truncated   bool   `json:"truncated"`
-			}
+		if message.method == control.ConnectionsTest.Name() {
+			var result control.ConnectionTestResult
 			if json.Unmarshal(message.result, &result) == nil {
 				m.previewExtra = pretty(message.result)
 				m.previewTitle = "Connection model-list test · no catalog changes"
@@ -971,16 +973,16 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 		}
-		if message.method == "connections.test_inference" {
-			var result discovery.InferenceTestResult
+		if message.method == control.ConnectionsTestInference.Name() {
+			var result control.InferenceTestResult
 			if json.Unmarshal(message.result, &result) == nil {
 				m.previewExtra = pretty(message.result)
 				m.previewTitle = "Inference dry-run · one output token"
 				m.status = fmt.Sprintf("inference probe passed · %s · HTTP %d · %d response bytes", result.ModelID, result.HTTPStatus, result.ResponseBytes)
 			}
 		}
-		if message.method == "connections.test_operation" {
-			var result discovery.OperationTestResult
+		if message.method == control.ConnectionsTestOperation.Name() {
+			var result control.OperationTestResult
 			if json.Unmarshal(message.result, &result) == nil {
 				m.previewExtra = pretty(message.result)
 				m.previewTitle = "Provider operation probe · payload not retained"
@@ -990,24 +992,16 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 		}
-		if message.method == "physical_models.reconcile" {
-			var result store.PhysicalReconcileResult
+		if message.method == control.PhysicalModelsReconcile.Name() {
+			var result control.PhysicalReconcileResult
 			if json.Unmarshal(message.result, &result) == nil {
 				m.status = reconcileSummary(result)
 			}
 		}
-		if message.method == "providers.refresh_models" {
-			var result struct {
-				Models        int                            `json:"models"`
-				Available     int                            `json:"available"`
-				CatalogModels int                            `json:"catalogModels"`
-				Reconcile     *store.PhysicalReconcileResult `json:"reconcile"`
-				Evidence      string                         `json:"evidence"`
-				Complete      bool                           `json:"complete"`
-				URL           string                         `json:"url"`
-			}
+		if message.method == control.ProvidersRefreshModels.Name() {
+			var result control.RefreshResult
 			if json.Unmarshal(message.result, &result) == nil {
-				if result.Evidence == string(provider.ModelCatalogProviderRegistry) {
+				if result.Evidence == control.ModelCatalogProviderRegistry {
 					m.status = fmt.Sprintf("assigned %d selected models to this connection · %d catalog candidates · upstream access unverified", result.Models, result.CatalogModels)
 				} else {
 					m.status = fmt.Sprintf("imported %d selected IDs · %d endpoint-listed for this connection", result.Models, result.Available)
@@ -1015,7 +1009,7 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if result.Reconcile != nil {
 					m.status += " · " + reconcileSummary(*result.Reconcile)
 				}
-				if !result.Complete && result.Evidence != string(provider.ModelCatalogProviderRegistry) {
+				if !result.Complete && result.Evidence != control.ModelCatalogProviderRegistry {
 					m.status += " · incomplete catalog: absence remains unknown"
 				}
 			}
@@ -1049,7 +1043,7 @@ func (m *app) updateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.mode == modeNetworkPicker {
 		return m, m.updateNetworkPickerKey(msg)
 	}
-	if m.mode == modeConfirm && m.network != nil && (m.confirmMethod == "network_assignments.clear" || m.confirmMethod == "network_quota_groups.delete") {
+	if m.mode == modeConfirm && m.network != nil && (m.confirmMethod == control.NetworkAssignmentsClear.Name() || m.confirmMethod == control.NetworkQuotaGroupsDelete.Name()) {
 		return m, m.updateNetworkConfirmKey(msg)
 	}
 	if keyText == "esc" && (m.setupFormPending || m.pendingSetupInput || m.setupStartPending) && m.mode == modeBrowse {
@@ -1086,7 +1080,7 @@ func (m *app) updateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				return m, m.openSetupInput()
 			}
 		}
-		if m.form.method == "usage.detail" {
+		if m.form.method == control.UsageDetail.Name() {
 			if keyText == "esc" {
 				m.usageDetailEpoch++
 				m.form = nil
@@ -1106,7 +1100,7 @@ func (m *app) updateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				return m, m.requestUsageDetail(params)
 			}
 		}
-		if keyText == "a" && m.form.method == "custom_models.upsert" && m.form.memberMode {
+		if keyText == "a" && m.form.method == control.CustomModelsUpsert.Name() && m.form.memberMode {
 			return m, m.openCustomConnectionPicker()
 		}
 		if keyText == "enter" && m.form.active >= 0 && m.form.active < len(m.form.fields) {
@@ -1147,7 +1141,7 @@ func (m *app) updateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				w, form := m.workspace, m.form
 				form.extra["previewPending"] = true
 				m.status = "previewing Physical split…"
-				cmd := m.invoke("physical_models.split_preview", req)
+				cmd := m.invoke(control.PhysicalModelsSplitPreview.Name(), req)
 				return m, func() tea.Msg {
 					result, ok := cmd().(actionMsg)
 					if !ok {
@@ -1166,7 +1160,7 @@ func (m *app) updateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				m.setupSubmitting, m.loading, m.setupAutoOpen = true, true, true
 				m.setupInputPane = m.activeContextIndex()
 				m.status = "submitting setup input…"
-				return m, m.invokeSetup("auth.setup.advance", params)
+				return m, m.invokeSetup(control.AuthSetupAdvance.Name(), params)
 			}
 			if ownerEdit, _ := m.form.extra["workspaceOwnerEdit"].(bool); ownerEdit {
 				if err := m.stageWorkspaceMetadata(params); err != nil {
@@ -1357,7 +1351,7 @@ func (m *app) updateFocusedAction(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if current.definition.id == dashboardModels && !m.loading {
 			m.loading = true
 			m.status = "Reconciling catalog into private Physical models…"
-			return m, m.invoke("physical_models.reconcile", nil)
+			return m, invoke(m, control.PhysicalModelsReconcile, control.None{})
 		}
 	case "r":
 		return m, m.refreshPane(m.activePanel)
@@ -1411,7 +1405,7 @@ func (m *app) updateFocusedAction(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.status = "select a connection to probe a provider operation"
 			return m, nil
 		}
-		var definition *provider.DefinitionMetadata
+		var definition *control.ProviderDefinition
 		for index := range m.providers {
 			if m.providers[index].ID != value.ProviderNodeID {
 				continue
@@ -1440,7 +1434,7 @@ func (m *app) updateFocusedAction(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		m.status = "loading effective route order…"
 		m.pendingPreviewKey = selected.key
-		return m, m.invoke("routes.explain", map[string]any{"model": selected.publicName})
+		return m, invoke(m, control.RoutesExplain, control.ExplainInput{Model: selected.publicName})
 	case "n":
 		if current.definition.view == "transform-catalog" {
 			selected := m.selectedEntry()
@@ -1488,7 +1482,7 @@ func (m *app) updateFocusedAction(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 			existing := &catalogModel{ID: value.ID, NodeID: value.ProviderNodeID, Kind: value.Kind, ExternalID: value.ExternalID, DisplayName: value.DisplayName, Profile: value.Profile, Limits: value.Limits, ConnectionIDs: assigned}
 			m.form = newCustomModelForm(value.ProviderNodeID, assigned, existing)
-		case kernel.TransformBinding:
+		case control.TransformBinding:
 			descriptor, found := findTransformDescriptor(m.raw[sectionExtensionCatalog], value.TransformRef)
 			if !found {
 				m.status = "transform descriptor unavailable; refresh catalog"
@@ -1769,7 +1763,7 @@ func (m *app) selectedRouteRefs() []routeReference {
 }
 
 func userAssertedAlias(routeID string) routeReference {
-	return routeReference{RouteID: routeID, Fidelity: "alias", Evidence: []map[string]any{{"source": "user_assertion", "confidence": 0.5, "note": "manually grouped as the same Physical model"}}}
+	return routeReference{RouteID: routeID, Fidelity: "alias", Evidence: []control.Evidence{{Source: "user_assertion", Confidence: 0.5, Note: "manually grouped as the same Physical model"}}}
 }
 
 func (m *app) selectedTypedModelRefs() []modelReference {
@@ -1845,12 +1839,12 @@ func (m *app) rebuildDashboardPane(index int) tea.Cmd {
 	case "status":
 		items, err = makeEntries("status", m.raw[sectionStatus], m.providers)
 	case "providers":
-		items, err = makeEntries("providers.list", m.raw[sectionProviders], m.providers)
+		items, err = makeEntries(control.ProvidersList.Name(), m.raw[sectionProviders], m.providers)
 		for index := range items {
 			items[index].kind = "provider"
 		}
 	case "connections":
-		items, err = makeEntries("connections.list", m.raw[sectionConnections], m.providers)
+		items, err = makeEntries(control.ConnectionsList.Name(), m.raw[sectionConnections], m.providers)
 		for index := range items {
 			items[index].kind = "connection"
 		}
@@ -1867,17 +1861,17 @@ func (m *app) rebuildDashboardPane(index int) tea.Cmd {
 			items = workspace.Combos
 		}
 	case "quota":
-		items, err = makeEntries("quota.list", m.raw[sectionQuota], m.providers)
+		items, err = makeEntries(control.QuotaList.Name(), m.raw[sectionQuota], m.providers)
 	case "usage":
-		items, err = makeEntries("usage.list", m.raw[sectionUsage], m.providers)
+		items, err = makeEntries(control.UsageList.Name(), m.raw[sectionUsage], m.providers)
 	case "logs":
-		items, err = makeEntries("logs.list", m.raw[sectionLogs], m.providers)
+		items, err = makeEntries(control.LogsList.Name(), m.raw[sectionLogs], m.providers)
 	case "health":
-		items, err = makeEntries("health.list", m.raw[sectionHealth], m.providers)
+		items, err = makeEntries(control.HealthList.Name(), m.raw[sectionHealth], m.providers)
 	case "transform-bindings":
-		items, err = makeEntries("transform_bindings.list", m.raw[sectionTransformBindings], m.providers)
+		items, err = makeEntries(control.TransformBindingsList.Name(), m.raw[sectionTransformBindings], m.providers)
 	case "transform-catalog":
-		items, err = makeEntries("extensions.catalog", m.raw[sectionExtensionCatalog], m.providers)
+		items, err = makeEntries(control.ExtensionsCatalog.Name(), m.raw[sectionExtensionCatalog], m.providers)
 	case "unavailable-usage":
 		items = []entry{{key: "usage-unavailable", title: "Usage API unavailable", summary: "daemon has no usage read endpoint", detail: "Usage data is not available through the current daemon IPC contract."}}
 	}
@@ -2061,16 +2055,16 @@ func (m *app) openSourcePicker() tea.Cmd {
 }
 
 func (m *app) openCustomConnectionPicker() tea.Cmd {
-	if m.form == nil || m.form.method != "custom_models.upsert" {
+	if m.form == nil || m.form.method != control.CustomModelsUpsert.Name() {
 		m.status = "custom model editor is unavailable"
 		return nil
 	}
-	providerNodeID, _ := m.form.extra["providerNodeID"].(string)
+	providerNodeID, _ := m.form.extra["providerNodeId"].(string)
 	if providerNodeID == "" {
 		m.status = "custom model must belong to a provider before connection assignment"
 		return nil
 	}
-	items, err := makeEntries("connections.list", m.raw[sectionConnections], m.providers)
+	items, err := makeEntries(control.ConnectionsList.Name(), m.raw[sectionConnections], m.providers)
 	if err != nil {
 		m.status = "load connection choices: " + err.Error()
 		return nil
@@ -2308,7 +2302,7 @@ func selectedRouteRefsFromEntries(items []entry, selected map[string]bool) []rou
 	return refs
 }
 
-func modelReferenceKey(value modelReference) string { return value.Kind + "\x00" + value.ID }
+func modelReferenceKey(value modelReference) string { return string(value.Kind) + "\x00" + value.ID }
 
 func comboUsesWeights(model any) bool {
 	value, ok := model.(comboModel)
@@ -2329,12 +2323,15 @@ func (m *app) toggleExposure() tea.Cmd {
 		value.Discoverable = !value.Discoverable
 		m.loading = true
 		m.status = "updating physical model exposure…"
-		return m.invoke("physical_models.upsert", map[string]any{"name": value.Name, "identity": value.Identity, "sources": value.Sources, "policy": value.Policy, "lossPolicy": value.LossPolicy, "profile": value.Profile, "limits": value.Limits, "reasoning": value.Reasoning, "allowCompatibleSources": value.AllowCompatibleSources, "allowDynamicSources": value.AllowDynamicSources, "discoverable": value.Discoverable, "enabled": value.Enabled})
+		value.Projection = control.ProfileProjection{} // derived by the daemon
+		value.ID = ""                                  // the name selects the model
+		return invoke(m, control.PhysicalModelsUpsert, value)
 	case comboModel:
 		value.Discoverable = !value.Discoverable
 		m.loading = true
 		m.status = "updating combo model exposure…"
-		return m.invoke("combo_models.upsert", map[string]any{"name": value.Name, "members": value.Members, "strategy": value.Strategy, "lossPolicy": value.LossPolicy, "reasoning": value.Reasoning, "discoverable": value.Discoverable, "enabled": value.Enabled})
+		value.ID = "" // the name selects the model
+		return invoke(m, control.ComboModelsUpsert, value)
 	}
 	m.status = "focus a typed Physical or Combo model to toggle discoverable"
 	return nil
@@ -2353,20 +2350,20 @@ func (m *app) testAndDiscover() tea.Cmd {
 	}
 	m.loading = true
 	m.status = "testing endpoint and importing model sources…"
-	return m.invoke("providers.refresh_models", map[string]any{"nodeID": node.ID, "reconcile": true})
+	return invoke(m, control.ProvidersRefreshModels, control.RefreshModelsInput{NodeID: node.ID, Reconcile: true})
 }
 
 func (m *app) testConnection(value connection) tea.Cmd {
 	m.loading = true
 	m.status = "testing selected connection's model-list endpoint (no import)…"
 	m.pendingPreviewKey = value.ID
-	return m.invoke("connections.test", map[string]any{"connectionID": value.ID})
+	return invoke(m, control.ConnectionsTest, control.ConnectionKey{ConnectionID: value.ID})
 }
 
 func (m *app) previewConnectionModels(value connection) tea.Cmd {
 	m.loading = true
 	m.status = "loading model IDs for selective import review…"
-	return m.invoke("connections.preview_models", map[string]any{"connectionID": value.ID})
+	return invoke(m, control.ConnectionsPreviewModels, control.ConnectionKey{ConnectionID: value.ID})
 }
 
 func (m *app) confirmDelete() tea.Cmd {
@@ -2379,15 +2376,15 @@ func (m *app) confirmDelete() tea.Cmd {
 	params := map[string]any{}
 	switch value := selected.payload.(type) {
 	case providerNode:
-		method, params = "providers.delete", map[string]any{"id": value.ID}
+		method, params = control.ProvidersDelete.Name(), map[string]any{"id": value.ID}
 	case connection:
-		method, params = "connections.delete", map[string]any{"id": value.ID}
+		method, params = control.ConnectionsDelete.Name(), map[string]any{"id": value.ID}
 	case physicalModel:
-		method, params = "physical_models.delete", map[string]any{"name": value.Name}
+		method, params = control.PhysicalModelsDelete.Name(), map[string]any{"name": value.Name}
 	case comboModel:
-		method, params = "combo_models.delete", map[string]any{"name": value.Name}
-	case kernel.TransformBinding:
-		method, params = "transform_bindings.delete", map[string]any{"id": value.ID}
+		method, params = control.ComboModelsDelete.Name(), map[string]any{"name": value.Name}
+	case control.TransformBinding:
+		method, params = control.TransformBindingsDelete.Name(), map[string]any{"id": value.ID}
 	default:
 		m.status = "source catalog rows are managed through their provider"
 		return nil
@@ -2415,32 +2412,32 @@ func (m *app) refreshPane(index int) tea.Cmd {
 	return tea.Batch(commands...)
 }
 
-func reconcileSummary(result store.PhysicalReconcileResult) string {
+func reconcileSummary(result control.PhysicalReconcileResult) string {
 	return fmt.Sprintf("%d routes · %d new Physical · %d consolidated · %d need identity review · %d missing", result.Total, result.Created, result.Retired, result.Unresolved, result.Missing)
 }
 
 func (m *app) refreshAfter(method string) tea.Cmd {
 	resources := []sectionID{}
 	switch method {
-	case "connections.test", "connections.test_inference", "connections.test_operation":
+	case control.ConnectionsTest.Name(), control.ConnectionsTestInference.Name(), control.ConnectionsTestOperation.Name():
 		return nil
-	case "auth.setup.start", "auth.setup.get", "auth.setup.advance", "auth.setup.cancel":
+	case control.AuthSetupStart.Name(), control.AuthSetupGet.Name(), control.AuthSetupAdvance.Name(), control.AuthSetupCancel.Name():
 		return nil
-	case "physical_models.reconcile":
+	case control.PhysicalModelsReconcile.Name():
 		resources = []sectionID{sectionPhysical, sectionDiscovered}
-	case "providers.refresh_models":
+	case control.ProvidersRefreshModels.Name():
 		resources = []sectionID{sectionProviders, sectionModels, sectionDiscovered, sectionPhysical}
-	case "providers.create", "providers.update", "providers.delete":
+	case control.ProvidersCreate.Name(), control.ProvidersUpdate.Name(), control.ProvidersDelete.Name():
 		resources = []sectionID{sectionProviders, sectionConnections, sectionModels}
-	case "connections.create", "connections.update", "connections.delete":
+	case control.ConnectionsCreate.Name(), control.ConnectionsUpdate.Name(), control.ConnectionsDelete.Name():
 		resources = []sectionID{sectionConnections}
-	case "custom_models.upsert", "custom_models.delete":
+	case control.CustomModelsUpsert.Name(), control.CustomModelsDelete.Name():
 		resources = []sectionID{sectionModels, sectionDiscovered}
-	case "physical_models.upsert", "physical_models.delete":
+	case control.PhysicalModelsUpsert.Name(), control.PhysicalModelsDelete.Name():
 		resources = []sectionID{sectionPhysical}
-	case "combo_models.upsert", "combo_models.delete":
+	case control.ComboModelsUpsert.Name(), control.ComboModelsDelete.Name():
 		resources = []sectionID{sectionComboModels}
-	case "transform_bindings.upsert", "transform_bindings.delete":
+	case control.TransformBindingsUpsert.Name(), control.TransformBindingsDelete.Name():
 		resources = []sectionID{sectionTransformBindings}
 	default:
 		return m.refreshPane(m.activePanel)
@@ -2706,7 +2703,7 @@ func (m *app) renderMainView() string {
 			completeness += " · review limit reached"
 		}
 		catalogSummary := fmt.Sprintf("%d returned · %d new · %d already imported · %d selected · %s", m.importPreview.ModelsFound, newCount, len(m.importExisting), selected, completeness)
-		if m.importPreview.Evidence == provider.ModelCatalogProviderRegistry {
+		if m.importPreview.Evidence == control.ModelCatalogProviderRegistry {
 			catalogSummary = fmt.Sprintf("%d registry candidates · %d assigned to this connection · %d selected · registry does not prove upstream access", m.importPreview.ModelsFound, len(m.importPreview.AssignedModelIDs), selected)
 		} else if !m.importBaselineKnown {
 			catalogSummary = fmt.Sprintf("%d returned · %d selected · existing catalog not loaded · %s", m.importPreview.ModelsFound, selected, completeness)
@@ -2780,7 +2777,7 @@ func (m *app) renderForm() string {
 		value := m.form.inputs[index].View()
 		switch spec.key {
 		case "strategyOptions", "policyOptions":
-			if ref, _ := m.form.extra["strategyRef"].(extensions.Ref); ref == kernel.StrategyRef("round-robin-fallback", 1) {
+			if ref, _ := m.form.extra["strategyRef"].(extensions.Ref); ref == control.StrategyRef("round-robin-fallback", 1) {
 				label = "Requests per starting member · 1–1000"
 			}
 		case "discoverable", "allowCompatibleSources", "allowDynamicSources":
@@ -2795,7 +2792,7 @@ func (m *app) renderForm() string {
 	}
 	if m.form.hasMembers() {
 		memberTitle := "Ordered model members"
-		if m.form.method == "custom_models.upsert" {
+		if m.form.method == control.CustomModelsUpsert.Name() {
 			memberTitle = "Assigned connections (required)"
 		}
 		lines = append(lines, "", lipgloss.NewStyle().Bold(true).Render(memberTitle))
@@ -2813,13 +2810,13 @@ func (m *app) renderForm() string {
 		if m.form.addingMember {
 			lines = append(lines, "", selectedStyle.Render("Add member  ")+m.form.memberInput.View())
 		}
-		if m.form.method == "custom_models.upsert" {
+		if m.form.method == control.CustomModelsUpsert.Name() {
 			lines = append(lines, "", muted.Render("tab to assignments · a choose connections · d remove · only assigned accounts receive routes"))
 		} else {
 			lines = append(lines, "", muted.Render("tab to members · a add · d remove · K/J reorder"))
 		}
 	}
-	if m.form.method == "providers.create" {
+	if m.form.method == control.ProvidersCreate.Name() {
 		preset := m.form.providerPreset
 		if preset == "" {
 			preset = "custom"
@@ -2921,7 +2918,7 @@ func (d itemDelegate) Render(writer io.Writer, model list.Model, index int, item
 	}
 	if d.selected[value.key] {
 		selectionMark = "[x]"
-		if order := d.ordered[modelReferenceKey(modelReference{Kind: value.modelKind, ID: value.modelRef})]; order > 0 {
+		if order := d.ordered[modelReferenceKey(modelReference{Kind: control.ModelReferenceKind(value.modelKind), ID: value.modelRef})]; order > 0 {
 			selectionMark = fmt.Sprintf("[%d]", order)
 		}
 	}

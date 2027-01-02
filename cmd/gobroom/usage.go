@@ -6,7 +6,7 @@ import (
 	"os"
 	"strconv"
 
-	"github.com/fm39hz/gobroom/internal/daemon"
+	"github.com/fm39hz/gobroom/internal/control"
 	"github.com/fm39hz/gobroom/internal/termtext"
 	"github.com/spf13/cobra"
 )
@@ -22,12 +22,11 @@ func usageDetailCommand() *cobra.Command {
 			if err != nil || id <= 0 {
 				return fmt.Errorf("usage detail ID must be a positive 64-bit integer")
 			}
-			response, err := daemon.CallIPC(cmd.Context(), ipcPath, daemon.IPCRequest{ID: "cli", Method: "usage.detail", Params: map[string]any{
-				"id":                id,
-				"includeExtensions": true,
-				"includePrivate":    includePrivate,
-				"includeRaw":        includeRaw,
-			}})
+			params, err := control.EncodeParams(control.UsageDetailRequest{ID: id, UsageDetailOptions: control.UsageDetailOptions{IncludeExtensions: true, IncludePrivate: includePrivate, IncludeRaw: includeRaw}})
+			if err != nil {
+				return err
+			}
+			response, err := control.Do(cmd.Context(), ipcPath, control.Request{ID: "cli", Method: control.UsageDetail.Name(), Params: params})
 			if err != nil {
 				return err
 			}

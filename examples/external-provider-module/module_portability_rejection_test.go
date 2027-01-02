@@ -41,10 +41,10 @@ func TestIndependentModuleBundleRejectsChangedPinsWithoutMutation(t *testing.T) 
 		runtimeMutation func(*testing.T, json.RawMessage) json.RawMessage
 	}{
 		{name: "unsupported credential", runtimeMutation: func(t *testing.T, raw json.RawMessage) json.RawMessage {
-			return mutatePortabilityRuntimeField(t, raw, "connections", "CredentialType", "unsupported-credential")
+			return mutatePortabilityRuntimeField(t, raw, "connections", "credentialType", "unsupported-credential")
 		}},
 		{name: "unsupported protocol", runtimeMutation: func(t *testing.T, raw json.RawMessage) json.RawMessage {
-			return mutatePortabilityRuntimeField(t, raw, "providers", "Protocol", "unsupported-protocol")
+			return mutatePortabilityRuntimeField(t, raw, "providers", "protocol", "unsupported-protocol")
 		}},
 		{
 			name: "module build version",

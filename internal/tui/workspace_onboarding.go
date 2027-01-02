@@ -2,7 +2,7 @@ package tui
 
 import (
 	tea "charm.land/bubbletea/v2"
-	"github.com/fm39hz/gobroom/internal/daemon"
+	"github.com/fm39hz/gobroom/internal/control"
 )
 
 func (m *app) groupWorkspaceRoutes() {
@@ -98,7 +98,7 @@ func (m *app) probeWorkspaceRoute() {
 		return
 	}
 	m.form = newInferenceTestForm(account.ID)
-	if index := formFieldIndex(m.form, "modelID"); index >= 0 {
+	if index := formFieldIndex(m.form, "modelId"); index >= 0 {
 		m.form.inputs[index].SetValue(model)
 	}
 	m.mode = modeForm
@@ -121,17 +121,17 @@ func (m *app) startSetupForAccount(account connection) tea.Cmd {
 	}
 	if m.setupSessionID != "" && m.setupView.ConnectionID == account.ID {
 		if m.setupNeedsRefresh {
-			return m.invokeSetup("auth.setup.get", map[string]any{"sessionID": m.setupSessionID})
+			return m.invokeSetup(control.AuthSetupGet.Name(), map[string]any{"sessionId": m.setupSessionID})
 		}
 		return m.openSetupInput()
 	}
 	m.setupEpoch++
 	m.discardSetupInput()
 	m.setupSessionID = ""
-	m.setupView = daemon.AuthorizationSetupView{}
+	m.setupView = control.AuthorizationSetupView{}
 	m.setupStartPending, m.setupAutoOpen = true, true
 	m.setupInputPane = m.activeContextIndex()
 	m.setupActionIndex = 0
 	m.status = "starting connection setup…"
-	return m.invokeSetup("auth.setup.start", map[string]any{"connectionID": account.ID, "mode": daemon.AuthorizationSetupResume})
+	return m.invokeSetup(control.AuthSetupStart.Name(), map[string]any{"connectionId": account.ID, "mode": control.AuthorizationSetupResume})
 }

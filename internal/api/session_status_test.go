@@ -55,10 +55,10 @@ func TestSessionPersistenceProjectionContainsOnlyCountersAndPreservesDegradation
 	server := &Server{}
 	server.SetSessionPersistenceObserver(func() sessionpersistence.Status { return sessionpersistence.Status{SaveErrors: 9007199254740993} })
 	result := server.Status()
-	if result["status"] != "degraded" {
+	if result.Status != "degraded" {
 		t.Fatal("session observer erased control-plane degradation")
 	}
-	encoded, err := json.Marshal(result["sessionPersistence"])
+	encoded, err := json.Marshal(result.SessionPersistence)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func TestSessionPersistenceProjectionContainsOnlyCountersAndPreservesDegradation
 		t.Fatalf("unsafe or lossy status fields: %s", encoded)
 	}
 	server.SetSessionPersistenceObserver(func() sessionpersistence.Status { return sessionpersistence.Status{} })
-	if server.Status()["status"] != "degraded" {
+	if server.Status().Status != "degraded" {
 		t.Fatal("healthy session counters cleared missing control plane")
 	}
 }
