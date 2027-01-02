@@ -685,6 +685,16 @@ type UsageEvent struct {
 	CompatibilityFidelity CompatibilityFidelity     `json:"compatibilityFidelity,omitempty"`
 	CompatibilityLosses   []LossRecord              `json:"compatibilityLosses,omitempty"`
 	CompatibilityPlan     *CompatibilityPlanSummary `json:"compatibilityPlan,omitempty"`
+	// Failure is set by the kernel on an attempt that did not deliver.
+	Failure *AttemptFailure `json:"failure,omitempty"`
+}
+
+// AttemptFailure is the normalized reason an attempt failed. It is persisted,
+// so it never holds provider text: that may echo the request and stays in the
+// bounded in-memory log.
+type AttemptFailure struct {
+	Cause  OutcomeCause `json:"cause"`
+	Status int          `json:"status,omitempty"` // upstream HTTP status; zero when none rejected it
 }
 
 type UsageCapturePolicy struct {

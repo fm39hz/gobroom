@@ -68,6 +68,9 @@ DROP TABLE IF EXISTS usage_daily;`); err != nil {
 	if _, err := tx.Exec(usageEventsDDL); err != nil {
 		return err
 	}
+	if err := addUsageFailureColumns(tx); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(usageDailyDDL); err != nil {
 		return err
 	}
@@ -99,7 +102,8 @@ const usageEventsDDL = `CREATE TABLE IF NOT EXISTS usage_events (
 	ttft_ms INTEGER, output_tokens_per_second REAL,
 	compatibility_fidelity TEXT NOT NULL DEFAULT '',
 	compatibility_losses_json TEXT NOT NULL DEFAULT '[]',
-	compatibility_plan_json TEXT NOT NULL DEFAULT 'null'
+	compatibility_plan_json TEXT NOT NULL DEFAULT 'null',
+	failure_cause TEXT NOT NULL DEFAULT '', failure_status INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_usage_events_timestamp ON usage_events(timestamp);
 CREATE INDEX IF NOT EXISTS idx_usage_events_time ON usage_events(timestamp_seconds,timestamp_nanos,id);
@@ -154,6 +158,27 @@ const usageRawDDL = `CREATE TABLE IF NOT EXISTS usage_raw_fragments (
 	provider_kind TEXT NOT NULL, provider_id TEXT NOT NULL, provider_version INTEGER NOT NULL,
 	api TEXT NOT NULL, value_json BLOB NOT NULL
 );`
+
+// addUsageFailureColumns extends an existing table in place. These columns are
+// not part of the presence shape, because a mismatch there drops the history.
+func addUsageFailureColumns(tx *sql.Tx) error {
+	columns, err := usageColumnShape(tx, "usage_events")
+	if err != nil {
+		return err
+	}
+	for _, column := range []struct{ name, declaration string }{
+		{"failure_cause", "TEXT NOT NULL DEFAULT ''"},
+		{"failure_status", "INTEGER NOT NULL DEFAULT 0"},
+	} {
+		if _, ok := columns[column.name]; ok {
+			continue
+		}
+		if _, err := tx.Exec(`ALTER TABLE usage_events ADD COLUMN ` + column.name + ` ` + column.declaration); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 func usageTableExists(tx *sql.Tx, name string) (bool, error) {
 	var exists bool

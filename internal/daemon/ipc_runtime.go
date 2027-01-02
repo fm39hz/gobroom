@@ -67,6 +67,18 @@ func (d *Daemon) controlHealthList(_ context.Context, _ control.None) (map[strin
 	if d.store == nil {
 		return health, nil
 	}
+	names, err := d.connectionNames()
+	if err != nil {
+		return nil, err
+	}
+	for id, view := range health {
+		view.ConnectionName = names[view.ConnectionID]
+		health[id] = view
+	}
+	return health, nil
+}
+
+func (d *Daemon) connectionNames() (map[string]string, error) {
 	connections, err := d.store.Connections("")
 	if err != nil {
 		return nil, err
@@ -75,11 +87,7 @@ func (d *Daemon) controlHealthList(_ context.Context, _ control.None) (map[strin
 	for _, connection := range connections {
 		names[connection.ID] = connection.Name
 	}
-	for id, view := range health {
-		view.ConnectionName = names[view.ConnectionID]
-		health[id] = view
-	}
-	return health, nil
+	return names, nil
 }
 
 func (d *Daemon) controlQuotaList(_ context.Context, _ control.None) (map[control.QuotaIdentity]control.QuotaSnapshot, error) {
@@ -132,6 +140,13 @@ func (d *Daemon) controlUsageList(_ context.Context, input control.LimitParams) 
 	items, err := d.store.UsageEvents(limit)
 	if err != nil {
 		return nil, err
+	}
+	names, err := d.connectionNames()
+	if err != nil {
+		return nil, err
+	}
+	for index := range items {
+		items[index].ConnectionName = names[items[index].ConnectionID]
 	}
 	return items, nil
 }

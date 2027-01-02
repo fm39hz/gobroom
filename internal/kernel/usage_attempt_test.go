@@ -200,6 +200,9 @@ drained:
 		events[1].Status != "ok" || events[1].InputTokens == nil || *events[1].InputTokens != 7 || events[1].OutputTokens == nil || *events[1].OutputTokens != 0 {
 		t.Fatalf("rejection and success accounting mismatch: %#v", events)
 	}
+	if failure := events[0].Failure; failure == nil || failure.Cause == "" || failure.Status != http.StatusTooManyRequests || events[1].Failure != nil {
+		t.Fatalf("attempt reasons: %#v, %#v", events[0].Failure, events[1].Failure)
+	}
 	if len(source.statuses) != 2 || source.statuses[0] != http.StatusTooManyRequests || source.statuses[1] != http.StatusOK ||
 		string(source.bodies[0]) != `{"usage":{"input":12}}` || len(source.bodies[1]) != 0 {
 		t.Fatalf("wrong response evidence: status=%v bodies=%q", source.statuses, source.bodies)

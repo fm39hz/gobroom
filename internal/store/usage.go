@@ -15,7 +15,7 @@ import (
 	"github.com/fm39hz/gobroom/internal/usage"
 )
 
-const usageRecordSelect = `SELECT id,timestamp,COALESCE(logical_model,''),COALESCE(provider_node_id,''),COALESCE(external_model,''),COALESCE(connection_id,''),COALESCE(status,''),COALESCE(invocation_id,''),COALESCE(attempt_id,''),latency_ms,input_tokens,output_tokens,cached_read_tokens,cached_write_tokens,reasoning_tokens,estimated_cost,COALESCE(accounting_issues_json,'[]'),COALESCE(request_class,''),COALESCE(session_id,''),ttft_ms,output_tokens_per_second,COALESCE(compatibility_fidelity,''),COALESCE(compatibility_losses_json,'[]'),COALESCE(compatibility_plan_json,'null') FROM usage_events`
+const usageRecordSelect = `SELECT id,timestamp,COALESCE(logical_model,''),COALESCE(provider_node_id,''),COALESCE(external_model,''),COALESCE(connection_id,''),COALESCE(status,''),COALESCE(invocation_id,''),COALESCE(attempt_id,''),latency_ms,input_tokens,output_tokens,cached_read_tokens,cached_write_tokens,reasoning_tokens,estimated_cost,COALESCE(accounting_issues_json,'[]'),COALESCE(request_class,''),COALESCE(session_id,''),ttft_ms,output_tokens_per_second,COALESCE(compatibility_fidelity,''),COALESCE(compatibility_losses_json,'[]'),COALESCE(compatibility_plan_json,'null'),failure_cause,failure_status FROM usage_events`
 
 const (
 	storeIssueRawCaptureDisabled = "raw_usage_capture_disabled"
@@ -29,8 +29,12 @@ type usageRowScanner interface {
 func scanUsageRecord(row usageRowScanner) (UsageRecord, error) {
 	var record UsageRecord
 	var losses, plan, accountingIssues string
-	if err := row.Scan(&record.ID, &record.Timestamp, &record.LogicalModel, &record.ProviderNodeID, &record.ExternalModel, &record.ConnectionID, &record.Status, &record.InvocationID, &record.AttemptID, &record.LatencyMS, &record.InputTokens, &record.OutputTokens, &record.CachedReadTokens, &record.CachedWriteTokens, &record.ReasoningTokens, &record.EstimatedCost, &accountingIssues, &record.RequestClass, &record.SessionID, &record.TTFTMS, &record.OutputTokensPerSecond, &record.CompatibilityFidelity, &losses, &plan); err != nil {
+	var failure kernel.AttemptFailure
+	if err := row.Scan(&record.ID, &record.Timestamp, &record.LogicalModel, &record.ProviderNodeID, &record.ExternalModel, &record.ConnectionID, &record.Status, &record.InvocationID, &record.AttemptID, &record.LatencyMS, &record.InputTokens, &record.OutputTokens, &record.CachedReadTokens, &record.CachedWriteTokens, &record.ReasoningTokens, &record.EstimatedCost, &accountingIssues, &record.RequestClass, &record.SessionID, &record.TTFTMS, &record.OutputTokensPerSecond, &record.CompatibilityFidelity, &losses, &plan, &failure.Cause, &failure.Status); err != nil {
 		return UsageRecord{}, err
+	}
+	if failure.Cause != "" {
+		record.Failure = &failure
 	}
 	if err := decodeJSON(accountingIssues, &record.AccountingIssues); err != nil {
 		return UsageRecord{}, fmt.Errorf("usage event %d accounting issues: %w", record.ID, err)
@@ -89,7 +93,11 @@ func (s *Store) SaveUsageEvent(ctx context.Context, event kernel.UsageEvent) err
 		value := event.TTFT.Milliseconds()
 		ttftMS = &value
 	}
-	result, err := tx.StmtContext(ctx, s.runtime.usageEvent).ExecContext(ctx, at.Format(time.RFC3339Nano), event.LogicalModel, event.ProviderNodeID, event.ExternalModel, event.ConnectionID, event.Status, latencyMS, event.InputTokens, event.OutputTokens, event.CachedReadTokens, event.CachedWriteTokens, event.ReasoningTokens, event.EstimatedCost, string(accountingIssues), event.RequestClass, event.SessionID, ttftMS, event.OutputTokensPerSecond, event.CompatibilityFidelity, string(losses), string(plan), event.InvocationID, event.AttemptID, at.Unix(), at.Nanosecond())
+	var failure kernel.AttemptFailure
+	if event.Failure != nil {
+		failure = *event.Failure
+	}
+	result, err := tx.StmtContext(ctx, s.runtime.usageEvent).ExecContext(ctx, at.Format(time.RFC3339Nano), event.LogicalModel, event.ProviderNodeID, event.ExternalModel, event.ConnectionID, event.Status, latencyMS, event.InputTokens, event.OutputTokens, event.CachedReadTokens, event.CachedWriteTokens, event.ReasoningTokens, event.EstimatedCost, string(accountingIssues), event.RequestClass, event.SessionID, ttftMS, event.OutputTokensPerSecond, event.CompatibilityFidelity, string(losses), string(plan), event.InvocationID, event.AttemptID, at.Unix(), at.Nanosecond(), failure.Cause, failure.Status)
 	if err != nil {
 		return err
 	}
@@ -155,12 +163,14 @@ func (s *Store) prepareRawUsage(fragment *kernel.RawUsageFragment) (*kernel.RawU
 }
 
 type UsageRecord struct {
-	ID                    int64                            `json:"id"`
-	Timestamp             string                           `json:"timestamp"`
-	LogicalModel          string                           `json:"logicalModel"`
-	ProviderNodeID        string                           `json:"providerNodeId"`
-	ExternalModel         string                           `json:"externalModel"`
-	ConnectionID          string                           `json:"connectionId"`
+	ID             int64  `json:"id"`
+	Timestamp      string `json:"timestamp"`
+	LogicalModel   string `json:"logicalModel"`
+	ProviderNodeID string `json:"providerNodeId"`
+	ExternalModel  string `json:"externalModel"`
+	ConnectionID   string `json:"connectionId"`
+	// ConnectionName is filled by the daemon for display; it is not stored.
+	ConnectionName        string                           `json:"connectionName,omitempty"`
 	Status                string                           `json:"status"`
 	InvocationID          string                           `json:"invocationId"`
 	AttemptID             string                           `json:"attemptId"`
@@ -179,6 +189,7 @@ type UsageRecord struct {
 	CompatibilityFidelity kernel.CompatibilityFidelity     `json:"compatibilityFidelity,omitempty"`
 	CompatibilityLosses   []kernel.LossRecord              `json:"compatibilityLosses,omitempty"`
 	CompatibilityPlan     *kernel.CompatibilityPlanSummary `json:"compatibilityPlan,omitempty"`
+	Failure               *kernel.AttemptFailure           `json:"failure,omitempty"`
 }
 
 type UsageMetricSummary struct {

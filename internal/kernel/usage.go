@@ -55,6 +55,9 @@ func (event UsageEvent) Clone() UsageEvent {
 		rawUsage.Value = slices.Clone(rawUsage.Value)
 		event.RawUsage = &rawUsage
 	}
+	if event.Failure != nil {
+		event.Failure = new(*event.Failure)
+	}
 	event.Extensions = cloneUsageValues(event.Extensions)
 	event.AccountingIssues = slices.Clone(event.AccountingIssues)
 	event.CompatibilityLosses = cloneLossRecords(event.CompatibilityLosses)

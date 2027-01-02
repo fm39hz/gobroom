@@ -27,6 +27,7 @@ type usageAttempt struct {
 	started                         time.Time
 	evidence                        UsageEvidence
 	usage                           UsageEvent
+	failure                         *AttemptFailure
 	enriched, completed, finalized  bool
 	completionErr                   error
 	compatibility                   *CompatibilityPlanSummary
@@ -138,12 +139,26 @@ func (a *usageAttempt) snapshotLocked(status string) UsageEvent {
 	if a.compatibility != nil {
 		event.CompatibilityPlan = (UsageEvent{CompatibilityPlan: a.compatibility}).Clone().CompatibilityPlan
 	}
+	event.Failure = nil // only the kernel explains an attempt
+	if status == "error" && a.failure != nil {
+		event.Failure = new(*a.failure)
+	}
 	if event.OutputTokens != nil && event.Latency > 0 {
 		event.OutputTokensPerSecond = new(float64(*event.OutputTokens) / event.Latency.Seconds())
 	} else {
 		event.OutputTokensPerSecond = nil
 	}
 	return event
+}
+
+// failed keeps the normalized reason for the usage event. An attempt without one
+// failed locally, and its event does not blame the provider.
+func (a *usageAttempt) failed(evidence failureEvidence) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if evidence.cause != "" {
+		a.failure = &AttemptFailure{Cause: evidence.cause, Status: evidence.status}
+	}
 }
 
 // finish also records a dispatch with no counters. Absence is evidence about

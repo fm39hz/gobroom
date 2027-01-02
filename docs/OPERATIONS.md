@@ -303,6 +303,10 @@ This changes client visibility, not stored provider usage or billed accounting.
 
 ## Usage capture and explicit detail access
 
+A failed attempt is stored with its normalized cause and upstream HTTP status.
+The provider's own message may echo the request, so it stays in the bounded
+in-memory log (`gobroom logs`) and is lost when the daemon restarts.
+
 Ordinary usage lists and summaries contain common counters and diagnostics, not
 extension payloads or raw usage. Raw capture is off by default. Enable
 `--usage-capture-raw` only when needed: built-in decoders retain a bounded,

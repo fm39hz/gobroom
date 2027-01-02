@@ -183,9 +183,17 @@ func (a *attempt) dispatch(upstream UpstreamRequest) (verdict, bool) {
 	invocationID, _ := a.parent.Value(usageInvocationKey{}).(string)
 	accounting := a.newUsageAttempt(invocationID, a.route, a.request)
 	accounting.setCompatibility(a.compatibility)
+	a.evidence = failureEvidence{} // an earlier dispatch does not explain this one
 	defer accounting.finish(a.parent, "error")
 	response, err := a.adapter.Execute(withCredentialHTTPAuthority(a.ctx, a.lease, CredentialLeaseScopeForRoute(a.route)), upstream)
 	if err != nil {
+		if !netpolicy.IsAdmissionError(err) {
+			cause := CauseNetwork
+			if errors.Is(context.Cause(a.parent), ErrOperationDeadline) {
+				cause = CauseTimeout
+			}
+			accounting.failed(failureEvidence{cause: cause})
+		}
 		accounting.finish(a.parent, "error")
 		return a.transportFailed(upstream, response, err)
 	}
@@ -238,9 +246,10 @@ func (a *attempt) rejected(upstream UpstreamRequest, response UpstreamResponse, 
 		return a.suppressed(EffectAccepted, readErr), false
 	}
 	accounting.setEvidence(UsageEvidence{StatusCode: response.Status, Headers: response.Headers, ErrorBody: body})
-	accounting.finish(a.parent, "error")
 	outcome := a.classifyRejection(response, body)
 	a.evidence = failureEvidence{cause: outcome.Cause, effect: outcome.Effect, status: response.Status, message: errorBodyText(body)}
+	accounting.failed(a.evidence)
+	accounting.finish(a.parent, "error")
 	if outcome.Cause == CauseCapability && outcome.Scope == ScopeRequest {
 		a.refusedSizes.remember(a.route, a.requirements, time.Now())
 	}

@@ -53,6 +53,7 @@ func (a *attempt) deliver(response UpstreamResponse, accounting *usageAttempt) v
 		return settled(nil)
 	}
 	d.fail(err)
+	accounting.failed(a.evidence)
 	a.release()
 	accounting.finish(a.parent, "error")
 	if ctxErr := a.parent.Err(); ctxErr != nil {
