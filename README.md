@@ -2,140 +2,257 @@
 
 **Many providers. One handle.**
 
-GoBroom brings provider accounts, model sources and routing policies under one
-daemon. Manage each upstream connection, organize models around stable
-identities, compose role-based models, and serve the names you choose through
-one gateway.
+[![ci](https://github.com/fm39hz/gobroom/actions/workflows/ci.yml/badge.svg)](https://github.com/fm39hz/gobroom/actions/workflows/ci.yml)
 
-```text
-providers and connections
-          ↓
-discovered routes → Physical models → optional Combos
-                           │                  │
-                           └──── expose ──────┘
-                                    ↓
-                          one client endpoint
+GoBroom is a local gateway for LLM providers. It keeps your provider accounts in
+one daemon, groups the same model from different providers under one name, and
+falls back between them when a route fails. Your tools talk to a single endpoint
+that speaks the OpenAI and Anthropic protocols.
+
+```mermaid
+flowchart LR
+    openai[OpenAI clients] --> daemon
+    anthropic[Anthropic clients] --> daemon
+    agents[Coding agents] --> daemon
+    daemon(["gobroomd · 127.0.0.1:2712"])
+    daemon --> a[OpenRouter]
+    daemon --> b[OpenAI]
+    daemon --> c[Anthropic]
+    daemon --> d[Other providers]
 ```
 
-## Manage providers and connections
+> **Status:** early development. There is no tagged release yet, and commands,
+> configuration and the database schema may still change. See
+> [product status](docs/PRODUCT_STATUS.md) for what works today.
 
-A provider describes how to reach an upstream service. A connection represents
-an account or credential for that provider. Keep multiple connections separate
-so each can have its own credentials, priority and model availability.
+## Contents
 
-Discover model IDs from a connection or add a route manually. GoBroom preserves
-the exact upstream ID used to call the provider and tracks which connection
-reported it. Discovery gives you source inventory to review; it does not decide
-that two routes are the same model or expose them to clients automatically.
+- [Features](#features)
+- [Install](#install)
+- [Quick start](#quick-start)
+- [Connect a client](#connect-a-client)
+- [Concepts](#concepts)
+- [Configuration](#configuration)
+- [Security](#security)
+- [Documentation](#documentation)
+- [Development](#development)
+- [Contributing](#contributing)
+- [Acknowledgements](#acknowledgements)
+- [License](#license)
 
-## Organize models around identity
+## Features
 
-Provider prefixes and model IDs often vary even when routes refer to the same
-underlying model. GoBroom keeps those route details while letting you manage a
-stable Physical model identity:
+- **One endpoint, several protocols.** OpenAI Chat Completions, OpenAI Responses
+  and Anthropic Messages, translated to whatever the provider speaks.
+- **Several accounts per provider.** Each has its own credential, priority,
+  model list, limits and network profile.
+- **Models by identity.** Routes to the same model are grouped automatically, and
+  provider prefixes stay out of the names your tools use.
+- **Role models.** Build `junior` or `tech-lead` from an ordered list of models
+  and choose how to move through it: fallback, rotation or weights.
+- **Routing from evidence.** Tools, modalities, context size and reasoning are
+  checked before a request is sent. Health and limits are learned from real
+  requests; synthetic probes are opt-in.
+- **Explicit translation.** A conversion that would lose meaning is refused
+  unless you allow it, and a stream never changes model halfway.
+- **TUI and CLI.** Both control the same daemon, and neither has to stay open.
+- **Self-contained.** Two Go binaries and a SQLite file.
 
-```text
-xkiro/qwen/qwen3.7-max:free ─┐
-ocg/qwen3.7-max              ├── qwen-3.7-max
-g4f/Qwen:qwen3.7-max        ─┘
-```
+Built-in definitions cover OpenAI, Codex, Anthropic, Google Gemini, OpenRouter,
+DeepSeek, GLM, Mistral, Groq, Cerebras, Fireworks, Together, SiliconFlow, NVIDIA
+NIM, Perplexity, Vercel AI Gateway, OpenCode and TokenRouter. Other services with
+an OpenAI-compatible or Anthropic-compatible API use a generic definition. Run
+`gobroom providers catalog` for the full list.
 
-Each Physical model groups routes you consider equivalent and retains the
-identity evidence, capabilities and limits used to evaluate them. Unknown
-evidence stays unknown: similar names alone do not make routes interchangeable.
-Availability also belongs to a connection, so one account is not assumed to
-access every route discovered through another.
+## Install
 
-Build **Combos** from ordered Physical or Combo members to represent a role or
-use case, such as `junior`, `senior` or `tech-lead`. Choose a routing strategy
-for each Combo and keep the policy at that layer. A nested Combo retains its own
-strategy when used as a member; the model graph is not flattened into a list of
-provider strings.
-
-Physical models and Combos are both routable models. Choose which ones clients
-can see by exposing them; `/v1/models` is the projection of that choice, not a
-separate alias or publishing catalog.
-
-## Route requests with policy
-
-GoBroom first checks whether a route can satisfy the request, including its
-operation, tools, modalities, context and reasoning requirements. It then
-applies the strategy at each model layer to order eligible members and sources.
-Fallback, rotation and weighting are explicit policies, so a role model can
-combine models without losing their individual routing rules.
-
-Real requests provide health, limit and performance evidence. Authentication
-failures, unavailable models, rate limits, quota windows and transient errors
-have different effects on future selection. Runtime feedback can guide route
-ordering without changing the priority you configured. Synthetic health checks
-and quota polling are opt-in by default.
-
-Fallback ends once a response is committed to the client; a stream never
-switches models halfway through. Client and provider protocols may differ, but
-GoBroom makes translation compatibility explicit and does not silently accept
-unsupported or materially lossy request paths.
-
-## One gateway, independent control
-
-The daemon owns configuration, routing and request serving. CLI and TUI clients
-manage the same state through local IPC; neither needs to stay open for the
-gateway to serve requests. The HTTP data plane is separate from the optional
-HTTP control API, so serving inference does not require exposing management
-access.
-
-The data plane provides OpenAI Chat Completions, OpenAI Responses, Anthropic
-Messages and `/v1/models` endpoints. Requests are normalized into a shared
-invocation, routed through provider-specific codecs, and rendered for the
-client protocol. This boundary lets clients use one gateway while provider
-connections retain their own wire formats and credentials.
-
-- **TUI:** manage providers, connections, discovered routes, Physical models
-  and Combos with keyboard-driven navigation and search.
-- **CLI:** inspect, automate and administer the same daemon over IPC.
-- **Configuration bundles:** export and review a versioned, secret-free
-  configuration diff, then apply it atomically. Credentials remain separate.
-- **Local-first operations:** SQLite, loopback HTTP, Unix-domain control IPC
-  and structured stdout/stderr logging work without external services. Under
-  systemd, logs are available through `journalctl`.
-
-## Get started
-
-Requirements: Go 1.27+ and Unix-domain socket support on Unix-like systems.
+GoBroom needs Go 1.27 or newer and a Unix-like system. It is developed on Linux.
 
 ```sh
-make build-all
-./gobroomd
+go install github.com/fm39hz/gobroom/cmd/...@master
 ```
 
-In another terminal:
+This installs the daemon `gobroomd` and the client `gobroom` into `$GOBIN`, or
+`$(go env GOPATH)/bin` when `GOBIN` is unset.
+
+To run the daemon as a systemd user service, install from a clone instead. The
+service file expects the binaries in `~/go/bin`.
 
 ```sh
-./gobroom                         # open the TUI
-./gobroom status                  # query the daemon
-./gobroom providers catalog       # inspect provider setup metadata
-./gobroom extensions catalog     # inspect extension schemas
-./gobroom --help
+git clone https://github.com/fm39hz/gobroom.git
+cd gobroom
+make install-all
 ```
 
-The default data-plane address is `http://127.0.0.1:2712`. The optional HTTP
-control API uses `127.0.0.1:2713` when enabled. Install the CLI and daemon with
-`make install-all`.
+## Quick start
+
+Start the daemon, unless the systemd service already runs it:
 
 ```sh
-make test
-make build-all
+gobroomd
 ```
 
-## Further reading
+In another terminal, run `gobroom` to open the TUI and press `?` for its keys.
+The CLI can do the same setup. This example uses OpenRouter:
 
-- [Product vision](docs/VISION.md)
-- [Product use cases](docs/USE_CASES.md)
-- [Model management in the TUI](docs/TUI_UX.md)
-- [Routing policies](docs/CORE_POLICIES.md)
-- [Compatibility matrix](docs/COMPATIBILITY_MATRIX.md)
-- [Operations](docs/OPERATIONS.md)
+1. Add a provider. The output contains its `id`.
+
+   ```sh
+   gobroom providers create --name OpenRouter --prefix openrouter \
+     --definition-id openrouter --protocol openai_chat \
+     --base-url https://openrouter.ai/api/v1
+   ```
+
+2. Add an account to it. The output contains the connection `id`.
+
+   ```sh
+   gobroom connections create --node-id NODE_ID --name main \
+     --secret "$OPENROUTER_API_KEY"
+   ```
+
+3. Import its models and see what they are called.
+
+   ```sh
+   gobroom connections refresh-models --node-id NODE_ID --connection-id CONNECTION_ID
+   gobroom physical-models list
+   ```
+
+4. Build a role model from those names. `--discoverable` shows it to clients.
+
+   ```sh
+   gobroom combo-models upsert --name junior --discoverable \
+     --member '{"kind":"physical","id":"FIRST_MODEL"}' \
+     --member '{"kind":"physical","id":"SECOND_MODEL"}'
+   ```
+
+5. Send a request.
+
+   ```sh
+   curl http://127.0.0.1:2712/v1/chat/completions \
+     -H 'Content-Type: application/json' \
+     -d '{"model": "junior", "messages": [{"role": "user", "content": "Hello"}]}'
+   ```
+
+## Connect a client
+
+| Client speaks | Base URL | Endpoint |
+| --- | --- | --- |
+| OpenAI Chat Completions | `http://127.0.0.1:2712/v1` | `/v1/chat/completions` |
+| OpenAI Responses | `http://127.0.0.1:2712/v1` | `/v1/responses` |
+| Anthropic Messages | `http://127.0.0.1:2712` | `/v1/messages` |
+
+`GET /v1/models` lists the models you exposed. No API key is needed by default.
+If a client insists on one, enter any value.
+
+When a request fails or takes an unexpected route, ask why:
+
+```sh
+gobroom route-explain --model junior
+gobroom usage
+gobroom logs
+```
+
+## Concepts
+
+```mermaid
+flowchart LR
+    subgraph routes [Discovered routes]
+        r1["openrouter/z-ai/glm-5.3"]
+        r2["orca/z-ai/glm-5.3"]
+        r3["orca/qwen/qwen3.8-max"]
+    end
+    subgraph physical [Physical models]
+        p1["glm-5.3"]
+        p2["qwen3.8-max"]
+    end
+    r1 --> p1
+    r2 --> p1
+    r3 --> p2
+    p1 -->|first| combo(["Combo: junior"])
+    p2 -->|then| combo
+    combo --> client[Your tools]
+```
+
+| Term | Meaning |
+| --- | --- |
+| Provider | How to reach an upstream service: address, protocol, sign-in method |
+| Connection | One account or credential of a provider |
+| Discovered route | A model ID exactly as one provider publishes it |
+| Physical model | One model, with every route that leads to it |
+| Combo | An ordered list of Physical models or other Combos, with a strategy |
+
+Clients can request Physical models and Combos, but only the ones you expose.
+
+## Configuration
+
+Everyday configuration lives in the daemon and is changed through the TUI or the
+CLI. Flags cover the process itself; `gobroomd -h` lists them all.
+
+| Flag | Default | Purpose |
+| --- | --- | --- |
+| `-addr` | `127.0.0.1:2712` | Address clients connect to |
+| `-http-token` | none | Bearer token required from clients |
+| `-db` | `~/.config/gobroom/gobroom.db` | Database |
+| `-ipc` | `$XDG_RUNTIME_DIR/gobroom.sock` | Socket used by the TUI and CLI |
+| `-http-control` | off | Management API over HTTP, on `127.0.0.1:2713` |
+| `-config-bundle` | none | Configuration file applied on every start |
+
+`gobroom config-export` writes the configuration without any secrets.
+`config-diff` and `config-apply` review and apply it on another machine.
+
+## Security
+
+- The gateway listens on loopback only. Set `-http-token` and put a TLS proxy in
+  front before making it reachable from another machine.
+- Provider secrets are stored unencrypted in the SQLite database. Protect that
+  file and its backups.
+- Usage records hold token counts and outcomes, not prompts or answers.
+
+## Documentation
+
+| Topic | Document |
+| --- | --- |
+| Running and troubleshooting the daemon | [Operations](docs/OPERATIONS.md) |
+| Working in the TUI | [TUI](docs/TUI_UX.md) |
+| How models are identified and routed | [Physical models](docs/PHYSICAL_MODELS.md) |
+| Fallback, limits and health | [Core policies](docs/CORE_POLICIES.md) |
+| Defining a provider | [Providers](docs/PROVIDERS.md) |
+| Supported behavior and known gaps | [Compatibility](docs/COMPATIBILITY_MATRIX.md) |
+| Code structure | [Architecture](docs/ARCHITECTURE.md) |
+| Plans | [Roadmap](docs/IMPLEMENTATION_PLAN.md) |
+
+The [documentation index](docs/README.md) lists the rest.
+
+## Development
+
+```sh
+make build-all   # build both binaries into the working directory
+make test        # unit and integration tests
+make race        # tests with the race detector
+make fmt vet     # format and check
+make help        # every target
+```
+
+Providers and policies can also live outside this repository, as Go modules
+built on `pkg/provider`. See the
+[example module](examples/external-provider-module/README.md).
+
+## Contributing
+
+Report bugs and propose changes in
+[GitHub issues](https://github.com/fm39hz/gobroom/issues). For a larger change,
+open an issue before writing code. Before sending a pull request:
+
+- run `make fmt vet test`;
+- add a test for the behavior you change, and update the document describing it;
+- write commit subjects like the existing ones, such as `fix(health): …`;
+- remove secrets and private data from any log you attach.
 
 ## Acknowledgements
 
-GoBroom draws inspiration from [9router](https://github.com/decolua/9router)
-for its provider routing and model-management concepts.
+GoBroom took its first ideas about provider routing and model management from
+[9router](https://github.com/decolua/9router).
+
+## License
+
+GoBroom is released under the [MIT License](LICENSE).
