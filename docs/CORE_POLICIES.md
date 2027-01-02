@@ -74,7 +74,8 @@ as evidence without being interpreted as route exhaustion.
 
 Static user priority is never rewritten by runtime feedback. Adaptive ranking
 uses bounded, decaying evidence only after capability/limit/health eligibility;
-session affinity and global preference remain separate scopes.
+session affinity and global preference remain separate scopes. Public model
+rankings only sort lists for people and never reach routing.
 
 The data plane emits compact usage events into a bounded asynchronous path.
 Persistence, aggregation and display must not delay response delivery. Under

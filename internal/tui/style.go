@@ -159,6 +159,9 @@ func (d itemDelegate) Render(writer io.Writer, model list.Model, index int, item
 			marker += "[ ] "
 		}
 	}
+	if value.mark != "" {
+		marker += value.mark + " "
+	}
 	title := ansi.Truncate(marker+value.title, width, "…")
 	summary := ""
 	if room := width - lipgloss.Width(title) - 2; d.summary && value.summary != "" && room >= 8 {

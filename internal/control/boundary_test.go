@@ -24,7 +24,7 @@ func TestFrontendsDependOnTheContractOnly(t *testing.T) {
 	}
 	// The other direction: nothing below the contract may know about transports
 	// or frontends.
-	for _, name := range []string{"control", "kernel", "store", "runtime", "provider", "controlplane", "discovery", "netpolicy"} {
+	for _, name := range []string{"control", "kernel", "store", "runtime", "provider", "controlplane", "discovery", "netpolicy", "ranking"} {
 		for _, imported := range imports(t, module+"internal/"+name) {
 			path := strings.TrimPrefix(imported, module)
 			if slices.Contains([]string{"internal/daemon", "internal/api", "internal/tui"}, path) || name != "control" && path == "internal/control" {

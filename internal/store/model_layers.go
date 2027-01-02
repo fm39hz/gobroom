@@ -460,7 +460,8 @@ func (s *Store) DeletePhysicalModel(name string) error {
 	if count, _ := result.RowsAffected(); count == 0 {
 		return notFoundf("physical model %q not found", name)
 	}
-	return nil
+	_, err = s.DB.Exec(`DELETE FROM model_pins WHERE physical_id=?`, id)
+	return err
 }
 
 func (s *Store) ComboModels() ([]ComboModel, error) {

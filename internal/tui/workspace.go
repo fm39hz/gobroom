@@ -29,6 +29,7 @@ type mainWorkspace struct {
 	base                                                 []byte
 	dirty, busy, conflict, unavailable, leaving, details bool
 	subject                                              string // what the open details are about
+	detailsFromList                                      bool   // leaving the details returns to the left list
 	quitAfterLeave                                       bool
 	err                                                  string
 	epoch                                                uint64
@@ -116,7 +117,7 @@ func (m *app) buildWorkspace(w *mainWorkspace) {
 		w.items = []entry{owner}
 		return
 	}
-	catalog, err := buildWorkspaceCatalog(owner, m.raw, m.providers, w.showAllCandidates)
+	catalog, err := buildWorkspaceCatalog(owner, m.raw, m.modelClient(), w.showAllCandidates)
 	if err != nil {
 		w.err = "workspace catalog unavailable"
 		return
@@ -250,7 +251,7 @@ func (m *app) currentWorkspaceOwner(owner entry) (entry, bool) {
 		if len(m.raw[resource]) == 0 {
 			return owner, true
 		}
-		catalog, err := (modelWorkspaceClient{providers: m.providers, connections: m.raw[sectionConnections]}).Build(workspaceRaw(m.raw, sectionDiscovered), workspaceRaw(m.raw, sectionPhysical), workspaceRaw(m.raw, sectionComboModels))
+		catalog, err := m.modelClient().Build(workspaceRaw(m.raw, sectionDiscovered), workspaceRaw(m.raw, sectionPhysical), workspaceRaw(m.raw, sectionComboModels))
 		if err != nil {
 			return owner, true
 		}
@@ -283,6 +284,10 @@ func (m *app) currentWorkspaceOwner(owner entry) (entry, bool) {
 		}
 	}
 	return entry{}, false
+}
+
+func (m *app) modelClient() modelWorkspaceClient {
+	return modelWorkspaceClient{providers: m.providers, connections: workspaceRaw(m.raw, sectionConnections), standings: m.standings, last: &m.built}
 }
 
 func workspaceRaw(raw map[sectionID]json.RawMessage, key sectionID) json.RawMessage {

@@ -24,6 +24,7 @@ import (
 	"github.com/fm39hz/gobroom/internal/normalize"
 	"github.com/fm39hz/gobroom/internal/provider"
 	"github.com/fm39hz/gobroom/internal/quota"
+	"github.com/fm39hz/gobroom/internal/ranking"
 	runtimehealth "github.com/fm39hz/gobroom/internal/runtime"
 	sessionruntime "github.com/fm39hz/gobroom/internal/runtime/sessionstore"
 	"github.com/fm39hz/gobroom/internal/store"
@@ -76,6 +77,7 @@ type Daemon struct {
 	kernel                    *kernel.Kernel
 	networks                  *netpolicy.Manager
 	networkMu                 sync.RWMutex
+	rankingSources            []ranking.Source // nil selects the builtin ones
 	providerBindings          map[string]provider.RuntimeBinding
 	providerRegistry          *provider.RuntimeRegistry
 	providerCatalog           []provider.DefinitionMetadata

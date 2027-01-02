@@ -51,14 +51,14 @@ func TestPhysicalCandidatesScopeAndManualCatalog(t *testing.T) {
 			{"id":"r2","providerPrefix":"b","externalId":"model"},
 			{"id":"r3","providerPrefix":"b","externalId":"different"}]`),
 	}
-	matches, err := buildWorkspaceCatalog(owner, raw, nil, false)
+	matches, err := buildWorkspaceCatalog(owner, raw, modelWorkspaceClient{}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(matches.Candidates) != 2 || matches.Candidates[1].key != "r2" {
 		t.Fatalf("matching routes = %#v", matches.Candidates)
 	}
-	all, err := buildWorkspaceCatalog(owner, raw, nil, true)
+	all, err := buildWorkspaceCatalog(owner, raw, modelWorkspaceClient{}, true)
 	if err != nil {
 		t.Fatal(err)
 	}

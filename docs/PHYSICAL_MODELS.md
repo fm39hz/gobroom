@@ -421,6 +421,39 @@ EvaluationProfile {
 Hard eligibility uses capability/limit contracts. Soft ranking may consume
 evaluation scores when their provenance is known.
 
+### Model ranking in lists
+
+`internal/ranking` orders Physical models for people. It decides how lists and
+member suggestions are sorted and nothing else: routing, Combo order and
+exposure never read it, and a refresh publishes no routing snapshot.
+
+```text
+public leaderboards -> dated snapshot per source (SQLite)
+  -> match by model name -> closeness per board -> tier per need -> position
+```
+
+- **Order**: pinned models in the order they were pinned, then rated ones, then
+  unrated ones by their vendor's strongest rated model, then models that do not
+  chat. An unrated model is called unrated; it never gets an invented score.
+- **Needs**: Code (default) uses AA coding agent, Arena WebDev, Arena Agent and
+  Design Arena code. General uses AA intelligence and Arena Text.
+- **Tiers**: boards have unrelated scales, so raw scores are never combined. A
+  score becomes its distance from that board's leader, divided by a fixed span
+  per board. The median over the boards gives S (0.75 and up), A (0.5), B (0.25)
+  or C. The spans live in `boardDefinitions`; they need another look when a board
+  changes its scale.
+- **Matching** accepts certain matches only. Effort notes such as "(Max)" are
+  settings of one model and the best one counts. Another harness, precision,
+  vendor or an unclear release date leaves the model unrated on that board.
+  Free offers use the base model's score; `-latest` follows OpenRouter's alias.
+- **Sources** need no key: OpenRouter's model list, which republishes Artificial
+  Analysis and Design Arena, and Arena's dataset on Hugging Face (CC BY 4.0).
+  Whole boards are downloaded and the user's model list is never sent. A source
+  that fails keeps its earlier snapshot and date.
+
+Pins are user decisions. Ranking never moves them, and reconciliation keeps a
+pinned model instead of deleting and deriving it again.
+
 ## Economics, governance and lifecycle
 
 These are route/provider facts unless evidence says otherwise:

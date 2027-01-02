@@ -19,7 +19,7 @@ type workspaceMissingReference struct {
 	Kind, ID string
 }
 
-func buildWorkspaceCatalog(owner entry, raw map[sectionID]json.RawMessage, providers []providerNode, showAll ...bool) (workspaceCatalog, error) {
+func buildWorkspaceCatalog(owner entry, raw map[sectionID]json.RawMessage, client modelWorkspaceClient, showAll ...bool) (workspaceCatalog, error) {
 	title := owner.title
 	if title == "" {
 		title = owner.key
@@ -33,7 +33,8 @@ func buildWorkspaceCatalog(owner entry, raw map[sectionID]json.RawMessage, provi
 		return value
 	}
 	buildModels := func() (modelWorkspace, error) {
-		return (modelWorkspaceClient{providers: providers, connections: sectionJSON(sectionConnections)}).Build(
+		client.connections = sectionJSON(sectionConnections)
+		return client.Build(
 			sectionJSON(sectionDiscovered),
 			sectionJSON(sectionPhysical),
 			sectionJSON(sectionComboModels),
@@ -46,7 +47,7 @@ func buildWorkspaceCatalog(owner entry, raw map[sectionID]json.RawMessage, provi
 		if catalog.Title == owner.key || catalog.Title == "" {
 			catalog.Title = value.Name
 		}
-		rows, err := makeEntries(control.ConnectionsList.Name(), sectionJSON(sectionConnections), providers)
+		rows, err := makeEntries(control.ConnectionsList.Name(), sectionJSON(sectionConnections), client.providers)
 		if err != nil {
 			return workspaceCatalog{}, fmt.Errorf("build provider connections: %w", err)
 		}
@@ -95,7 +96,7 @@ func buildWorkspaceCatalog(owner entry, raw map[sectionID]json.RawMessage, provi
 				connectionIDs[evidence.ConnectionID] = struct{}{}
 			}
 		}
-		rows, err := makeEntries(control.ConnectionsList.Name(), sectionJSON(sectionConnections), providers)
+		rows, err := makeEntries(control.ConnectionsList.Name(), sectionJSON(sectionConnections), client.providers)
 		if err != nil {
 			return workspaceCatalog{}, fmt.Errorf("build discovered route connections: %w", err)
 		}
@@ -192,7 +193,7 @@ func buildWorkspaceCatalog(owner entry, raw map[sectionID]json.RawMessage, provi
 					payload: workspaceMissingReference{Kind: string(member.Kind), ID: member.ID},
 				}
 			} else {
-				row.key = refKey
+				row.key, row.mark = refKey, "" // members show their own order
 			}
 			if member.Weight > 0 {
 				row.summary += fmt.Sprintf(" · weight %d", member.Weight)

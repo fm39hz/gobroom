@@ -168,6 +168,19 @@ provider/account action. It enters the same automatic reconciliation pipeline;
 it is not a separate raw-route management workflow. No routine per-ID import
 picker or manual grouping-suggestion step is part of onboarding.
 
+`R` also downloads the public leaderboards that order the Physical list. The
+download runs beside other work, reports in the status line and never closes a
+form. Nothing else in the TUI contacts a ranking site.
+
+### Order of the Physical list
+
+The tab title names the need the list is ordered for, such as `Physical ↓Code`.
+Each row starts with its tier `S A B C`, `★` for a pinned model or `–` for an
+unrated one. `s` switches the need, `*` pins or releases the selected model and
+`v` opens its details with every board behind the tier. Combo candidates use the
+same order. Before the first download, pinned models and models in use come
+first. The rules are in [PHYSICAL_MODELS](PHYSICAL_MODELS.md).
+
 ## Physical workspace
 
 Physical is a first-class root workspace. Its main table shows model identity,

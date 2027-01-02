@@ -26,6 +26,18 @@ gobroom route-explain --model NAME --request-file request.json   # why a route i
 An assertion overrides provider metadata and survives refresh. `--state unknown`
 withdraws it.
 
+## Model ranking
+
+```sh
+gobroom physical-models refresh-standings   # download the public leaderboards
+gobroom physical-models standings           # order, tiers and their evidence
+gobroom physical-models pin --id glm-5.3-flash
+gobroom physical-models unpin --id glm-5.3-flash
+```
+
+Only `refresh-standings` and `R` in the TUI use the network. They change how
+lists are sorted, not how requests are routed.
+
 ## Signing in and adding sources in the TUI
 
 Accounts that still need a first sign-in are marked `not signed in`. Select one

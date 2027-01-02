@@ -114,6 +114,27 @@ func (m *app) focusWorkspace() {
 	m.resize()
 }
 
+func (m *app) showDetails(row entry) {
+	m.detail.SetContent(m.mainPreview(row))
+	m.detail.GotoTop()
+	m.workspace.details, m.workspace.subject = true, cmp.Or(row.publicName, row.routeRef, row.title)
+}
+
+// showListDetails opens the details of the row selected in the left list, which
+// the main view otherwise replaces with that row's members. Esc goes back to
+// the list.
+func (m *app) showListDetails() {
+	row := m.dashboardEntry()
+	if row == nil {
+		return
+	}
+	m.focusWorkspace()
+	if w := m.workspace; w != nil && !w.leaf {
+		m.showDetails(*row)
+		w.detailsFromList = true
+	}
+}
+
 func (m *app) leaveWorkspace() tea.Cmd {
 	w := m.workspace
 	if w != nil && w.dirty {
@@ -161,6 +182,10 @@ func (m *app) updateWorkspaceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if w.details {
 		if k == "esc" || k == "v" {
 			w.details = false
+			if w.detailsFromList {
+				w.detailsFromList = false
+				return m, m.leaveWorkspace()
+			}
 			return m, nil
 		}
 		updated, cmd := m.detail.Update(msg)
@@ -223,9 +248,7 @@ func (m *app) updateWorkspaceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if row == nil {
 			row = &w.owner
 		}
-		m.detail.SetContent(m.mainPreview(*row))
-		m.detail.GotoTop()
-		w.details, w.subject = true, cmp.Or(row.publicName, row.routeRef, row.title)
+		m.showDetails(*row)
 		return m, nil
 	case "enter":
 		if w.leaf {
@@ -506,5 +529,5 @@ func (m *app) createWorkspaceConnection() tea.Cmd {
 }
 
 func (m *app) refreshWorkspace() tea.Cmd {
-	return tea.Batch(m.fetch(sectionProviders), m.fetch(sectionConnections), m.fetch(sectionModels), m.fetch(sectionDiscovered), m.fetch(sectionPhysical), m.fetch(sectionComboModels))
+	return tea.Batch(m.fetch(sectionProviders), m.fetch(sectionConnections), m.fetch(sectionModels), m.fetch(sectionDiscovered), m.fetch(sectionPhysical), m.fetch(sectionComboModels), m.fetch(sectionStandings))
 }

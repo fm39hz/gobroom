@@ -20,7 +20,7 @@ func TestBuildWorkspaceCatalogProviderScopesConnections(t *testing.T) {
 	}
 	catalog, err := buildWorkspaceCatalog(providers[0], map[sectionID]json.RawMessage{
 		sectionConnections: json.RawMessage(`[{"id":"c1","providerNodeId":"p1","name":"Account One","enabled":true},{"id":"c2","providerNodeId":"p2","name":"Other Account","enabled":true}]`),
-	}, nil)
+	}, modelWorkspaceClient{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func TestBuildWorkspaceCatalogConnectionRequiresScopedAvailabilityEvidence(t *te
 			{"id":"r-unknown","providerNodeId":"p1","providerPrefix":"one","kind":"discovered","externalId":"unknown"}
 		]`),
 	}
-	catalog, err := buildWorkspaceCatalog(owner, raw, nil)
+	catalog, err := buildWorkspaceCatalog(owner, raw, modelWorkspaceClient{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestBuildWorkspaceCatalogPhysicalPreservesSourceOrderAndMissingReferences(t
 		sectionPhysical:    json.RawMessage(`[{"name":"physical-a","sources":[{"routeId":"route-b","fidelity":"exact","evidence":[{"source":"review","note":"kept"}]},{"routeId":"missing-route"}],"policy":{"ref":{"kind":"strategy","id":"round-robin","contractVersion":1}},"enabled":true}]`),
 		sectionComboModels: json.RawMessage(`[{"name":"combo-a","members":[{"kind":"physical","id":"physical-a"}],"strategy":{"ref":{"kind":"strategy","id":"fallback","contractVersion":1}}}]`),
 	}
-	catalog, err := buildWorkspaceCatalog(owner, raw, nil)
+	catalog, err := buildWorkspaceCatalog(owner, raw, modelWorkspaceClient{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestBuildWorkspaceCatalogComboPreservesMemberOrderAndScopedCandidates(t *te
 		sectionPhysical:    json.RawMessage(`[{"name":"physical-a","sources":[{"routeId":"route-a"}],"policy":{"ref":{"kind":"strategy","id":"round-robin","contractVersion":1}}},{"name":"physical-b","sources":[],"policy":{"ref":{"kind":"strategy","id":"round-robin","contractVersion":1}}}]`),
 		sectionComboModels: json.RawMessage(`[{"name":"combo-a","members":[{"kind":"physical","id":"physical-b","weight":7},{"kind":"combo","id":"combo-missing","weight":2}],"strategy":{"ref":{"kind":"strategy","id":"weighted-fallback","contractVersion":1}}},{"name":"combo-b","members":[],"strategy":{"ref":{"kind":"strategy","id":"fallback","contractVersion":1}}}]`),
 	}
-	catalog, err := buildWorkspaceCatalog(owner, raw, nil)
+	catalog, err := buildWorkspaceCatalog(owner, raw, modelWorkspaceClient{})
 	if err != nil {
 		t.Fatal(err)
 	}

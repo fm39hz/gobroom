@@ -384,9 +384,10 @@ func retireProvisionalPhysical(tx *sql.Tx, name string) (bool, error) {
 	}
 	result, err := tx.Exec(`DELETE FROM physical_models WHERE id=? AND name=? AND updated_at=?
 		AND NOT EXISTS (SELECT 1 FROM combo_model_members WHERE ref_kind='physical' AND ref_id IN (?,?))
-		AND NOT EXISTS (SELECT 1 FROM transform_bindings WHERE scope_id IN (?,?))`,
+		AND NOT EXISTS (SELECT 1 FROM transform_bindings WHERE scope_id IN (?,?))
+			AND NOT EXISTS (SELECT 1 FROM model_pins WHERE physical_id=?)`,
 		model.ID, model.Name, marker.ObservedAt.Format(time.RFC3339Nano),
-		model.ID, model.Name, model.ID, model.Name)
+		model.ID, model.Name, model.ID, model.Name, model.ID)
 	if err != nil {
 		return false, err
 	}

@@ -272,6 +272,7 @@ func resourceCommands() []*cobra.Command {
 	physical.AddCommand(&cobra.Command{Use: "reconcile", Short: "assign unbound catalog routes to private Physical models", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
 		return run(control.PhysicalModelsReconcile, control.None{})
 	}})
+	physical.AddCommand(physicalRankingCommands()...)
 	physicalUpsert := &cobra.Command{Use: "upsert", Short: "create or update a physical model", RunE: func(*cobra.Command, []string) error {
 		sources := make([]control.RouteReference, 0, len(physicalSources))
 		for _, source := range physicalSources {

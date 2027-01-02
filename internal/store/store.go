@@ -315,6 +315,9 @@ CREATE INDEX IF NOT EXISTS idx_combo_members_reference ON combo_model_members(re
 	if err := s.migrateUsageSchema(); err != nil {
 		return err
 	}
+	if err := s.migrateRankingSchema(); err != nil {
+		return err
+	}
 	if err := s.migrateCustomModelAssignments(); err != nil {
 		return err
 	}

@@ -14,6 +14,7 @@ import (
 	"github.com/fm39hz/gobroom/internal/normalize"
 	"github.com/fm39hz/gobroom/internal/provider"
 	"github.com/fm39hz/gobroom/internal/quota"
+	"github.com/fm39hz/gobroom/internal/ranking"
 	"github.com/fm39hz/gobroom/internal/runtime"
 	"github.com/fm39hz/gobroom/internal/sessionpersistence"
 	"github.com/fm39hz/gobroom/internal/store"
@@ -53,6 +54,11 @@ type (
 	PhysicalModel           = store.PhysicalModel
 	ComboModel              = store.ComboModel
 	PhysicalReconcileResult = store.PhysicalReconcileResult
+	ModelStandings          = ranking.View
+	ModelStanding           = ranking.Standing
+	NeedResult              = ranking.NeedResult
+	RankingBoard            = ranking.Board
+	RankingEvidence         = ranking.Evidence
 	PhysicalSplitPreview    = store.PhysicalSplitPreviewInput
 	PhysicalSplitDraft      = store.PhysicalSplitDraft
 	PhysicalSplitResult     = store.PhysicalSplitResult
@@ -244,6 +250,18 @@ const (
 type (
 	Deleted struct {
 		ID string `json:"deleted"`
+	}
+	PinParams struct {
+		ID     string `json:"id"`
+		Pinned bool   `json:"pinned"`
+	}
+	StandingsRefresh struct {
+		Sources []StandingsSource `json:"sources"`
+	}
+	StandingsSource struct {
+		ID     string `json:"id"`
+		Boards int    `json:"boards"`
+		Error  string `json:"error,omitempty"`
 	}
 	Updated struct {
 		Status string `json:"status"`

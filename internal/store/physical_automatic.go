@@ -86,8 +86,9 @@ func refreshAutomaticModels(tx *sql.Tx, routes []DiscoveredRoute, names routeNam
 		}
 		result, err := tx.Exec(`DELETE FROM physical_models WHERE id=?
 			AND NOT EXISTS (SELECT 1 FROM combo_model_members WHERE ref_kind='physical' AND ref_id IN (?,?))
-			AND NOT EXISTS (SELECT 1 FROM transform_bindings WHERE scope_id IN (?,?))`,
-			model.ID, model.ID, model.Name, model.ID, model.Name)
+			AND NOT EXISTS (SELECT 1 FROM transform_bindings WHERE scope_id IN (?,?))
+			AND NOT EXISTS (SELECT 1 FROM model_pins WHERE physical_id=?)`,
+			model.ID, model.ID, model.Name, model.ID, model.Name, model.ID)
 		if err != nil {
 			return 0, err
 		}

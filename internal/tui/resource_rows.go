@@ -110,7 +110,7 @@ func discoveredEntry(value discoveredRoute, provider string, priorities map[stri
 
 // physicalEntry describes a model by the routes that can serve it. users are
 // the Combos that contain it.
-func physicalEntry(value physicalModel, routes map[string]entry, users []string, providers []providerNode) entry {
+func physicalEntry(value physicalModel, routes map[string]entry, users []string, providers []providerNode, ranks standings) entry {
 	type source struct{ name, facts, problem string }
 	sources := make([]source, 0, len(value.Sources))
 	usable := 0
@@ -178,10 +178,12 @@ func physicalEntry(value physicalModel, routes map[string]entry, users []string,
 			}
 		}
 	}
+	ranks.report(r, value.ID)
 	r.ids("ID", value.ID)
 	summary := join(state, contextText(guaranteed), when(value.Discoverable, "exposed"))
 	item := entry{key: value.Name, title: value.Name, summary: summary, modelRef: value.Name, modelKind: "physical", publicName: value.Name, exposed: value.Discoverable, inUse: value.Discoverable || len(users) > 0, payload: value}
 	item.show(r)
+	ranks.annotate(&item, value.ID)
 	return item
 }
 

@@ -31,6 +31,8 @@ type (
 
 type entry struct {
 	inUse                                 bool // exposed or referenced by a Combo
+	pinned                                bool
+	mark                                  string // one cell before the title, such as a tier
 	key, title, summary, detail, parentID string
 	styled                                string // detail with its styles; empty when it has none
 	filterValue                           string
@@ -54,6 +56,34 @@ type modelWorkspace struct {
 type modelWorkspaceClient struct {
 	providers   []providerNode
 	connections json.RawMessage
+	standings   standings
+	last        *builtWorkspace // the previous result, when the owner keeps one
+}
+
+// builtWorkspace remembers one Build. A catalog has over a thousand rows and a
+// single key press asks for it several times, while its inputs change only when
+// a response arrives.
+type builtWorkspace struct {
+	inputs [4]json.RawMessage
+	nodes  []providerNode
+	epoch  int
+	need   int
+	result modelWorkspace
+}
+
+// sameSlice reports whether two slices are the same memory. Responses replace
+// a slice as a whole and never write into it.
+func sameSlice[T any](a, b []T) bool {
+	return len(a) == len(b) && (len(a) == 0 || &a[0] == &b[0])
+}
+
+func (b *builtWorkspace) holds(inputs [4]json.RawMessage, c modelWorkspaceClient) bool {
+	for index := range inputs {
+		if b.inputs[index] == nil || !sameSlice(b.inputs[index], inputs[index]) {
+			return false
+		}
+	}
+	return sameSlice(b.nodes, c.providers) && b.epoch == c.standings.epoch && b.need == c.standings.need
 }
 
 func (e entry) memberReference() modelReference {
@@ -74,7 +104,25 @@ func modelIdentity(id, name string) string {
 	return name
 }
 
+// Build returns rows that callers may reorder, and edit one by one, but whose
+// payloads are shared.
 func (c modelWorkspaceClient) Build(discoveredJSON, physicalJSON, comboJSON json.RawMessage) (modelWorkspace, error) {
+	if c.last == nil {
+		return c.build(discoveredJSON, physicalJSON, comboJSON)
+	}
+	inputs := [4]json.RawMessage{discoveredJSON, physicalJSON, comboJSON, c.connections}
+	if !c.last.holds(inputs, c) {
+		result, err := c.build(discoveredJSON, physicalJSON, comboJSON)
+		if err != nil {
+			return modelWorkspace{}, err
+		}
+		*c.last = builtWorkspace{inputs: inputs, nodes: c.providers, epoch: c.standings.epoch, need: c.standings.need, result: result}
+	}
+	built := c.last.result
+	return modelWorkspace{Discovered: slices.Clone(built.Discovered), Physical: slices.Clone(built.Physical), Combos: slices.Clone(built.Combos)}, nil
+}
+
+func (c modelWorkspaceClient) build(discoveredJSON, physicalJSON, comboJSON json.RawMessage) (modelWorkspace, error) {
 	discovered, err := makeDiscoveredEntries(discoveredJSON, c.providers, c.connections)
 	if err != nil {
 		return modelWorkspace{}, err
@@ -117,7 +165,7 @@ func (c modelWorkspaceClient) Build(discoveredJSON, physicalJSON, comboJSON json
 		}
 	}
 	for _, value := range physicalModels {
-		physical = append(physical, physicalEntry(value, routes, physicalUsers[value.Name], c.providers))
+		physical = append(physical, physicalEntry(value, routes, physicalUsers[value.Name], c.providers, c.standings))
 	}
 	for _, value := range comboModels {
 		combos = append(combos, comboEntry(value, names))
@@ -129,7 +177,7 @@ func (c modelWorkspaceClient) Build(discoveredJSON, physicalJSON, comboJSON json
 			}
 		}
 	}
-	sort.Slice(physical, func(i, j int) bool { return physical[i].title < physical[j].title })
+	c.standings.sort(physical)
 	sort.Slice(combos, func(i, j int) bool { return combos[i].title < combos[j].title })
 	return modelWorkspace{Discovered: discovered, Physical: physical, Combos: combos}, nil
 }
