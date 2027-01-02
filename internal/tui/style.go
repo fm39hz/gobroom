@@ -75,6 +75,13 @@ func frame(title, content, position string, width, height int, focused bool) str
 	return strings.Join(append(rows, bottom), "\n")
 }
 
+// overlay draws a box over the middle of the columns from left on; the rest of
+// the screen stays.
+func overlay(screen, box string, left, width, height int) string {
+	x, y := left+max(0, (width-lipgloss.Width(box))/2), max(0, (height-lipgloss.Height(box))/2)
+	return lipgloss.NewCompositor(lipgloss.NewLayer(screen), lipgloss.NewLayer(box).X(x).Y(y).Z(1)).Render()
+}
+
 // fitBlock cuts or pads text to exactly width × height cells.
 func fitBlock(text string, width, height int) string {
 	rows := strings.Split(text, "\n")

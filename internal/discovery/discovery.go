@@ -560,23 +560,28 @@ func (s Service) PreviewConnectionModels(ctx context.Context, nodeID, connection
 	return ConnectionModelsPreview{ProviderNodeID: nodeID, ConnectionID: connectionID, Endpoint: fetched.EndpointLabel(), Evidence: catalog.Evidence, AssignedModelIDs: assignedModelIDs, ModelsFound: len(catalog.Models), Models: models, PreviewLimit: connectionModelReviewLimit, Truncated: len(catalog.Models) > limit, Complete: catalog.Complete}, nil
 }
 
-func (s Service) fetchModels(ctx context.Context, nodeID, connectionID string, test bool) (fetchedModelCatalog, error) {
+// selectConnection finds an enabled connection of a provider and checks that
+// its credential still belongs there.
+func (s Service) selectConnection(ctx context.Context, nodeID, connectionID string) (context.Context, store.ProviderNode, store.ConnectionRecord, store.CredentialBinding, error) {
+	fail := func(err error) (context.Context, store.ProviderNode, store.ConnectionRecord, store.CredentialBinding, error) {
+		return ctx, store.ProviderNode{}, store.ConnectionRecord{}, store.CredentialBinding{}, err
+	}
 	node, err := s.Store.ProviderNode(nodeID)
 	if err != nil {
-		return fetchedModelCatalog{}, err
+		return fail(err)
 	}
 	if node.ID == "" {
-		return fetchedModelCatalog{}, fmt.Errorf("provider node %q not found", nodeID)
+		return fail(fmt.Errorf("provider node %q not found", nodeID))
 	}
 	if node.BaseURL == "" {
-		return fetchedModelCatalog{}, fmt.Errorf("provider node %q has no base URL", nodeID)
+		return fail(fmt.Errorf("provider node %q has no base URL", nodeID))
 	}
 	if connectionID == "" {
-		return fetchedModelCatalog{}, fmt.Errorf("connection ID is required")
+		return fail(fmt.Errorf("connection ID is required"))
 	}
 	connections, err := s.Store.Connections(nodeID)
 	if err != nil {
-		return fetchedModelCatalog{}, err
+		return fail(err)
 	}
 	var selected store.ConnectionRecord
 	for _, connection := range connections {
@@ -586,17 +591,61 @@ func (s Service) fetchModels(ctx context.Context, nodeID, connectionID string, t
 		}
 	}
 	if selected.ID == "" {
-		return fetchedModelCatalog{}, fmt.Errorf("enabled connection %q does not belong to provider %q", connectionID, nodeID)
+		return fail(fmt.Errorf("enabled connection %q does not belong to provider %q", connectionID, nodeID))
 	}
 	ctx, err = s.connectionNetworkContext(ctx, connectionID)
 	if err != nil {
-		return fetchedModelCatalog{}, err
+		return fail(err)
 	}
 	credential, err := s.Store.ConnectionCredentialBinding(ctx, connectionID)
 	if err != nil {
-		return fetchedModelCatalog{}, err
+		return fail(err)
 	}
 	if err := validateCredentialBinding(node, selected, credential); err != nil {
+		return fail(err)
+	}
+	return ctx, node, selected, credential, nil
+}
+
+// openConnection prepares authenticated reads from the connection's provider.
+// The caller releases the lease and sets the URL.
+func (s Service) openConnection(ctx context.Context, node store.ProviderNode, selected store.ConnectionRecord, credential store.CredentialBinding, binding provider.RuntimeBinding) (provider.ModelSourceInput, *kernel.CredentialLease, kernel.CredentialLeaseScope, error) {
+	fail := func(err error) (provider.ModelSourceInput, *kernel.CredentialLease, kernel.CredentialLeaseScope, error) {
+		return provider.ModelSourceInput{}, nil, kernel.CredentialLeaseScope{}, err
+	}
+	authMode, authModeExists := binding.AuthModes[credential.Type]
+	if !authModeExists || authMode.Flow == nil {
+		return fail(fmt.Errorf("provider definition %q does not bind credential type %q for model discovery", node.DefinitionID, credential.Type))
+	}
+	if s.AcquireCredential == nil {
+		return fail(fmt.Errorf("credential lease resolver is unavailable"))
+	}
+	if binding.ModelSourceRef.Validate() != nil {
+		return fail(fmt.Errorf("model source %q has no exact runtime reference", binding.ModelSource.ID()))
+	}
+	route := discoveryRoute(node, selected, credential, binding, "", false)
+	scope := kernel.CredentialLeaseScopeForConsumer(route, binding.ModelSourceRef)
+	lease, err := s.acquireCredentialLease(ctx, route, scope)
+	if err != nil {
+		return fail(fmt.Errorf("acquire discovery credential lease: %w", err))
+	}
+	resolvedCredential, err := lease.Borrow(ctx, scope)
+	if err != nil {
+		lease.Release()
+		return fail(err)
+	}
+	client, err := netpolicy.HTTPClient(ctx, discoveryHTTPClient(s.Client))
+	if err != nil {
+		lease.Release()
+		return fail(err)
+	}
+	input := provider.ModelSourceInput{Credential: resolvedCredential, Presentation: authMode.Presentation, Client: lease.GuardHTTPClient(scope, client)}
+	return input, lease, scope, nil
+}
+
+func (s Service) fetchModels(ctx context.Context, nodeID, connectionID string, test bool) (fetchedModelCatalog, error) {
+	ctx, node, selected, credential, err := s.selectConnection(ctx, nodeID, connectionID)
+	if err != nil {
 		return fetchedModelCatalog{}, err
 	}
 	binding, ok := s.Bindings[provider.RuntimeBindingKey(node.DefinitionRef(), provider.OperationModels)]
@@ -627,32 +676,12 @@ func (s Service) fetchModels(ctx context.Context, nodeID, connectionID string, t
 	if err != nil {
 		return fetchedModelCatalog{}, fmt.Errorf("resolve model-list endpoint: %w", err)
 	}
-	authMode, authModeExists := binding.AuthModes[credential.Type]
-	if !authModeExists || authMode.Flow == nil {
-		return fetchedModelCatalog{}, fmt.Errorf("provider definition %q does not bind credential type %q for model discovery", node.DefinitionID, credential.Type)
-	}
-	if s.AcquireCredential == nil {
-		return fetchedModelCatalog{}, fmt.Errorf("credential lease resolver is unavailable")
-	}
-	if binding.ModelSourceRef.Validate() != nil {
-		return fetchedModelCatalog{}, fmt.Errorf("model source %q has no exact runtime reference", binding.ModelSource.ID())
-	}
-	route := discoveryRoute(node, selected, credential, binding, "", false)
-	scope := kernel.CredentialLeaseScopeForConsumer(route, binding.ModelSourceRef)
-	lease, err := s.acquireCredentialLease(ctx, route, scope)
+	input, lease, scope, err := s.openConnection(ctx, node, selected, credential, binding)
 	if err != nil {
-		return fetchedModelCatalog{}, fmt.Errorf("acquire discovery credential lease: %w", err)
+		return fetchedModelCatalog{}, err
 	}
 	defer lease.Release()
-	resolvedCredential, err := lease.Borrow(ctx, scope)
-	if err != nil {
-		return fetchedModelCatalog{}, err
-	}
-	client, err := netpolicy.HTTPClient(ctx, discoveryHTTPClient(s.Client))
-	if err != nil {
-		return fetchedModelCatalog{}, err
-	}
-	input := provider.ModelSourceInput{URL: endpoint, Credential: resolvedCredential, Presentation: authMode.Presentation, Client: lease.GuardHTTPClient(scope, client)}
+	input.URL = endpoint
 	var catalog provider.ModelCatalogSnapshot
 	if test {
 		if tester, ok := binding.ModelSource.(provider.ConnectionTestModelCatalogSnapshotSource); ok {

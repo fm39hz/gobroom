@@ -30,13 +30,30 @@ withdraws it.
 
 ```sh
 gobroom physical-models refresh-standings   # download the public leaderboards
-gobroom physical-models standings           # order, tiers and their evidence
+gobroom physical-models standings           # scores, costs and their evidence
 gobroom physical-models pin --id glm-5.3-flash
 gobroom physical-models unpin --id glm-5.3-flash
 ```
 
-Only `refresh-standings` and `R` in the TUI use the network. They change how
-lists are sorted, not how requests are routed.
+`refresh-standings` and `R` in the TUI download the leaderboards and read the
+balance of OpenRouter accounts, with each account's own key. After that first
+time the daemon renews both in the background: leaderboards daily, balances
+hourly. They change how lists are sorted, not how requests are routed.
+
+Most providers do not say how an account pays. Declare it when a list shows the
+wrong cost:
+
+```sh
+gobroom connections update --id CONNECTION_ID --billing free_models
+```
+
+| Billing | Use it when |
+|---|---|
+| `auto` | the provider's prices and balance are right (default) |
+| `free` | everything on the account costs nothing |
+| `free_models` | you only use models priced at zero; paid ones are hidden |
+| `plan` | the account is a subscription |
+| `metered` | the account pays per token |
 
 ## Signing in and adding sources in the TUI
 

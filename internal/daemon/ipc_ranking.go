@@ -26,9 +26,34 @@ func (d *Daemon) controlPhysicalModelsStandings(context.Context, control.None) (
 	if err != nil {
 		return control.ModelStandings{}, err
 	}
+	combos, err := d.store.ComboModels()
+	if err != nil {
+		return control.ModelStandings{}, err
+	}
+	costs, err := d.modelAccess(items)
+	if err != nil {
+		return control.ModelStandings{}, err
+	}
+	automatic, err := d.store.AutomaticModelIDs()
+	if err != nil {
+		return control.ModelStandings{}, err
+	}
+	used := map[string]bool{}
+	for _, id := range pins {
+		used[id] = true
+	}
+	for _, combo := range combos {
+		for _, member := range combo.Members {
+			used[member.ID] = true
+		}
+	}
 	models := make([]ranking.Model, 0, len(items))
 	for _, item := range items {
-		models = append(models, ranking.Model{ID: item.ID, Name: item.Name, Canonical: item.Identity.CanonicalName})
+		cost := costs[item.ID]
+		// What a person made, changed or put to use stays visible even when it
+		// cannot answer.
+		hidden := !cost.Usable() && automatic[item.ID] && !used[item.ID]
+		models = append(models, ranking.Model{ID: item.ID, Name: item.Name, Canonical: item.Identity.CanonicalName, Access: cost, Hidden: hidden})
 	}
 	return ranking.Rank(models, pins, snapshots), nil
 }
@@ -41,10 +66,19 @@ func (d *Daemon) controlPhysicalModelsPin(_ context.Context, input control.PinPa
 	return control.PinParams{ID: id, Pinned: input.Pinned}, err
 }
 
-// controlPhysicalModelsRefreshStandings is the only code that contacts ranking
-// sites, and only a person's request reaches it. A source that fails keeps its
-// previous data.
 func (d *Daemon) controlPhysicalModelsRefreshStandings(ctx context.Context, _ control.None) (control.StandingsRefresh, error) {
+	run := d.refreshStandings()
+	select {
+	case <-run.done:
+		return run.result, run.err
+	case <-ctx.Done():
+		return control.StandingsRefresh{}, ctx.Err()
+	}
+}
+
+// downloadStandings is the only code that contacts ranking sites and reads
+// account balances. A source that fails keeps its previous data.
+func (d *Daemon) downloadStandings(ctx context.Context) (control.StandingsRefresh, error) {
 	ctx, cancel := context.WithTimeout(ctx, rankingRefreshTimeout)
 	defer cancel()
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -59,7 +93,7 @@ func (d *Daemon) controlPhysicalModelsRefreshStandings(ctx context.Context, _ co
 			report := control.StandingsSource{ID: source.ID()}
 			snapshot, err := source.Fetch(ctx, client)
 			if err == nil {
-				report.Boards = len(snapshot.Boards)
+				report.Boards, snapshot.Format = len(snapshot.Boards), ranking.SnapshotFormat
 				err = d.store.SaveRankingSnapshot(snapshot)
 			}
 			if err != nil {
@@ -68,7 +102,12 @@ func (d *Daemon) controlPhysicalModelsRefreshStandings(ctx context.Context, _ co
 			result.Sources[index] = report
 		})
 	}
+	accounts, err := d.refreshAccounts(ctx)
 	group.Wait()
+	if err != nil {
+		return control.StandingsRefresh{}, err
+	}
+	result.Accounts = accounts
 	var failures []string
 	for _, report := range result.Sources {
 		if report.Error != "" {

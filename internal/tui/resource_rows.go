@@ -41,10 +41,25 @@ func connectionEntry(value connection, provider string) entry {
 	r.row("Signs in", strings.ReplaceAll(string(value.CredentialType), "_", " "))
 	r.row("Email", value.Email)
 	r.row("Priority", fmt.Sprintf("%d · lower is tried first", value.Priority))
+	r.row("Billing", billingText(string(value.Billing)))
 	r.ids("ID", value.ID)
 	item := entry{key: value.ID, title: title, summary: join(fmt.Sprintf("priority %d", value.Priority), when(!value.Enabled, "disabled")), parentID: value.ProviderNodeID, payload: value}
 	item.show(r)
 	return item
+}
+
+func billingText(billing string) string {
+	switch billing {
+	case "":
+		return "worked out from the provider's prices and balance"
+	case "free":
+		return "free, as you declared"
+	case "free_models":
+		return "only models priced at zero, as you declared"
+	case "plan":
+		return "subscription, as you declared"
+	}
+	return "paid per token, as you declared"
 }
 
 func catalogModelEntry(value catalogModel, name, provider string) entry {
@@ -178,6 +193,7 @@ func physicalEntry(value physicalModel, routes map[string]entry, users []string,
 			}
 		}
 	}
+	ranks.costReport(r, value.ID, routes)
 	ranks.report(r, value.ID)
 	r.ids("ID", value.ID)
 	summary := join(state, contextText(guaranteed), when(value.Discoverable, "exposed"))

@@ -46,25 +46,26 @@ type section struct {
 	id     sectionID
 	label  string
 	method string
+	topic  control.Topic // the event that makes it old; empty for fixed catalogs
 }
 
 var sections = []section{
-	{id: sectionStatus, label: "Status", method: "status"},
-	{id: sectionProviders, label: "Providers", method: control.ProvidersList.Name()},
-	{id: sectionConnections, label: "Connections", method: control.ConnectionsList.Name()},
-	{id: sectionModels, label: "Model sources", method: control.ModelsList.Name()},
-	{id: sectionHealth, label: "Health", method: control.HealthList.Name()},
-	{id: sectionQuota, label: "Quota", method: control.QuotaList.Name()},
-	{id: sectionUsage, label: "Usage", method: control.UsageList.Name()},
-	{id: sectionLogs, label: "Logs", method: control.LogsList.Name()},
-	{id: sectionDiscovered, label: "Discovered", method: control.DiscoveredModelsList.Name()},
-	{id: sectionPhysical, label: "Physical", method: control.PhysicalModelsList.Name()},
-	{id: sectionComboModels, label: "Combos", method: control.ComboModelsList.Name()},
+	{id: sectionStatus, label: "Status", method: "status", topic: control.TopicStatus},
+	{id: sectionProviders, label: "Providers", method: control.ProvidersList.Name(), topic: control.TopicProviders},
+	{id: sectionConnections, label: "Connections", method: control.ConnectionsList.Name(), topic: control.TopicProviders},
+	{id: sectionModels, label: "Model sources", method: control.ModelsList.Name(), topic: control.TopicModels},
+	{id: sectionHealth, label: "Health", method: control.HealthList.Name(), topic: control.TopicHealth},
+	{id: sectionQuota, label: "Quota", method: control.QuotaList.Name(), topic: control.TopicQuota},
+	{id: sectionUsage, label: "Usage", method: control.UsageList.Name(), topic: control.TopicUsage},
+	{id: sectionLogs, label: "Logs", method: control.LogsList.Name(), topic: control.TopicLogs},
+	{id: sectionDiscovered, label: "Discovered", method: control.DiscoveredModelsList.Name(), topic: control.TopicModels},
+	{id: sectionPhysical, label: "Physical", method: control.PhysicalModelsList.Name(), topic: control.TopicPhysical},
+	{id: sectionComboModels, label: "Combos", method: control.ComboModelsList.Name(), topic: control.TopicCombos},
 	{id: sectionStrategies, label: "Strategies", method: control.StrategiesList.Name()},
 	{id: sectionProviderCatalog, label: "Provider definition catalog", method: control.ProvidersCatalog.Name()},
-	{id: sectionTransformBindings, label: "Transform bindings", method: control.TransformBindingsList.Name()},
+	{id: sectionTransformBindings, label: "Transform bindings", method: control.TransformBindingsList.Name(), topic: control.TopicTransforms},
 	{id: sectionExtensionCatalog, label: "Extension catalog", method: control.ExtensionsCatalog.Name()},
-	{id: sectionStandings, label: "Model ranking", method: control.PhysicalModelsStandings.Name()},
+	{id: sectionStandings, label: "Model ranking", method: control.PhysicalModelsStandings.Name(), topic: control.TopicStandings},
 }
 
 type dashboardPaneID int
@@ -136,6 +137,7 @@ const (
 	modeStrategyPicker
 	modeModelImport
 	modeNetworkPicker
+	modeModelChoice
 )
 
 type focusPane uint8
@@ -265,7 +267,7 @@ func (h keyHelp) shortHelp() []key.Binding {
 	case "discovered":
 		bindings = append(bindings, key.NewBinding(key.WithKeys("e/f"), key.WithHelp("e/f", "edit custom assignment/create Physical")))
 	case "physical":
-		bindings = append(bindings, key.NewBinding(key.WithKeys("v/s/*/c/p"), key.WithHelp("v/s/*/c/p", "details/sort/pin/compose/expose")))
+		bindings = append(bindings, key.NewBinding(key.WithKeys("v/s/*/c/p"), key.WithHelp("v/s/*/c/p", "details/task+cost/pin/compose/expose")))
 	case "combos":
 		bindings = append(bindings, key.NewBinding(key.WithKeys("c/p"), key.WithHelp("c/p", "compose/expose")))
 	case "transform-bindings":
@@ -322,6 +324,11 @@ type app struct {
 	commandErr            string
 
 	standings           standings
+	started, live       bool // whether the first load ran and the event stream is open
+	fetching            map[sectionID]time.Time
+	stale               map[sectionID]bool // changed since it was last read
+	choosing            choosing           // the popup over the Physical list
+	choiceFile          string             // where the choice is kept; empty keeps nothing
 	built               builtWorkspace
 	providers           []providerNode
 	providerCatalog     []control.ProviderDefinition
@@ -442,6 +449,8 @@ func newApp(ipcPath string) *app {
 		importPicker:   importPicker,
 		command:        command,
 		raw:            map[sectionID]json.RawMessage{},
+		fetching:       map[sectionID]time.Time{},
+		stale:          map[sectionID]bool{},
 		pickerSelected: pickerSelected,
 		importSelected: importSelected,
 		importExisting: importExisting,
@@ -490,24 +499,19 @@ func contextFilter(term string, targets []string) []list.Rank {
 	return result
 }
 
-func (m *app) Init() tea.Cmd {
-	commands := make([]tea.Cmd, 0, len(sections))
-	for _, item := range sections {
-		commands = append(commands, m.fetch(item.id))
-	}
-	return tea.Batch(commands...)
-}
+// Init subscribes first: the first event names everything, so nothing that
+// changes during the first read is missed.
+func (m *app) Init() tea.Cmd { return m.listen(nil) }
 
 func (m *app) fetch(id sectionID) tea.Cmd {
+	if !m.claimFetch(id) {
+		return nil
+	}
 	item := sections[id]
 	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), fetchTimeout)
 		defer cancel()
-		response, err := control.Do(ctx, m.ipcPath, control.Request{ID: "gobroom", Method: item.method})
-		if err != nil {
-			return fetchMsg{section: id, err: err}
-		}
-		result, err := json.Marshal(response.Result)
+		result, err := control.Fetch(ctx, m.ipcPath, control.Request{ID: "gobroom", Method: item.method})
 		return fetchMsg{section: id, result: result, err: err}
 	}
 }
@@ -728,6 +732,115 @@ func (m *app) updateModelImportKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
+// applyFetch stores an answer and redraws what shows it. Answers that arrive by
+// themselves keep the status line and, on failure, the rows already shown.
+func (m *app) applyFetch(message fetchMsg) (tea.Model, tea.Cmd) {
+	if message.section == sectionExtensionCatalog && m.pendingSetupInput {
+		m.pendingSetupInput = false
+		if message.err != nil {
+			m.status = "setup schema catalog is unavailable; D retries"
+			return m, nil
+		}
+		m.raw[message.section] = message.result
+		if m.mode == modeBrowse && m.activeContextIndex() == m.setupInputPane && m.setupAutoOpen {
+			return m, m.openSetupInput()
+		}
+	}
+	if message.section == sectionProviderCatalog {
+		if message.err != nil {
+			m.status = "provider setup metadata unavailable: " + message.err.Error()
+			return m, nil
+		}
+		if err := json.Unmarshal(message.result, &m.providerCatalog); err != nil {
+			m.status = "decode provider setup metadata: " + err.Error()
+		}
+		return m, nil
+	}
+	if message.section == sectionStrategies {
+		if message.err != nil {
+			m.pendingStrategyPicker = false
+			m.status = "strategy catalog unavailable: " + message.err.Error()
+			return m, nil
+		}
+		if err := json.Unmarshal(message.result, &m.strategyCatalog); err != nil {
+			m.pendingStrategyPicker = false
+			m.status = "decode strategy catalog: " + err.Error()
+			return m, nil
+		}
+		m.rebuildStrategyPicker()
+		if m.pendingStrategyPicker {
+			m.pendingStrategyPicker = false
+			if m.form == nil || m.mode != modeForm {
+				return m, nil
+			}
+			m.mode = modeStrategyPicker
+			m.resize()
+		}
+		return m, nil
+	}
+	if message.section == sectionStandings {
+		// The ranking only orders a list, so the list never waits for it.
+		if message.err == nil {
+			message.err = m.standings.load(message.result)
+		}
+		if message.err != nil {
+			m.status = "model ranking unavailable: " + message.err.Error()
+			return m, nil
+		}
+		return m, m.applyStandings()
+	}
+	indices := m.panelsForResource(message.section)
+	asked := slices.ContainsFunc(indices, func(index int) bool { return m.panels[index].loading })
+	if message.err != nil && !asked && len(m.raw[message.section]) > 0 {
+		m.status = "could not update " + strings.ToLower(sections[message.section].label) + " · " + message.err.Error()
+		return m, nil
+	}
+	if message.err != nil {
+		for _, index := range indices {
+			m.panels[index].loading = false
+			m.panels[index].err = message.err.Error()
+		}
+		m.updateLoading()
+		if containsIndex(indices, m.activeContextIndex()) {
+			m.lastError = message.err.Error()
+			m.status = "request failed: " + sections[message.section].label
+			m.syncDetail()
+		}
+		return m, nil
+	}
+	m.raw[message.section] = message.result
+	if message.section == sectionProviders {
+		var values []providerNode
+		if err := json.Unmarshal(message.result, &values); err == nil {
+			m.providers = values
+		}
+	}
+	if (message.section == sectionModels || message.section == sectionProviders) && len(m.raw[sectionProviders]) > 0 && len(m.raw[sectionModels]) > 0 {
+		m.buildPickerSources()
+	}
+	var cmds []tea.Cmd
+	for index := range m.panels {
+		// Most panes print provider names, so new names redraw them all.
+		if m.panelReady(index) && (message.section == sectionProviders || containsIndex(indices, index)) {
+			cmds = append(cmds, m.rebuildDashboardPane(index))
+		}
+	}
+	m.updateLoading()
+	// Child dependencies belong to the main owner, not the sidebar tab.
+	// E.g. Provider -> connections must update on sectionConnections too.
+	if m.workspace != nil {
+		m.syncWorkspace()
+	}
+	if containsIndex(indices, m.activeContextIndex()) {
+		m.lastError = ""
+		if asked {
+			m.status = fmt.Sprintf("%d models/items · %s", len(m.active().items), time.Now().Format("15:04:05"))
+		}
+		m.syncDetail()
+	}
+	return m, tea.Batch(cmds...)
+}
+
 func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch message := msg.(type) {
 	case workspaceActionMsg:
@@ -791,103 +904,16 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.resize()
 		return m, nil
 	case fetchMsg:
-		if message.section == sectionExtensionCatalog && m.pendingSetupInput {
-			m.pendingSetupInput = false
-			if message.err != nil {
-				m.status = "setup schema catalog is unavailable; D retries"
-				return m, nil
-			}
-			m.raw[message.section] = message.result
-			if m.mode == modeBrowse && m.activeContextIndex() == m.setupInputPane && m.setupAutoOpen {
-				return m, m.openSetupInput()
-			}
+		again := m.settleFetch(message.section)
+		if m.unchanged(message) {
+			return m, again
 		}
-		if message.section == sectionProviderCatalog {
-			if message.err != nil {
-				m.status = "provider setup metadata unavailable: " + message.err.Error()
-				return m, nil
-			}
-			if err := json.Unmarshal(message.result, &m.providerCatalog); err != nil {
-				m.status = "decode provider setup metadata: " + err.Error()
-			}
-			return m, nil
-		}
-		if message.section == sectionStrategies {
-			if message.err != nil {
-				m.pendingStrategyPicker = false
-				m.status = "strategy catalog unavailable: " + message.err.Error()
-				return m, nil
-			}
-			if err := json.Unmarshal(message.result, &m.strategyCatalog); err != nil {
-				m.pendingStrategyPicker = false
-				m.status = "decode strategy catalog: " + err.Error()
-				return m, nil
-			}
-			m.rebuildStrategyPicker()
-			if m.pendingStrategyPicker {
-				m.pendingStrategyPicker = false
-				if m.form == nil || m.mode != modeForm {
-					return m, nil
-				}
-				m.mode = modeStrategyPicker
-				m.resize()
-			}
-			return m, nil
-		}
-		if message.section == sectionStandings {
-			// The ranking only orders a list, so the list never waits for it.
-			if message.err == nil {
-				message.err = m.standings.load(message.result)
-			}
-			if message.err != nil {
-				m.status = "model ranking unavailable: " + message.err.Error()
-				return m, nil
-			}
-			return m, m.applyStandings()
-		}
-		indices := m.panelsForResource(message.section)
-		if message.err != nil {
-			for _, index := range indices {
-				m.panels[index].loading = false
-				m.panels[index].err = message.err.Error()
-			}
-			m.updateLoading()
-			if containsIndex(indices, m.activeContextIndex()) {
-				m.lastError = message.err.Error()
-				m.status = "request failed: " + sections[message.section].label
-				m.syncDetail()
-			}
-			return m, nil
-		}
-		m.raw[message.section] = message.result
-		if message.section == sectionProviders {
-			var values []providerNode
-			if err := json.Unmarshal(message.result, &values); err == nil {
-				m.providers = values
-			}
-		}
-		if (message.section == sectionModels || message.section == sectionProviders) && len(m.raw[sectionProviders]) > 0 && len(m.raw[sectionModels]) > 0 {
-			m.buildPickerSources()
-		}
-		var cmds []tea.Cmd
-		for index := range m.panels {
-			// Most panes print provider names, so new names redraw them all.
-			if m.panelReady(index) && (message.section == sectionProviders || containsIndex(indices, index)) {
-				cmds = append(cmds, m.rebuildDashboardPane(index))
-			}
-		}
-		m.updateLoading()
-		// Child dependencies belong to the main owner, not the sidebar tab.
-		// E.g. Provider -> connections must update on sectionConnections too.
-		if m.workspace != nil {
-			m.syncWorkspace()
-		}
-		if containsIndex(indices, m.activeContextIndex()) {
-			m.lastError = ""
-			m.status = fmt.Sprintf("%d models/items · %s", len(m.active().items), time.Now().Format("15:04:05"))
-			m.syncDetail()
-		}
-		return m, tea.Batch(cmds...)
+		model, cmd := m.applyFetch(message)
+		return model, tea.Batch(cmd, again)
+	case eventMsg:
+		return m, m.handleEvent(message)
+	case reconnectMsg:
+		return m, m.listen(nil)
 	case standingsMsg:
 		m.status = standingsSummary(message)
 		if message.err != nil {
@@ -915,7 +941,9 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.lastError = message.err.Error()
 			m.status = "action failed"
 			m.pendingPreviewKey = ""
-			m.mode = modeBrowse
+			if m.mode != modeModelChoice { // it is not the action's own
+				m.mode = modeBrowse
+			}
 			m.form = nil
 			m.syncDetail()
 			return m, nil
@@ -988,7 +1016,9 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.resize()
 			return m, nil
 		}
-		m.mode = modeBrowse
+		if m.mode != modeModelChoice { // it is not the action's own
+			m.mode = modeBrowse
+		}
 		m.form = nil
 		m.lastError = ""
 		m.status = message.method + " completed"
@@ -1235,6 +1265,9 @@ func (m *app) updateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.mode == modeSourcePicker {
 		return m.updateSourcePickerKey(msg)
 	}
+	if m.mode == modeModelChoice {
+		return m, m.updateModelChoiceKey(msg)
+	}
 	if m.mode == modeStrategyPicker {
 		return m.updateStrategyPickerKey(msg)
 	}
@@ -1341,6 +1374,7 @@ func (m *app) updateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				delta = 1
 			}
 			m.changeTab(delta)
+			return m, m.catchUp()
 		}
 		return m, nil
 	}
@@ -1706,7 +1740,8 @@ func (m *app) updateFocusedAction(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "s":
 		if current.definition.view == "physical" {
-			return m, m.cycleNeed()
+			m.openModelChoice()
+			return m, nil
 		}
 	case "*":
 		if current.definition.view == "physical" {
@@ -1946,7 +1981,7 @@ func (m *app) rebuildDashboardPane(index int) tea.Cmd {
 		workspace, buildErr := m.modelClient().Build(m.raw[sectionDiscovered], m.raw[sectionPhysical], m.raw[sectionComboModels])
 		err = buildErr
 		if definition.view == "physical" {
-			items = workspace.Physical
+			items = m.standings.visible(workspace.Physical)
 			m.standings.inUseFirst(items)
 		} else {
 			items = workspace.Combos
@@ -1987,8 +2022,10 @@ func (m *app) setPaneItems(index int, items []entry) tea.Cmd {
 		converted = append(converted, item)
 	}
 	panel.items = items
+	// A list nobody is moving in keeps showing its newest rows.
+	follow := panel.list.Index() == 0 && index != m.activeContextIndex()
 	cmd := setSearchItems(&panel.list, converted)
-	if selectedKey != "" {
+	if selectedKey != "" && !follow {
 		for row, item := range items {
 			if item.key == selectedKey {
 				panel.list.Select(row)
@@ -2518,7 +2555,7 @@ func (m *app) refreshAfter(method string) tea.Cmd {
 	case control.ProvidersCreate.Name(), control.ProvidersUpdate.Name(), control.ProvidersDelete.Name():
 		resources = []sectionID{sectionProviders, sectionConnections, sectionModels}
 	case control.ConnectionsCreate.Name(), control.ConnectionsUpdate.Name(), control.ConnectionsDelete.Name():
-		resources = []sectionID{sectionConnections}
+		resources = []sectionID{sectionConnections, sectionStandings}
 	case control.CustomModelsUpsert.Name(), control.CustomModelsDelete.Name():
 		resources = []sectionID{sectionModels, sectionDiscovered}
 	case control.PhysicalModelsUpsert.Name(), control.PhysicalModelsDelete.Name():
@@ -2661,7 +2698,16 @@ func (m *app) render() string {
 		sides = append(sides, frame(frameTitle(m.mainViewTitle(), focused), content, m.mainPosition(), layout.right, bodyHeight, focused))
 	}
 	body := lipgloss.JoinHorizontal(lipgloss.Top, sides...)
-	return strings.Join([]string{fitBlock(body, width, bodyHeight), fitBlock(m.renderFooter(width), width, footerRows)}, "\n")
+	screen := strings.Join([]string{fitBlock(body, width, bodyHeight), fitBlock(m.renderFooter(width), width, footerRows)}, "\n")
+	if m.mode == modeModelChoice {
+		// Beside the list, so its changes are seen.
+		left, room := layout.left, layout.right
+		if room < 60 {
+			left, room = 0, width
+		}
+		return overlay(screen, m.renderModelChoice(room, bodyHeight), left, room, bodyHeight)
+	}
+	return screen
 }
 
 func (m *app) renderBlock(index, width, height int) string {
@@ -2670,7 +2716,7 @@ func (m *app) renderBlock(index, width, height int) string {
 	rows := itemDelegate{selected: item.selected, checks: item.selectable(), summary: true, blurred: !focused}
 	item.list.SetDelegate(rows)
 	item.list.SetSize(max(1, width-4), max(1, height-2))
-	return frame(m.blockTitle(index, item, focused), m.panelContent(item, rows, width), listPosition(&item.list), width, height, focused)
+	return frame(m.blockTitle(index, item, focused), m.panelContent(item, rows, width), join(listPosition(&item.list), m.hiddenNote(item)), width, height, focused)
 }
 
 // selectable reports whether an action of this pane works on marked rows.
@@ -2711,6 +2757,14 @@ func (m *app) blockTitle(index int, context *dashboardPanel, focused bool) strin
 		title += "  /" + context.list.FilterInput.Value()
 	}
 	return title
+}
+
+// hiddenNote says on the frame that the list is not the whole catalog.
+func (m *app) hiddenNote(item *dashboardPanel) string {
+	if count := m.standings.left(); item.definition.view == "physical" && count > 0 {
+		return fmt.Sprintf("%d hidden", count)
+	}
+	return ""
 }
 
 func (m *app) panelContent(item *dashboardPanel, rows itemDelegate, width int) string {
@@ -2834,7 +2888,7 @@ func (m *app) renderMainView() string {
 	case modeConfirm:
 		return lipgloss.JoinVertical(lipgloss.Left, errorStyle.Bold(true).Render(m.confirmTitle), "", "This change is applied to the daemon immediately.", "", keyLine("y / enter", "confirm"), keyLine("n / esc", "cancel"))
 	case modeHelp:
-		return lipgloss.JoinVertical(lipgloss.Left, boldStyle.Render("Keyboard map · GoBroom "+version), "", "h / l  previous / next block", "j / k  move inside active context", "[ / ]  previous / next tab", "enter  open the row · a provider opens its connections", "esc    return to parent view", "space  mark a model for the next action", "1–6    focus a block · 0 main view", "J / K  scroll the main view from a left block (also PgUp/PgDn, ctrl+u/d)", ", / .  previous / next page of the left block", "mouse  wheel scrolls the pane under the pointer · click focuses", "/      filter this context · n/N next match", "f      create Physical from discovered routes / cycle fidelity in picker", "m      edit Physical sources or Combo members", "x      explain effective route order", "c      compose selected Physical models", "p      toggle exposure inline", "s      order Physical models for another need: Code, General", "v      details of the selected row, such as why a model has its tier", "*      pin a Physical model to the top / release it", "n/e/d  new / edit / delete", "t      test provider /models and import", "r      refresh current tab", "R      reconcile catalog and download model leaderboards", "+ / _  cycle screen layout · H/L horizontal scroll", ":      command palette", "q      quit", "", muted.Render("Each tab retains its cursor, filter and selection."))
+		return lipgloss.JoinVertical(lipgloss.Left, boldStyle.Render("Keyboard map · GoBroom "+version), "", "h / l  previous / next block", "j / k  move inside active context", "[ / ]  previous / next tab", "enter  open the row · a provider opens its connections", "esc    return to parent view", "space  mark a model for the next action", "1–6    focus a block · 0 main view", "J / K  scroll the main view from a left block (also PgUp/PgDn, ctrl+u/d)", ", / .  previous / next page of the left block", "mouse  wheel scrolls the pane under the pointer · click focuses", "/      filter this context · n/N next match", "f      create Physical from discovered routes / cycle fidelity in picker", "m      edit Physical sources or Combo members", "x      explain effective route order", "c      compose selected Physical models", "p      toggle exposure inline", "s      choose the task and the cost of the Physical models shown", "v      details of the selected row, such as its score and cost", "*      pin a Physical model to the top / release it", "n/e/d  new / edit / delete", "t      test provider /models and import", "r      read the current tab again · changes also arrive by themselves", "R      reconcile catalog and download model leaderboards", "+ / _  cycle screen layout · H/L horizontal scroll", ":      command palette", "q      quit", "", muted.Render("Each tab retains its cursor, filter and selection."))
 	default:
 		if m.mode == modeCommand {
 			message := m.command.View()

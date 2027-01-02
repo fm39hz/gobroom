@@ -18,11 +18,12 @@ func Call[P, R any](ctx context.Context, path string, method Method[P, R], input
 	if err != nil {
 		return result, err
 	}
-	response, err := Do(ctx, path, Request{Method: method.Name(), Params: params})
+	raw, err := Fetch(ctx, path, Request{Method: method.Name(), Params: params})
 	if err != nil {
 		return result, err
 	}
-	return DecodeResult(method, response)
+	err = json.Unmarshal(raw, &result)
+	return result, err
 }
 
 // DecodeResult binds a raw response to the result type of its method.
@@ -38,25 +39,57 @@ func DecodeResult[P, R any](_ Method[P, R], response Response) (R, error) {
 // Do sends one envelope as is. Use it only where the method is chosen at run
 // time; a refusal is returned as *Error.
 func Do(ctx context.Context, path string, request Request) (Response, error) {
-	if err := ctx.Err(); err != nil {
-		return Response{}, err
-	}
-	payload, err := json.Marshal(request)
+	httpRequest, err := envelopeRequest(ctx, request)
 	if err != nil {
 		return Response{}, err
 	}
-	if len(payload) > MaxMessageBytes {
-		return Response{}, fmt.Errorf("IPC request exceeds size limit")
-	}
-	httpRequest, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://gobroom.local"+EndpointPath, bytes.NewReader(payload))
-	if err != nil {
-		return Response{}, err
-	}
-	httpRequest.Header.Set("Content-Type", "application/json")
 	return callRequest(ctx, path, httpRequest, request.Method)
 }
 
+// Fetch is Do for callers that decode the result themselves. Lists can be over
+// a megabyte, so the result is passed on as the daemon wrote it.
+func Fetch(ctx context.Context, path string, request Request) (json.RawMessage, error) {
+	httpRequest, err := envelopeRequest(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+	var result json.RawMessage
+	_, err = callInto(ctx, path, httpRequest, request.Method, &result)
+	if err == nil && len(result) == 0 {
+		// An empty list is null on the wire, which leaves a pointer untouched.
+		result = json.RawMessage("null")
+	}
+	return result, err
+}
+
+func envelopeRequest(ctx context.Context, request Request) (*http.Request, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	payload, err := json.Marshal(request)
+	if err != nil {
+		return nil, err
+	}
+	if len(payload) > MaxMessageBytes {
+		return nil, fmt.Errorf("IPC request exceeds size limit")
+	}
+	httpRequest, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://gobroom.local"+EndpointPath, bytes.NewReader(payload))
+	if err != nil {
+		return nil, err
+	}
+	httpRequest.Header.Set("Content-Type", "application/json")
+	return httpRequest, nil
+}
+
 func callRequest(ctx context.Context, path string, httpRequest *http.Request, method string) (Response, error) {
+	var result any
+	response, err := callInto(ctx, path, httpRequest, method, &result)
+	response.Result = result
+	return response, err
+}
+
+// callInto decodes the result into target, a pointer.
+func callInto(ctx context.Context, path string, httpRequest *http.Request, method string, target any) (Response, error) {
 	var dialer net.Dialer
 	transport := &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -80,8 +113,9 @@ func callRequest(ctx context.Context, path string, httpRequest *http.Request, me
 	}
 	defer httpResponse.Body.Close()
 	limited := &io.LimitedReader{R: httpResponse.Body, N: MaxMessageBytes + 1}
-	var response Response
+	response := Response{Result: target}
 	decodeErr := DecodeEnvelope(limited, &response)
+	response.Result = nil
 	if ctx.Err() != nil {
 		return Response{}, ctx.Err()
 	}

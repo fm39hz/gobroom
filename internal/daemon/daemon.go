@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/fm39hz/gobroom/internal/access"
 	"github.com/fm39hz/gobroom/internal/api"
 	"github.com/fm39hz/gobroom/internal/artifacts"
 	"github.com/fm39hz/gobroom/internal/control"
@@ -79,6 +80,7 @@ type Daemon struct {
 	networks                  *netpolicy.Manager
 	networkMu                 sync.RWMutex
 	rankingSources            []ranking.Source // nil selects the builtin ones
+	accountReaders            []access.Reader  // nil uses the built-in ones
 	providerBindings          map[string]provider.RuntimeBinding
 	providerRegistry          *provider.RuntimeRegistry
 	providerCatalog           []provider.DefinitionMetadata
@@ -114,6 +116,11 @@ type Daemon struct {
 	stop                      func(context.Context) error
 	stopErr                   error
 	sessionPersistenceFailure func() error
+	events                    eventHub
+	background                sync.WaitGroup // work that outlives the call that asked for it
+	standingsMu               sync.Mutex
+	standingsRun              *standingsRun
+	standingsTried            time.Time // last background download of leaderboards
 }
 
 func (d *Daemon) appendLog(level, message string) {
@@ -157,6 +164,15 @@ func (d *Daemon) appendAccessLog(entry api.AccessLogRecord) {
 	slog.Log(context.Background(), logLevel, record.Message, fields...)
 }
 
+// publishQuota announces quota evidence. Running out also changes what a model
+// says about its cost.
+func (d *Daemon) publishQuota(snapshot quota.Snapshot) {
+	d.events.publish(control.TopicQuota)
+	if snapshot.Exhausted(time.Now()) {
+		d.events.publish(control.TopicStandings)
+	}
+}
+
 // appendRouteFailure records why a route failed as it happens: a later success
 // clears the route's health, and with it the only other copy of the reason.
 func (d *Daemon) appendRouteFailure(ctx context.Context, failure kernel.RouteFailure) {
@@ -185,6 +201,7 @@ func (d *Daemon) appendRouteFailure(ctx context.Context, failure kernel.RouteFai
 }
 
 func (d *Daemon) storeLog(record LogRecord) {
+	defer d.events.publish(control.TopicLogs)
 	d.logMu.Lock()
 	defer d.logMu.Unlock()
 	d.logs = append(d.logs, record)
@@ -418,6 +435,7 @@ func (d *Daemon) Start(ctx context.Context) error {
 	})
 	d.quotaPersistence = quotaPersistence
 	d.policy.SetOutcomeQuotaObserver(func(snapshot quota.Snapshot) {
+		d.publishQuota(snapshot)
 		if !quotaPersistence.Enqueue(snapshot) {
 			d.appendLog("warn", "quota evidence was not queued (queue full or configuration reset in progress)")
 		}
@@ -497,6 +515,7 @@ func (d *Daemon) Start(ctx context.Context) error {
 			if !accepted {
 				return
 			}
+			d.publishQuota(resolved)
 			if !quotaPersistence.Enqueue(resolved) {
 				d.appendLog("warn", "opportunistic quota snapshot was not queued (queue full or configuration reset in progress)")
 			}
@@ -526,6 +545,7 @@ func (d *Daemon) Start(ctx context.Context) error {
 				if !accepted {
 					return
 				}
+				d.publishQuota(resolved)
 				if !quotaPersistence.Enqueue(resolved) {
 					d.appendLog("warn", "quota poll snapshot was not queued (queue full or configuration reset in progress)")
 				}
@@ -549,6 +569,7 @@ func (d *Daemon) Start(ctx context.Context) error {
 		healthQueue.Run()
 	}()
 	d.policy.Health.SetObserver(func(route kernel.Route, state runtimehealth.RouteHealth) {
+		d.events.publish(control.TopicHealth)
 		if !healthQueue.Enqueue(runtimehealth.HealthObservation{Route: route, State: state}) {
 			slog.Error("health state queue rejected observation", "scope", state.LastScope, "route", route.ID)
 		}
@@ -631,7 +652,7 @@ func (d *Daemon) Start(ctx context.Context) error {
 	usageCtx, cancelUsage := context.WithCancelCause(context.Background())
 	usageDone := make(chan error, 1)
 	engine := d.kernel
-	worker := &usageworker.Worker{Store: s, Events: engine.Events, OnFailure: func() {
+	worker := &usageworker.Worker{Store: s, Events: engine.Events, OnSaved: func() { d.events.publish(control.TopicUsage) }, OnFailure: func() {
 		d.appendLog("error", "usage persistence incomplete; inspect storage and persistence counters")
 	}}
 	d.usageWorker = worker
@@ -643,6 +664,7 @@ func (d *Daemon) Start(ctx context.Context) error {
 	go func() {
 		usageDone <- worker.Run(usageCtx)
 	}()
+	d.background.Go(func() { d.runBackgroundRefresh(ctx) })
 	sessionDone := make(chan struct{})
 	go func() {
 		defer close(sessionDone)
@@ -651,6 +673,7 @@ func (d *Daemon) Start(ctx context.Context) error {
 
 	d.stop = func(stopCtx context.Context) error {
 		cancel()
+		d.background.Wait()
 		<-retentionDone
 		d.cancelAuthorizationSessions()
 		d.authWG.Wait()
@@ -688,6 +711,7 @@ func (d *Daemon) Start(ctx context.Context) error {
 
 	d.ipc = NewIPCServer(d.config.IPCPath, d.handleIPC)
 	d.ipc.operationProbe = d.serveOperationProbe
+	d.ipc.events = d.serveEvents
 	d.ipc.afterReply = func(request IPCRequest, response IPCResponse) {
 		if request.Method == "shutdown" && response.OK {
 			go d.Stop(context.Background())

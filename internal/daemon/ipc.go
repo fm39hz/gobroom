@@ -19,6 +19,7 @@ type IPCServer struct {
 	handler        IPCHandler
 	afterReply     func(IPCRequest, IPCResponse)
 	operationProbe http.HandlerFunc
+	events         http.HandlerFunc
 	mu             sync.Mutex
 	run            *ipcRun
 }
@@ -73,6 +74,9 @@ func (s *IPCServer) startLocked(ctx context.Context, socket *ipcSocket, ownsSock
 	mux.HandleFunc("POST "+control.EndpointPath, s.serveRequest)
 	if s.operationProbe != nil {
 		mux.HandleFunc("POST "+control.OperationProbePath, s.operationProbe)
+	}
+	if s.events != nil {
+		mux.HandleFunc("GET "+control.EventsPath, s.events)
 	}
 	s.run = newIPCRun(ctx, socket, ownsSocket, mux)
 	return nil

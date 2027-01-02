@@ -19,7 +19,7 @@ func (m *app) layout() frameLayout {
 	width := max(1, m.width)
 	half := m.screenMode == 1 && width >= 70
 	switch {
-	case m.mode != modeBrowse && m.network == nil:
+	case m.mode != modeBrowse && m.mode != modeModelChoice && m.network == nil:
 		return frameLayout{right: width}
 	case m.screenMode == 2 || width < 90 && !half:
 		if m.focus == focusMain {
@@ -134,6 +134,9 @@ func (m *app) overMain(mouse tea.Mouse) bool {
 
 // mouseWheel scrolls the pane under the pointer. Focus never moves.
 func (m *app) mouseWheel(mouse tea.Mouse) {
+	if m.mode == modeModelChoice {
+		return
+	}
 	lines := wheelStep
 	switch mouse.Button {
 	case tea.MouseWheelDown:

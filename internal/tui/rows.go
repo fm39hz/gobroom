@@ -32,7 +32,7 @@ type (
 type entry struct {
 	inUse                                 bool // exposed or referenced by a Combo
 	pinned                                bool
-	mark                                  string // one cell before the title, such as a tier
+	mark                                  string // before the title, such as a score
 	key, title, summary, detail, parentID string
 	styled                                string // detail with its styles; empty when it has none
 	filterValue                           string
@@ -67,7 +67,7 @@ type builtWorkspace struct {
 	inputs [4]json.RawMessage
 	nodes  []providerNode
 	epoch  int
-	need   int
+	choice modelChoice
 	result modelWorkspace
 }
 
@@ -83,7 +83,7 @@ func (b *builtWorkspace) holds(inputs [4]json.RawMessage, c modelWorkspaceClient
 			return false
 		}
 	}
-	return sameSlice(b.nodes, c.providers) && b.epoch == c.standings.epoch && b.need == c.standings.need
+	return sameSlice(b.nodes, c.providers) && b.epoch == c.standings.epoch && b.choice == c.standings.choice
 }
 
 func (e entry) memberReference() modelReference {
@@ -116,7 +116,7 @@ func (c modelWorkspaceClient) Build(discoveredJSON, physicalJSON, comboJSON json
 		if err != nil {
 			return modelWorkspace{}, err
 		}
-		*c.last = builtWorkspace{inputs: inputs, nodes: c.providers, epoch: c.standings.epoch, need: c.standings.need, result: result}
+		*c.last = builtWorkspace{inputs: inputs, nodes: c.providers, epoch: c.standings.epoch, choice: c.standings.choice, result: result}
 	}
 	built := c.last.result
 	return modelWorkspace{Discovered: slices.Clone(built.Discovered), Physical: slices.Clone(built.Physical), Combos: slices.Clone(built.Combos)}, nil

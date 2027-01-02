@@ -48,6 +48,8 @@ flowchart LR
   model list, limits and network profile.
 - **Models by identity.** Routes to the same model are grouped automatically, and
   provider prefixes stay out of the names your tools use.
+- **Cost in view.** Models are listed by ability or by what they cost on your
+  accounts; ones you cannot use are left out.
 - **Role models.** Build `junior` or `tech-lead` from an ordered list of models
   and choose how to move through it: fallback, rotation or weights.
 - **Routing from evidence.** Tools, modalities, context size and reasoning are

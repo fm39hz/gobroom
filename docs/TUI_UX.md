@@ -169,17 +169,37 @@ it is not a separate raw-route management workflow. No routine per-ID import
 picker or manual grouping-suggestion step is part of onboarding.
 
 `R` also downloads the public leaderboards that order the Physical list. The
-download runs beside other work, reports in the status line and never closes a
-form. Nothing else in the TUI contacts a ranking site.
+daemon does the work and keeps them fresh afterwards, so closing the TUI stops
+nothing.
 
 ### Order of the Physical list
 
-The tab title names the need the list is ordered for, such as `Physical ↓Code`.
-Each row starts with its tier `S A B C`, `★` for a pinned model or `–` for an
-unrated one. `s` switches the need, `*` pins or releases the selected model and
-`v` opens its details with every board behind the tier. Combo candidates use the
-same order. Before the first download, pinned models and models in use come
-first. The rules are in [PHYSICAL_MODELS](PHYSICAL_MODELS.md).
+`s` opens one popup with two tabs that do not depend on each other:
+
+| Tab | Chooses |
+|---|---|
+| Task | what the models are for: code, writing, vision and so on |
+| Cost | which ones may appear (free, in a plan, paid, unknown price, unusable), a price limit, and whether the cheapest come first |
+
+The list beside the popup follows every change. `Enter` keeps the choice, also
+for the next start; `Esc` undoes it. It is stored per user in
+`gobroom/tui.json` under the user configuration directory.
+
+The tab title names the order, such as `Physical ↓Code` or `Physical ↓Cost`.
+Each row starts with its score out of 100, `★` for a pinned model or `–` for an
+unrated one, followed by the cost: `free`, `in plan`, a price such as `$1.4/4.4`
+(USD per million input/output tokens) or `price unknown`. The frame counts the
+models left out. `*` pins or releases a model. `v` shows every leaderboard behind
+the score, the scores for other tasks and the cost of every route with its
+reason. Combo candidates use the same order. The rules are in
+[PHYSICAL_MODELS](PHYSICAL_MODELS.md).
+
+### Live data
+
+The daemon announces what changed and the TUI reads only that, and only when it
+is on screen. Requests, health, quota, logs and models therefore update without
+a key. An update keeps the cursor, the filter and the status line. When the
+daemon goes away the rows stay and the TUI reconnects by itself.
 
 ## Physical workspace
 

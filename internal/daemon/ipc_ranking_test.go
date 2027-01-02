@@ -52,7 +52,7 @@ func TestStandingsKeepEarlierDataAndNeverTouchRouting(t *testing.T) {
 	if err != nil || refresh.Sources[0].Boards != 1 || refresh.Sources[1].Error != "offline" {
 		t.Fatalf("refresh = %+v, %v; one failing source must not stop the other", refresh, err)
 	}
-	if code := standing("glm-5.3").Needs["code"]; code.Tier != "S" || code.Position != 1 {
+	if code := standing("glm-5.3").Needs["code"]; code.Score() != 100 || code.Position != 1 {
 		t.Errorf("glm-5.3 stands at %+v", code)
 	}
 	if _, err := d.controlPhysicalModelsPin(t.Context(), control.PinParams{ID: "aion-3.5", Pinned: true}); err != nil {
@@ -69,7 +69,7 @@ func TestStandingsKeepEarlierDataAndNeverTouchRouting(t *testing.T) {
 	if _, err := d.controlPhysicalModelsRefreshStandings(t.Context(), control.None{}); control.CodeOf(err) != control.CodeUnavailable {
 		t.Errorf("refresh without any source gave %v", err)
 	}
-	if standing("glm-5.3").Needs["code"].Tier != "S" {
+	if standing("glm-5.3").Needs["code"].Score() != 100 {
 		t.Error("a failed refresh dropped the earlier ranking")
 	}
 	if now := d.server.Control().Snapshot().Version; now != version {

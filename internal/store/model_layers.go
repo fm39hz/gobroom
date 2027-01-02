@@ -212,53 +212,59 @@ WHERE m.provider_node_id IS NOT NULL AND m.kind IN ('discovered','custom')`
 	return result, nil
 }
 
+type physicalModelReader interface {
+	QueryRow(query string, args ...any) *sql.Row
+	Query(query string, args ...any) (*sql.Rows, error)
+}
+
 func (s *Store) PhysicalModels() ([]PhysicalModel, error) {
-	rows, err := s.DB.Query(`SELECT id,name,identity_json,reasoning_json,loss_policy_json,allow_compatible_sources,allow_dynamic_sources,policy_json,capabilities_json,limits_json,discoverable,enabled FROM physical_models WHERE enabled=1 ORDER BY name`)
+	return readPhysicalModels(s.DB, `WHERE enabled=1`)
+}
+
+const physicalColumns = `SELECT id,name,identity_json,reasoning_json,loss_policy_json,allow_compatible_sources,allow_dynamic_sources,policy_json,capabilities_json,limits_json,discoverable,enabled FROM physical_models `
+
+// readPhysicalModels reads many models with two queries, however many there are.
+func readPhysicalModels(reader physicalModelReader, where string) ([]PhysicalModel, error) {
+	sources, err := allPhysicalSources(reader)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := reader.Query(physicalColumns + where + ` ORDER BY name`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var result []PhysicalModel
 	for rows.Next() {
-		var item PhysicalModel
-		var identity, reasoning, lossPolicy, policy, caps, limits string
-		var allowCompatible, allowDynamic int
-		var discoverable, enabled int
-		if err := rows.Scan(&item.ID, &item.Name, &identity, &reasoning, &lossPolicy, &allowCompatible, &allowDynamic, &policy, &caps, &limits, &discoverable, &enabled); err != nil {
-			return nil, err
-		}
-		if err := decodeJSON(policy, &item.Policy); err != nil {
-			return nil, fmt.Errorf("physical model %q policy: %w", item.Name, err)
-		}
-		if err := decodeJSON(identity, &item.Identity); err != nil {
-			return nil, fmt.Errorf("physical model %q identity: %w", item.Name, err)
-		}
-		if err := decodeJSON(reasoning, &item.Reasoning); err != nil {
-			return nil, fmt.Errorf("physical model %q reasoning: %w", item.Name, err)
-		}
-		if err := decodeJSON(lossPolicy, &item.LossPolicy); err != nil {
-			return nil, fmt.Errorf("physical model %q loss policy: %w", item.Name, err)
-		}
-		if err := decodeJSON(caps, &item.Profile); err != nil {
-			return nil, fmt.Errorf("physical model %q profile: %w", item.Name, err)
-		}
-		if err := decodeJSON(limits, &item.Limits); err != nil {
-			return nil, fmt.Errorf("physical model %q limits: %w", item.Name, err)
-		}
-		item.Discoverable, item.Enabled = discoverable != 0, enabled != 0
-		item.AllowCompatibleSources, item.AllowDynamicSources = allowCompatible != 0, allowDynamic != 0
-		item.Sources, err = s.physicalSources(item.Name)
+		item, err := scanPhysicalModel(rows)
 		if err != nil {
 			return nil, err
 		}
+		item.Sources = sources[item.Name]
 		result = append(result, item)
 	}
 	return result, rows.Err()
 }
 
-type physicalModelReader interface {
-	QueryRow(query string, args ...any) *sql.Row
-	Query(query string, args ...any) (*sql.Rows, error)
+func allPhysicalSources(reader physicalModelReader) (map[string][]RouteReference, error) {
+	rows, err := reader.Query(`SELECT physical_name,route_id,fidelity,evidence_json FROM physical_model_sources ORDER BY physical_name,position`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := map[string][]RouteReference{}
+	for rows.Next() {
+		var item RouteReference
+		var model, evidence string
+		if err := rows.Scan(&model, &item.RouteID, &item.Fidelity, &evidence); err != nil {
+			return nil, err
+		}
+		if err := decodeJSON(evidence, &item.Evidence); err != nil {
+			return nil, err
+		}
+		result[model] = append(result[model], item)
+	}
+	return result, rows.Err()
 }
 
 func (s *Store) PhysicalModel(name string) (PhysicalModel, error) {
@@ -266,40 +272,43 @@ func (s *Store) PhysicalModel(name string) (PhysicalModel, error) {
 }
 
 func readPhysicalModel(reader physicalModelReader, name string) (PhysicalModel, error) {
-	var item PhysicalModel
-	var identity, reasoning, lossPolicy, policy, caps, limits string
-	var discoverable, enabled int
-	var allowCompatible, allowDynamic int
-	err := reader.QueryRow(`SELECT id,name,identity_json,reasoning_json,loss_policy_json,allow_compatible_sources,allow_dynamic_sources,policy_json,capabilities_json,limits_json,discoverable,enabled FROM physical_models WHERE name=? OR id=?`, name, name).Scan(&item.ID, &item.Name, &identity, &reasoning, &lossPolicy, &allowCompatible, &allowDynamic, &policy, &caps, &limits, &discoverable, &enabled)
+	item, err := scanPhysicalModel(reader.QueryRow(physicalColumns+`WHERE name=? OR id=?`, name, name))
 	if err != nil {
 		return item, err
 	}
-	if err := decodeJSON(policy, &item.Policy); err != nil {
-		return item, fmt.Errorf("physical model %q policy: %w", name, err)
-	}
-	if err := decodeJSON(identity, &item.Identity); err != nil {
-		return item, fmt.Errorf("physical model %q identity: %w", name, err)
-	}
-	if err := decodeJSON(reasoning, &item.Reasoning); err != nil {
-		return item, fmt.Errorf("physical model %q reasoning: %w", name, err)
-	}
-	if err := decodeJSON(lossPolicy, &item.LossPolicy); err != nil {
-		return item, fmt.Errorf("physical model %q loss policy: %w", name, err)
-	}
-	if err := decodeJSON(caps, &item.Profile); err != nil {
-		return item, fmt.Errorf("physical model %q profile: %w", name, err)
-	}
-	if err := decodeJSON(limits, &item.Limits); err != nil {
-		return item, fmt.Errorf("physical model %q limits: %w", name, err)
-	}
-	item.Discoverable, item.Enabled = discoverable != 0, enabled != 0
-	item.AllowCompatibleSources, item.AllowDynamicSources = allowCompatible != 0, allowDynamic != 0
 	item.Sources, err = physicalSources(reader, item.Name)
 	return item, err
 }
 
-func (s *Store) physicalSources(name string) ([]RouteReference, error) {
-	return physicalSources(s.DB, name)
+func scanPhysicalModel(row interface{ Scan(...any) error }) (PhysicalModel, error) {
+	var item PhysicalModel
+	var identity, reasoning, lossPolicy, policy, caps, limits string
+	var discoverable, enabled int
+	var allowCompatible, allowDynamic int
+	if err := row.Scan(&item.ID, &item.Name, &identity, &reasoning, &lossPolicy, &allowCompatible, &allowDynamic, &policy, &caps, &limits, &discoverable, &enabled); err != nil {
+		return item, err
+	}
+	if err := decodeJSON(policy, &item.Policy); err != nil {
+		return item, fmt.Errorf("physical model %q policy: %w", item.Name, err)
+	}
+	if err := decodeJSON(identity, &item.Identity); err != nil {
+		return item, fmt.Errorf("physical model %q identity: %w", item.Name, err)
+	}
+	if err := decodeJSON(reasoning, &item.Reasoning); err != nil {
+		return item, fmt.Errorf("physical model %q reasoning: %w", item.Name, err)
+	}
+	if err := decodeJSON(lossPolicy, &item.LossPolicy); err != nil {
+		return item, fmt.Errorf("physical model %q loss policy: %w", item.Name, err)
+	}
+	if err := decodeJSON(caps, &item.Profile); err != nil {
+		return item, fmt.Errorf("physical model %q profile: %w", item.Name, err)
+	}
+	if err := decodeJSON(limits, &item.Limits); err != nil {
+		return item, fmt.Errorf("physical model %q limits: %w", item.Name, err)
+	}
+	item.Discoverable, item.Enabled = discoverable != 0, enabled != 0
+	item.AllowCompatibleSources, item.AllowDynamicSources = allowCompatible != 0, allowDynamic != 0
+	return item, nil
 }
 
 func physicalSources(reader physicalModelReader, name string) ([]RouteReference, error) {

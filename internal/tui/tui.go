@@ -1,6 +1,11 @@
 package tui
 
-import tea "charm.land/bubbletea/v2"
+import (
+	"os"
+	"path/filepath"
+
+	tea "charm.land/bubbletea/v2"
+)
 
 var version = "dev"
 
@@ -11,6 +16,10 @@ func Run(ipcPath, appVersion string) error {
 		version = appVersion
 	}
 	model := newApp(ipcPath)
+	if directory, err := os.UserConfigDir(); err == nil {
+		model.choiceFile = filepath.Join(directory, "gobroom", "tui.json")
+		model.standings.choice = loadModelChoice(model.choiceFile)
+	}
 	defer model.discardSetupInput()
 	_, err := tea.NewProgram(model).Run()
 	return err

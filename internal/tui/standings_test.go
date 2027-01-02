@@ -10,11 +10,11 @@ import (
 	"github.com/fm39hz/gobroom/internal/control"
 )
 
-const standingsFixture = `{"needs":[{"id":"code","label":"Code"},{"id":"general","label":"General"}],
- "boards":[{"id":"arena-webdev","label":"Arena WebDev","need":"code","attribution":"Arena, CC BY 4.0","publishedAt":"2026-12-28","leader":"Top","leaderValue":1933,"models":9}],
+const standingsFixture = `{"needs":[{"id":"code","label":"Code","boards":["arena-webdev"]},{"id":"general","label":"General"}],
+ "boards":[{"id":"arena-webdev","label":"Arena WebDev","attribution":"Arena, CC BY 4.0","publishedAt":"2026-12-28","leader":"Top","leaderValue":1933,"models":9}],
  "models":[
   {"id":"p1","name":"aion","chat":true,"needs":{"code":{"position":3},"general":{"position":3}}},
-  {"id":"p2","name":"glm","chat":true,"needs":{"code":{"position":2,"tier":"A","closeness":0.6,"evidence":[{"board":"arena-webdev","ratedAs":"GLM (Max)","value":1753,"closeness":0.6}]},"general":{"position":2,"tier":"S"}}},
+  {"id":"p2","name":"glm","chat":true,"needs":{"code":{"position":2,"closeness":0.6,"evidence":[{"board":"arena-webdev","ratedAs":"GLM (Max)","value":1753,"closeness":0.6}]},"general":{"position":2,"closeness":1,"evidence":[{"board":"arena-text","ratedAs":"GLM","value":1500,"closeness":1}]}}},
   {"id":"p3","name":"painter","chat":false,"needs":{"code":{"position":4},"general":{"position":4}}},
   {"id":"p4","name":"zeta","chat":true,"pinned":true,"needs":{"code":{"position":1},"general":{"position":1}}}]}`
 
@@ -32,6 +32,23 @@ func rankedApp(t *testing.T) *app {
 	return m
 }
 
+func pressKeys(m *app, keys ...string) {
+	for _, name := range keys {
+		code, text := rune(name[0]), name
+		switch name {
+		case "tab":
+			code, text = tea.KeyTab, ""
+		case "esc":
+			code, text = tea.KeyEscape, ""
+		case "enter":
+			code, text = tea.KeyEnter, ""
+		case "space":
+			code, text = tea.KeySpace, " "
+		}
+		m.Update(tea.KeyPressMsg{Code: code, Text: text})
+	}
+}
+
 func rowNames(m *app) string {
 	names := []string{}
 	for _, item := range m.active().items {
@@ -45,12 +62,13 @@ func TestPhysicalListFollowsTheRankingOfTheChosenNeed(t *testing.T) {
 	if got := rowNames(m); !strings.HasPrefix(got, "aion, ") { // in use, and no ranking yet
 		t.Fatalf("unranked list: %s", got)
 	}
-	m.Update(tea.KeyPressMsg{Code: 's', Text: "s"})
-	if !strings.Contains(m.status, "R downloads") {
-		t.Errorf("status without a ranking: %q", m.status)
+	pressKeys(m, "s", "tab")
+	if view := m.View().Content; !strings.Contains(view, "press R to download") {
+		t.Errorf("the popup does not say how to get scores:\n%s", view)
 	}
+	pressKeys(m, "esc")
 	m.Update(fetchMsg{section: sectionStandings, result: json.RawMessage(standingsFixture)})
-	if got, want := rowNames(m), "★ zeta, A glm, – aion, painter, brand-new"; got != want {
+	if got, want := rowNames(m), "★ zeta, 60 glm, – aion, painter, brand-new"; got != want {
 		t.Errorf("code order: %s, want %s", got, want)
 	}
 	if m.selectedEntry().title != "zeta" {
@@ -59,13 +77,13 @@ func TestPhysicalListFollowsTheRankingOfTheChosenNeed(t *testing.T) {
 	if view := m.View().Content; !strings.Contains(view, "Physical ↓Code") || !strings.Contains(view, "★ zeta") {
 		t.Errorf("the pane does not say how it is ordered:\n%s", view)
 	}
-	m.Update(tea.KeyPressMsg{Code: 's', Text: "s"})
-	if got := rowNames(m); !strings.HasPrefix(got, "★ zeta, S glm") {
+	pressKeys(m, "s", "j", "enter")
+	if got := rowNames(m); !strings.HasPrefix(got, "★ zeta, 100 glm") {
 		t.Errorf("general order: %s", got)
 	}
 	// A failed load leaves the list as it is.
 	m.Update(fetchMsg{section: sectionStandings, err: &control.Error{Code: control.CodeUnavailable, Message: "down"}})
-	if m.active().err != "" || !strings.HasPrefix(rowNames(m), "★ zeta, S glm") {
+	if m.active().err != "" || !strings.HasPrefix(rowNames(m), "★ zeta, 100 glm") {
 		t.Errorf("a failed ranking load changed the list: %s %s", m.active().err, rowNames(m))
 	}
 }
@@ -78,7 +96,7 @@ func TestRankingIsExplainedWithItsSources(t *testing.T) {
 		detail[item.title] = item.detail
 	}
 	for name, parts := range map[string][]string{
-		"glm":     {"tier A", "Arena WebDev       1753 of 1933 · GLM (Max)", "Arena, CC BY 4.0 · 2026-12-28"},
+		"glm":     {"60 of 100 · one leaderboard", "General    100 of 100", "Arena WebDev           1753 of 1933 · GLM (Max)", "Arena, CC BY 4.0 · 2026-12-28"},
 		"aion":    {"Code       unrated"},
 		"painter": {"Not a chat model"},
 		"zeta":    {"Pinned to the top by you"},
@@ -135,7 +153,7 @@ func TestListRowDetailsExplainTheRankingAndReturnToTheList(t *testing.T) {
 	m.syncDetail()
 	m.Update(tea.KeyPressMsg{Code: 'v', Text: "v"})
 	if view := m.View().Content; !strings.Contains(view, "1753 of 1933") {
-		t.Errorf("v does not explain the tier of glm:\n%s", view)
+		t.Errorf("v does not explain the score of glm:\n%s", view)
 	}
 	m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	if m.focus != focusDashboard || m.workspace.details || m.selectedEntry().title != "glm" {

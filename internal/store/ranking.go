@@ -26,13 +26,35 @@ func (s *Store) SaveRankingSnapshot(snapshot ranking.Snapshot) error {
 	if err != nil {
 		return err
 	}
+	defer s.forgetRankings()
 	_, err = s.DB.Exec(`INSERT INTO ranking_snapshots(source,snapshot_json,fetched_at) VALUES(?,?,?)
 		ON CONFLICT(source) DO UPDATE SET snapshot_json=excluded.snapshot_json, fetched_at=excluded.fetched_at`,
 		snapshot.Source, string(encoded), snapshot.FetchedAt.Format("2006-01-02T15:04:05Z07:00"))
 	return err
 }
 
+func (s *Store) forgetRankings() {
+	s.rankingMu.Lock()
+	defer s.rankingMu.Unlock()
+	s.rankings = nil
+}
+
+// RankingSnapshots returns what every source said last. The result is shared
+// and must not be changed: decoding whole leaderboards for each reader is slow.
 func (s *Store) RankingSnapshots() ([]ranking.Snapshot, error) {
+	s.rankingMu.Lock()
+	defer s.rankingMu.Unlock()
+	if s.rankings == nil {
+		snapshots, err := s.readRankingSnapshots()
+		if err != nil {
+			return nil, err
+		}
+		s.rankings = snapshots
+	}
+	return s.rankings, nil
+}
+
+func (s *Store) readRankingSnapshots() ([]ranking.Snapshot, error) {
 	rows, err := s.DB.Query(`SELECT source,snapshot_json FROM ranking_snapshots ORDER BY source`)
 	if err != nil {
 		return nil, err

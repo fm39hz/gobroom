@@ -142,6 +142,7 @@ func resourceCommands() []*cobra.Command {
 	createConn.Flags().StringVar(&newConnection.Name, "name", "", "connection name")
 	createConn.Flags().StringVar(&newConnection.CredentialType, "credential-type", "", "credential type (defaults from provider definition)")
 	createConn.Flags().StringVar(&newConnection.Secret, "secret", "", "credential secret")
+	createConn.Flags().StringVar(&newConnection.Billing, "billing", "", "how the account pays: free, free_models (only models priced at zero), plan or metered")
 	newConnection.Priority = createConn.Flags().Int("priority", 100, "selection priority, lowest first")
 	connections.AddCommand(createConn)
 	var connectionChanges control.UpdateConnectionInput
@@ -156,6 +157,7 @@ func resourceCommands() []*cobra.Command {
 	updateConn.Flags().StringVar(&connectionChanges.Name, "name", "", "connection name")
 	updateConn.Flags().StringVar(&connectionChanges.CredentialType, "credential-type", "", "credential type")
 	updateConn.Flags().StringVar(&connectionChanges.Secret, "secret", "", "new secret")
+	updateConn.Flags().StringVar(&connectionChanges.Billing, "billing", "", "how the account pays: auto, free, free_models (only models priced at zero), plan or metered")
 	updateConn.Flags().IntVar(&newPriority, "priority", 0, "selection priority, lowest first (omit to keep the current one)")
 	connections.AddCommand(updateConn)
 	connections.AddCommand(idCommand("delete", "delete connection", control.ConnectionsDelete, "id", &connID, byID))

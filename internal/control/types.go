@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/fm39hz/gobroom/internal/access"
 	"github.com/fm39hz/gobroom/internal/controlplane"
 	"github.com/fm39hz/gobroom/internal/discovery"
 	"github.com/fm39hz/gobroom/internal/extensions"
@@ -19,6 +20,14 @@ import (
 	"github.com/fm39hz/gobroom/internal/sessionpersistence"
 	"github.com/fm39hz/gobroom/internal/store"
 	"github.com/fm39hz/gobroom/internal/usage"
+)
+
+const (
+	AccessFree    = access.Free
+	AccessPlan    = access.Plan
+	AccessMetered = access.Metered
+	AccessUnknown = access.Unknown
+	AccessLocked  = access.Locked
 )
 
 // Resources owned by another package.
@@ -55,8 +64,12 @@ type (
 	ComboModel              = store.ComboModel
 	PhysicalReconcileResult = store.PhysicalReconcileResult
 	ModelStandings          = ranking.View
+	ModelAccess             = access.Summary
+	AccessClass             = access.Class
+	AccessPrice             = access.Price
 	ModelStanding           = ranking.Standing
 	NeedResult              = ranking.NeedResult
+	RankingNeed             = ranking.Need
 	RankingBoard            = ranking.Board
 	RankingEvidence         = ranking.Evidence
 	PhysicalSplitPreview    = store.PhysicalSplitPreviewInput
@@ -257,6 +270,14 @@ type (
 	}
 	StandingsRefresh struct {
 		Sources []StandingsSource `json:"sources"`
+		// Accounts lists the accounts whose provider can report a balance.
+		Accounts []AccountRefresh `json:"accounts,omitempty"`
+	}
+	AccountRefresh struct {
+		ConnectionID string         `json:"connectionId"`
+		Name         string         `json:"name"`
+		Report       *access.Report `json:"report,omitempty"`
+		Error        string         `json:"error,omitempty"`
 	}
 	StandingsSource struct {
 		ID     string `json:"id"`

@@ -26,39 +26,57 @@ func serve[P, R any](method control.Method[P, R], run func(*Daemon, context.Cont
 	}
 }
 
+// catalogTopics is what a change to providers, accounts or models can touch.
+var catalogTopics = []control.Topic{
+	control.TopicStatus, control.TopicProviders, control.TopicModels, control.TopicPhysical, control.TopicCombos,
+	control.TopicStandings, control.TopicHealth, control.TopicQuota,
+}
+
+// change binds a method that alters state and names what frontends must read
+// again. A failed change is announced too: it may have been stored in part.
+func change[P, R any](method control.Method[P, R], run func(*Daemon, context.Context, P) (R, error), topics ...control.Topic) {
+	serve(method, func(d *Daemon, ctx context.Context, input P) (R, error) {
+		defer d.events.publish(topics...)
+		return run(d, ctx, input)
+	})
+	announced[method.Name()] = topics
+}
+
+var announced = map[string][]control.Topic{}
+
 func init() {
 	serve(control.AuthSetupAdvance, (*Daemon).controlAuthSetupAdvance)
 	serve(control.AuthSetupCancel, (*Daemon).controlAuthSetupCancel)
 	serve(control.AuthSetupGet, (*Daemon).controlAuthSetupGet)
 	serve(control.AuthSetupStart, (*Daemon).controlAuthSetupStart)
-	serve(control.ComboModelsDelete, (*Daemon).controlComboModelsDelete)
+	change(control.ComboModelsDelete, (*Daemon).controlComboModelsDelete, control.TopicCombos, control.TopicStandings, control.TopicStatus)
 	serve(control.ComboModelsList, (*Daemon).controlComboModelsList)
-	serve(control.ComboModelsUpsert, (*Daemon).controlComboModelsUpsert)
+	change(control.ComboModelsUpsert, (*Daemon).controlComboModelsUpsert, control.TopicCombos, control.TopicStandings, control.TopicStatus)
 	serve(control.CompatibilityLossCeilingGet, (*Daemon).controlCompatibilityLossCeilingGet)
-	serve(control.CompatibilityLossCeilingSet, (*Daemon).controlCompatibilityLossCeilingSet)
-	serve(control.ConfigApply, (*Daemon).controlConfigApply)
+	change(control.CompatibilityLossCeilingSet, (*Daemon).controlCompatibilityLossCeilingSet, control.TopicStatus)
+	change(control.ConfigApply, (*Daemon).controlConfigApply, control.Topics...)
 	serve(control.ConfigDiff, (*Daemon).controlConfigDiff)
 	serve(control.ConfigExport, (*Daemon).controlConfigExport)
 	serve(control.ConfigValidate, (*Daemon).controlConfigValidate)
-	serve(control.ConnectionsCreate, (*Daemon).controlConnectionsCreate)
-	serve(control.ConnectionsDelete, (*Daemon).controlConnectionsDelete)
+	change(control.ConnectionsCreate, (*Daemon).controlConnectionsCreate, catalogTopics...)
+	change(control.ConnectionsDelete, (*Daemon).controlConnectionsDelete, catalogTopics...)
 	serve(control.ConnectionsList, (*Daemon).controlConnectionsList)
 	serve(control.ConnectionsPreviewModels, (*Daemon).controlConnectionsPreviewModels)
 	serve(control.ConnectionsTest, (*Daemon).controlConnectionsTest)
 	serve(control.ConnectionsTestInference, (*Daemon).controlConnectionsTestInference)
 	serve(control.ConnectionsTestOperation, (*Daemon).controlConnectionsTestOperation)
-	serve(control.ConnectionsUpdate, (*Daemon).controlConnectionsUpdate)
+	change(control.ConnectionsUpdate, (*Daemon).controlConnectionsUpdate, catalogTopics...)
 	serve(control.CredentialActivationGet, (*Daemon).controlCredentialActivationGet)
 	serve(control.CredentialActivationList, (*Daemon).controlCredentialActivationList)
-	serve(control.CredentialActivationRetry, (*Daemon).controlCredentialActivationRetry)
-	serve(control.CustomModelsDelete, (*Daemon).controlCustomModelsDelete)
-	serve(control.CustomModelsUpsert, (*Daemon).controlCustomModelsUpsert)
+	change(control.CredentialActivationRetry, (*Daemon).controlCredentialActivationRetry, catalogTopics...)
+	change(control.CustomModelsDelete, (*Daemon).controlCustomModelsDelete, catalogTopics...)
+	change(control.CustomModelsUpsert, (*Daemon).controlCustomModelsUpsert, catalogTopics...)
 	serve(control.DiscoveredModelsList, (*Daemon).controlDiscoveredModelsList)
 	serve(control.ExtensionsCatalog, (*Daemon).controlExtensionsCatalog)
 	serve(control.HealthList, (*Daemon).controlHealthList)
 	serve(control.LogsList, (*Daemon).controlLogsList)
 	serve(control.ModelsList, (*Daemon).controlModelsList)
-	serve(control.ModelsSetCapability, (*Daemon).controlModelsSetCapability)
+	change(control.ModelsSetCapability, (*Daemon).controlModelsSetCapability, catalogTopics...)
 	serve(control.NetworkAssignmentsClear, (*Daemon).controlNetworkAssignmentsClear)
 	serve(control.NetworkAssignmentsList, (*Daemon).controlNetworkAssignmentsList)
 	serve(control.NetworkAssignmentsSet, (*Daemon).controlNetworkAssignmentsSet)
@@ -72,35 +90,35 @@ func init() {
 	serve(control.NetworkQuotaGroupsUpsert, (*Daemon).controlNetworkQuotaGroupsUpsert)
 	serve(control.PersistenceRetry, (*Daemon).controlPersistenceRetry)
 	serve(control.PersistenceGet, (*Daemon).controlPersistenceGet)
-	serve(control.PhysicalModelsDelete, (*Daemon).controlPhysicalModelsDelete)
+	change(control.PhysicalModelsDelete, (*Daemon).controlPhysicalModelsDelete, catalogTopics...)
 	serve(control.PhysicalModelsList, (*Daemon).controlPhysicalModelsList)
-	serve(control.PhysicalModelsPin, (*Daemon).controlPhysicalModelsPin)
-	serve(control.PhysicalModelsReconcile, (*Daemon).controlPhysicalModelsReconcile)
+	change(control.PhysicalModelsPin, (*Daemon).controlPhysicalModelsPin, control.TopicStandings)
+	change(control.PhysicalModelsReconcile, (*Daemon).controlPhysicalModelsReconcile, catalogTopics...)
 	serve(control.PhysicalModelsRefreshStandings, (*Daemon).controlPhysicalModelsRefreshStandings)
-	serve(control.PhysicalModelsSplit, (*Daemon).controlPhysicalModelsSplit)
+	change(control.PhysicalModelsSplit, (*Daemon).controlPhysicalModelsSplit, catalogTopics...)
 	serve(control.PhysicalModelsSplitPreview, (*Daemon).controlPhysicalModelsSplitPreview)
 	serve(control.PhysicalModelsStandings, (*Daemon).controlPhysicalModelsStandings)
-	serve(control.PhysicalModelsUpsert, (*Daemon).controlPhysicalModelsUpsert)
+	change(control.PhysicalModelsUpsert, (*Daemon).controlPhysicalModelsUpsert, catalogTopics...)
 	serve(control.ProvidersCatalog, (*Daemon).controlProvidersCatalog)
-	serve(control.ProvidersCreate, (*Daemon).controlProvidersCreate)
-	serve(control.ProvidersDelete, (*Daemon).controlProvidersDelete)
+	change(control.ProvidersCreate, (*Daemon).controlProvidersCreate, catalogTopics...)
+	change(control.ProvidersDelete, (*Daemon).controlProvidersDelete, catalogTopics...)
 	serve(control.ProvidersList, (*Daemon).controlProvidersList)
-	serve(control.ProvidersRefreshModels, (*Daemon).controlProvidersRefreshModels)
-	serve(control.ProvidersUpdate, (*Daemon).controlProvidersUpdate)
+	change(control.ProvidersRefreshModels, (*Daemon).controlProvidersRefreshModels, catalogTopics...)
+	change(control.ProvidersUpdate, (*Daemon).controlProvidersUpdate, catalogTopics...)
 	serve(control.QuotaList, (*Daemon).controlQuotaList)
 	serve(control.QuotaSet, (*Daemon).controlQuotaSet)
-	serve(control.Reload, (*Daemon).controlReload)
+	change(control.Reload, (*Daemon).controlReload, control.Topics...)
 	serve(control.Resolve, (*Daemon).controlResolve)
 	serve(control.RoutesExplain, (*Daemon).controlRoutesExplain)
 	serve(control.Shutdown, (*Daemon).controlShutdown)
 	serve(control.StatusGet, (*Daemon).controlStatusGet)
 	serve(control.StrategiesList, (*Daemon).controlStrategiesList)
-	serve(control.TransformBindingsDelete, (*Daemon).controlTransformBindingsDelete)
+	change(control.TransformBindingsDelete, (*Daemon).controlTransformBindingsDelete, control.TopicTransforms, control.TopicStatus)
 	serve(control.TransformBindingsList, (*Daemon).controlTransformBindingsList)
-	serve(control.TransformBindingsUpsert, (*Daemon).controlTransformBindingsUpsert)
+	change(control.TransformBindingsUpsert, (*Daemon).controlTransformBindingsUpsert, control.TopicTransforms, control.TopicStatus)
 	serve(control.UsageDetail, (*Daemon).controlUsageDetail)
 	serve(control.UsageList, (*Daemon).controlUsageList)
-	serve(control.UsagePrune, (*Daemon).controlUsagePrune)
+	change(control.UsagePrune, (*Daemon).controlUsagePrune, control.TopicUsage)
 	serve(control.UsageSummaries, (*Daemon).controlUsageSummaries)
 }
 

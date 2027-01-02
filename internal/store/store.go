@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/fm39hz/gobroom/internal/ranking"
 	"io"
 	"os"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fm39hz/gobroom/internal/access"
 	"github.com/fm39hz/gobroom/internal/extensions"
 	"github.com/fm39hz/gobroom/internal/kernel"
 	"github.com/fm39hz/gobroom/internal/modelgraph"
@@ -34,6 +36,8 @@ type Store struct {
 	usageLimitsSet  bool
 	usageCapture    kernel.UsageCapturePolicy
 	usageCaptureSet bool
+	rankingMu       sync.Mutex
+	rankings        []ranking.Snapshot // decoded, until the next save
 }
 
 func Open(path string) (*Store, error) {
@@ -315,6 +319,9 @@ CREATE INDEX IF NOT EXISTS idx_combo_members_reference ON combo_model_members(re
 	if err := s.migrateUsageSchema(); err != nil {
 		return err
 	}
+	if err := s.migrateAccessSchema(); err != nil {
+		return err
+	}
 	if err := s.migrateRankingSchema(); err != nil {
 		return err
 	}
@@ -471,6 +478,8 @@ type ConnectionRecord struct {
 	CredentialType string `json:"credentialType"`
 	Priority       int    `json:"priority"`
 	Enabled        bool   `json:"enabled"`
+	// Billing is what the owner declared about how the account pays.
+	Billing access.Billing `json:"billing,omitempty"`
 }
 
 type CreateConnectionInput struct {
@@ -480,6 +489,8 @@ type CreateConnectionInput struct {
 	Secret         string `json:"secret,omitempty"`
 	// Priority is nil when the caller did not choose one; 0 is a real choice.
 	Priority *int `json:"priority,omitempty"`
+	// Billing declares how the account pays; "auto" withdraws a declaration.
+	Billing string `json:"billing,omitempty"`
 }
 
 type UpdateConnectionInput struct {
@@ -490,6 +501,8 @@ type UpdateConnectionInput struct {
 	// Priority is nil when the caller did not choose one; 0 is a real choice.
 	Priority *int  `json:"priority,omitempty"`
 	Enabled  *bool `json:"enabled,omitempty"`
+	// Billing declares how the account pays; "auto" withdraws a declaration.
+	Billing string `json:"billing,omitempty"`
 }
 
 func (s *Store) ProviderNodes() ([]ProviderNode, error) {
@@ -579,10 +592,10 @@ func (s *Store) ConnectionsWithoutSecret(credentialType string) (map[string]bool
 }
 
 func connectionsForNode(db physicalModelReader, nodeID string) ([]ConnectionRecord, error) {
-	query := `SELECT id,provider_node_id,name,email,credential_type,priority,enabled FROM connections ORDER BY provider_node_id,priority,id`
+	query := `SELECT id,provider_node_id,name,email,credential_type,priority,billing,enabled FROM connections ORDER BY provider_node_id,priority,id`
 	args := []any{}
 	if nodeID != "" {
-		query = `SELECT id,provider_node_id,name,email,credential_type,priority,enabled FROM connections WHERE provider_node_id=? ORDER BY priority,id`
+		query = `SELECT id,provider_node_id,name,email,credential_type,priority,billing,enabled FROM connections WHERE provider_node_id=? ORDER BY priority,id`
 		args = append(args, nodeID)
 	}
 	rows, err := db.Query(query, args...)
@@ -594,7 +607,7 @@ func connectionsForNode(db physicalModelReader, nodeID string) ([]ConnectionReco
 	for rows.Next() {
 		var item ConnectionRecord
 		var enabled int
-		if err := rows.Scan(&item.ID, &item.ProviderNodeID, &item.Name, &item.Email, &item.CredentialType, &item.Priority, &enabled); err != nil {
+		if err := rows.Scan(&item.ID, &item.ProviderNodeID, &item.Name, &item.Email, &item.CredentialType, &item.Priority, &item.Billing, &enabled); err != nil {
 			return nil, err
 		}
 		item.Enabled = enabled == 1
@@ -622,12 +635,16 @@ func (s *Store) CreateConnection(input CreateConnectionInput) (ConnectionRecord,
 	if priority < 0 {
 		return ConnectionRecord{}, errNegativePriority
 	}
+	billing, err := access.ParseBilling(input.Billing)
+	if err != nil {
+		return ConnectionRecord{}, err
+	}
 	buf := make([]byte, 12)
 	if _, err := rand.Read(buf); err != nil {
 		return ConnectionRecord{}, err
 	}
-	item := ConnectionRecord{ID: "conn_" + fmt.Sprintf("%x", buf), ProviderNodeID: input.ProviderNodeID, Name: input.Name, CredentialType: input.CredentialType, Priority: priority, Enabled: true}
-	_, err := s.DB.Exec(`INSERT INTO connections(id,provider_node_id,name,email,credential_type,secret_ref,priority,enabled) VALUES(?,?,?,?,?,?,?,1)`, item.ID, item.ProviderNodeID, item.Name, item.Email, item.CredentialType, input.Secret, item.Priority)
+	item := ConnectionRecord{ID: "conn_" + fmt.Sprintf("%x", buf), ProviderNodeID: input.ProviderNodeID, Name: input.Name, CredentialType: input.CredentialType, Priority: priority, Billing: billing, Enabled: true}
+	_, err = s.DB.Exec(`INSERT INTO connections(id,provider_node_id,name,email,credential_type,secret_ref,priority,billing,enabled) VALUES(?,?,?,?,?,?,?,?,1)`, item.ID, item.ProviderNodeID, item.Name, item.Email, item.CredentialType, input.Secret, item.Priority, item.Billing)
 	return item, err
 }
 
@@ -685,8 +702,13 @@ func (s *Store) UpdateConnection(input UpdateConnectionInput) (ConnectionRecord,
 	if input.Enabled != nil {
 		current.Enabled = *input.Enabled
 	}
-	query := `UPDATE connections SET name=?,credential_type=?,priority=?,enabled=?,updated_at=CURRENT_TIMESTAMP`
-	args := []any{current.Name, current.CredentialType, current.Priority, boolInt(current.Enabled)}
+	if input.Billing != "" {
+		if current.Billing, err = access.ParseBilling(input.Billing); err != nil {
+			return ConnectionRecord{}, err
+		}
+	}
+	query := `UPDATE connections SET name=?,credential_type=?,priority=?,billing=?,enabled=?,updated_at=CURRENT_TIMESTAMP`
+	args := []any{current.Name, current.CredentialType, current.Priority, current.Billing, boolInt(current.Enabled)}
 	if input.Secret != "" || credentialTypeChanged {
 		query += `,secret_ref=?`
 		args = append(args, input.Secret)

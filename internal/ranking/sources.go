@@ -118,6 +118,11 @@ func (s OpenRouter) Fetch(ctx context.Context, client *http.Client) (Snapshot, e
 				Analysis struct {
 					Intelligence *float64 `json:"intelligence_index"`
 					CodingAgent  *float64 `json:"coding_agent_index"`
+					Engineering  *float64 `json:"engineering_index"`
+					Multilingual *float64 `json:"multilingual_index"`
+					Finance      *float64 `json:"finance_and_accounting_index"`
+					Legal        *float64 `json:"legal_index"`
+					Health       *float64 `json:"healthcare_and_medical_index"`
 				} `json:"artificial_analysis"`
 				Design []struct {
 					Arena    string   `json:"arena"`
@@ -132,7 +137,9 @@ func (s OpenRouter) Fetch(ctx context.Context, client *http.Client) (Snapshot, e
 	}
 	snapshot := Snapshot{Source: s.ID(), FetchedAt: time.Now().UTC(), Catalog: map[string]CatalogModel{}, Aliases: map[string]string{}}
 	boards := map[string]*Scores{}
-	for _, id := range []string{boardAAIntellect, boardAACoding, boardDesignCode} {
+	designs := map[string]string{"codecategories": boardDesignCode, "website": boardDesignWebsite, "uicomponent": boardDesignUI}
+	published := []string{boardAAIntellect, boardAACoding, boardAAEngineering, boardAAMultilingual, boardAAFinance, boardAALegal, boardAAHealth, boardDesignCode, boardDesignWebsite, boardDesignUI}
+	for _, id := range published {
 		boards[id] = &Scores{Board: id, Models: map[string]Score{}}
 	}
 	for _, row := range document.Data {
@@ -164,13 +171,18 @@ func (s OpenRouter) Fetch(ctx context.Context, client *http.Client) (Snapshot, e
 		}
 		keep(boardAAIntellect, row.Benchmarks.Analysis.Intelligence)
 		keep(boardAACoding, row.Benchmarks.Analysis.CodingAgent)
+		keep(boardAAEngineering, row.Benchmarks.Analysis.Engineering)
+		keep(boardAAMultilingual, row.Benchmarks.Analysis.Multilingual)
+		keep(boardAAFinance, row.Benchmarks.Analysis.Finance)
+		keep(boardAALegal, row.Benchmarks.Analysis.Legal)
+		keep(boardAAHealth, row.Benchmarks.Analysis.Health)
 		for _, entry := range row.Benchmarks.Design {
-			if entry.Arena == "models" && entry.Category == "codecategories" {
-				keep(boardDesignCode, entry.Elo)
+			if board := designs[entry.Category]; entry.Arena == "models" && board != "" {
+				keep(board, entry.Elo)
 			}
 		}
 	}
-	for _, id := range []string{boardAAIntellect, boardAACoding, boardDesignCode} {
+	for _, id := range published {
 		if len(boards[id].Models) > 0 {
 			snapshot.Boards = append(snapshot.Boards, *boards[id])
 		}
@@ -189,17 +201,29 @@ func (Arena) ID() string { return "arena" }
 const (
 	arenaPage     = 100 // the dataset server's limit
 	arenaMaxPages = 20
+	arenaParallel = 6 // boards read at the same time
 )
 
 func (s Arena) Fetch(ctx context.Context, client *http.Client) (Snapshot, error) {
-	configs := []struct{ name, board string }{{"text", boardArenaText}, {"webdev", boardArenaWebDev}, {"agent", boardArenaAgent}}
+	configs := []struct{ name, category, board string }{
+		{"text", "overall", boardArenaText}, {"webdev", "overall", boardArenaWebDev},
+		{"agent", "overall", boardArenaAgent}, {"vision", "overall", boardArenaVision},
+		{"text", "coding", boardArenaCoding}, {"text", "creative_writing", boardArenaCreative},
+		{"text", "industry_writing_and_literature_and_language", boardArenaLiterature},
+		{"text", "math", boardArenaMath}, {"text", "hard_prompts", boardArenaHard},
+		{"text", "non_english", boardArenaNonEnglish},
+		{"text", "industry_business_and_management_and_financial_operations", boardArenaBusiness},
+		{"text", "industry_legal_and_government", boardArenaLegal},
+		{"text", "industry_medicine_and_healthcare", boardArenaMedicine},
+	}
 	snapshot := Snapshot{Source: s.ID(), FetchedAt: time.Now().UTC(), Boards: make([]Scores, len(configs))}
 	group, ctx := errgroup.WithContext(ctx)
+	group.SetLimit(arenaParallel)
 	for index, config := range configs {
 		group.Go(func() error {
-			scores, err := s.board(ctx, client, config.name, config.board)
+			scores, err := s.board(ctx, client, config.name, config.category, config.board)
 			if err != nil {
-				return fmt.Errorf("%s board: %w", config.name, err)
+				return fmt.Errorf("%s/%s board: %w", config.name, config.category, err)
 			}
 			snapshot.Boards[index] = scores
 			return nil
@@ -211,7 +235,7 @@ func (s Arena) Fetch(ctx context.Context, client *http.Client) (Snapshot, error)
 	return snapshot, nil
 }
 
-func (s Arena) board(ctx context.Context, client *http.Client, config, id string) (Scores, error) {
+func (s Arena) board(ctx context.Context, client *http.Client, config, category, id string) (Scores, error) {
 	scores := Scores{Board: id, Models: map[string]Score{}}
 	organizations := map[string]string{}
 	shared := map[string]bool{}
@@ -219,7 +243,7 @@ func (s Arena) board(ctx context.Context, client *http.Client, config, id string
 	for range arenaMaxPages {
 		query := url.Values{
 			"dataset": {"lmarena-ai/leaderboard-dataset"}, "config": {config}, "split": {"latest"},
-			"where": {`"category"='overall'`}, "offset": {fmt.Sprint(seen)}, "length": {fmt.Sprint(arenaPage)},
+			"where": {`"category"='` + category + `'`}, "offset": {fmt.Sprint(seen)}, "length": {fmt.Sprint(arenaPage)},
 		}
 		var page struct {
 			Total int `json:"num_rows_total"`

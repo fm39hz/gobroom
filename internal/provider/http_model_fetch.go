@@ -11,6 +11,27 @@ import (
 	"github.com/fm39hz/gobroom/internal/kernel"
 )
 
+type endpointStatusError struct {
+	endpoint string
+	status   int
+}
+
+func (err endpointStatusError) Error() string {
+	return fmt.Sprintf("%s endpoint returned HTTP %d", err.endpoint, err.status)
+}
+
+// FetchAccountJSON reads what a provider says about an account with the same
+// guards as a model list: bounded, without redirects and without leaking the
+// response body or URL into errors.
+func FetchAccountJSON(ctx context.Context, input ModelSourceInput, maxBytes int64) ([]byte, error) {
+	body, err := fetchModelSourceJSON(ctx, input, maxBytes)
+	if status, ok := errors.AsType[endpointStatusError](err); ok {
+		status.endpoint = "account"
+		return nil, status
+	}
+	return body, err
+}
+
 type modelSourceHTTPError struct{ cause error }
 
 func (modelSourceHTTPError) Error() string     { return "model endpoint request failed" }
@@ -55,7 +76,7 @@ func fetchModelSourceJSON(ctx context.Context, input ModelSourceInput, maxBytes 
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return nil, fmt.Errorf("models endpoint returned HTTP %d", response.StatusCode)
+		return nil, endpointStatusError{endpoint: "models", status: response.StatusCode}
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxBytes+1))
 	if err != nil {

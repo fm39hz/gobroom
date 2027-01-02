@@ -75,6 +75,7 @@ func (d *Daemon) activateCredentialLocked(ctx context.Context, key store.Credent
 				a.ErrorCode = "serving_unavailable"
 			} else {
 				receipt, reloadErr := d.server.Reload()
+				d.events.publish(catalogTopics...)
 				a.Progress.ControlVersion, a.Progress.ControlPublished = receipt.Control.Version, receipt.Control.Published
 				a.Progress.VersionPersisted = receipt.Control.VersionPersisted
 				a.Progress.ServingVersion, a.Progress.ServingPublished = receipt.ServingVersion, receipt.ServingPublished

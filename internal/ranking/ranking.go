@@ -1,6 +1,7 @@
-// Package ranking orders models for people. It turns public leaderboards into
-// one tier per need. The result decides how lists are sorted and nothing else:
-// routing, Combo order and exposure never read it.
+// Package ranking orders models for people. It answers two questions that do not
+// depend on each other: how good a model is at a task, from public leaderboards,
+// and how its cost compares. The result decides how lists are sorted and nothing
+// else: routing, Combo order and exposure never read it.
 package ranking
 
 import (
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fm39hz/gobroom/internal/access"
 	"github.com/fm39hz/gobroom/internal/modelgraph"
 )
 
@@ -18,47 +20,104 @@ const (
 	NeedGeneral = "general"
 )
 
+// Need is a task a model can be good at, with the boards that measure it.
 type Need struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
+	ID     string   `json:"id"`
+	Label  string   `json:"label"`
+	Boards []string `json:"boards"`
 }
 
-// Needs lists what a model can be ranked for. The first one is the default.
-var Needs = []Need{{ID: NeedCode, Label: "Code"}, {ID: NeedGeneral, Label: "General"}}
+// Needs lists the tasks models are rated for. The first one is the default.
+var Needs = []Need{
+	{NeedCode, "Code", []string{boardAACoding, boardArenaCoding, boardArenaWebDev, boardDesignCode}},
+	{"agents", "Agents", []string{boardArenaAgent}},
+	{"web-design", "Web design", []string{boardArenaWebDev, boardDesignWebsite, boardDesignUI}},
+	{"writing", "Writing", []string{boardArenaCreative, boardArenaLiterature}},
+	{"reasoning", "Math and reasoning", []string{boardAAEngineering, boardArenaMath, boardArenaHard}},
+	{"languages", "Languages besides English", []string{boardAAMultilingual, boardArenaNonEnglish}},
+	{"vision", "Reading images", []string{boardArenaVision}},
+	{"business", "Business and finance", []string{boardAAFinance, boardArenaBusiness}},
+	{"law", "Law", []string{boardAALegal, boardArenaLegal}},
+	{"medicine", "Medicine", []string{boardAAHealth, boardArenaMedicine}},
+	{NeedGeneral, "General", []string{boardAAIntellect, boardArenaText}},
+}
 
 // boardDefinition says how to read one leaderboard. Boards use unrelated
 // scales, so raw scores are never combined: each becomes a closeness, 1 for the
 // board's leader and 0 for a model span points behind it. The spans were set on
-// the boards of 2026-12-28 so that a model on several boards lands at about the
-// same closeness on each.
+// the boards of 2027-01-02 so that a model on several boards lands at about the
+// same closeness on each, and a model 270 Arena points behind reaches 0.
 type boardDefinition struct {
-	id, need, label, url, attribution string
-	span                              float64
+	id, label, url, attribution string
+	span                        float64
 }
 
 const (
-	boardAACoding     = "aa-coding-agent"
-	boardAAIntellect  = "aa-intelligence"
-	boardDesignCode   = "design-arena-code"
-	boardArenaWebDev  = "arena-webdev"
-	boardArenaAgent   = "arena-agent"
-	boardArenaText    = "arena-text"
+	boardAACoding        = "aa-coding-agent"
+	boardAAIntellect     = "aa-intelligence"
+	boardAAEngineering   = "aa-engineering"
+	boardAAMultilingual  = "aa-multilingual"
+	boardAAFinance       = "aa-finance"
+	boardAALegal         = "aa-legal"
+	boardAAHealth        = "aa-health"
+	boardDesignCode      = "design-arena-code"
+	boardDesignWebsite   = "design-arena-website"
+	boardDesignUI        = "design-arena-ui"
+	boardArenaWebDev     = "arena-webdev"
+	boardArenaAgent      = "arena-agent"
+	boardArenaVision     = "arena-vision"
+	boardArenaText       = "arena-text"
+	boardArenaCoding     = "arena-coding"
+	boardArenaCreative   = "arena-creative-writing"
+	boardArenaLiterature = "arena-literature"
+	boardArenaMath       = "arena-math"
+	boardArenaHard       = "arena-hard-prompts"
+	boardArenaNonEnglish = "arena-non-english"
+	boardArenaBusiness   = "arena-business"
+	boardArenaLegal      = "arena-legal"
+	boardArenaMedicine   = "arena-medicine"
+
 	creditAA          = "Artificial Analysis, published by OpenRouter"
 	creditDesignArena = "Design Arena, published by OpenRouter"
 	creditArena       = "Arena, CC BY 4.0"
+	siteAA            = "https://artificialanalysis.ai"
+	siteDesignArena   = "https://www.designarena.ai"
+	siteArena         = "https://arena.ai/leaderboard"
 )
 
 var boardDefinitions = []boardDefinition{
-	{boardAACoding, NeedCode, "AA coding agent", "https://artificialanalysis.ai", creditAA, 28},
-	{boardArenaWebDev, NeedCode, "Arena WebDev", "https://arena.ai/leaderboard", creditArena, 450},
-	{boardArenaAgent, NeedCode, "Arena Agent", "https://arena.ai/leaderboard", creditArena, 0.5},
-	{boardDesignCode, NeedCode, "Design Arena code", "https://www.designarena.ai", creditDesignArena, 300},
-	{boardAAIntellect, NeedGeneral, "AA intelligence", "https://artificialanalysis.ai", creditAA, 38},
-	{boardArenaText, NeedGeneral, "Arena Text", "https://arena.ai/leaderboard", creditArena, 135},
+	{boardAACoding, "AA coding agent", siteAA, creditAA, 47},
+	{boardAAIntellect, "AA intelligence", siteAA, creditAA, 64},
+	{boardAAEngineering, "AA engineering", siteAA, creditAA, 59},
+	{boardAAMultilingual, "AA multilingual", siteAA, creditAA, 17},
+	{boardAAFinance, "AA finance", siteAA, creditAA, 49},
+	{boardAALegal, "AA legal", siteAA, creditAA, 51},
+	{boardAAHealth, "AA health", siteAA, creditAA, 77},
+	{boardDesignCode, "Design Arena code", siteDesignArena, creditDesignArena, 660},
+	{boardDesignWebsite, "Design Arena website", siteDesignArena, creditDesignArena, 410},
+	{boardDesignUI, "Design Arena UI", siteDesignArena, creditDesignArena, 440},
+	{boardArenaWebDev, "Arena WebDev", siteArena, creditArena, 1140},
+	{boardArenaAgent, "Arena Agent", siteArena, creditArena, 1.02},
+	{boardArenaVision, "Arena Vision", siteArena, creditArena, 290},
+	{boardArenaText, "Arena Text", siteArena, creditArena, 270},
+	{boardArenaCoding, "Arena coding", siteArena, creditArena, 270},
+	{boardArenaCreative, "Arena creative writing", siteArena, creditArena, 350},
+	{boardArenaLiterature, "Arena literature", siteArena, creditArena, 320},
+	{boardArenaMath, "Arena math", siteArena, creditArena, 280},
+	{boardArenaHard, "Arena hard prompts", siteArena, creditArena, 270},
+	{boardArenaNonEnglish, "Arena non-English", siteArena, creditArena, 270},
+	{boardArenaBusiness, "Arena business", siteArena, creditArena, 270},
+	{boardArenaLegal, "Arena legal", siteArena, creditArena, 270},
+	{boardArenaMedicine, "Arena medicine", siteArena, creditArena, 270},
 }
+
+// SnapshotFormat grows when a source starts to read more boards, so snapshots
+// stored by an older version are downloaded again.
+const SnapshotFormat = 2
 
 // Snapshot is what one source published at one moment.
 type Snapshot struct {
+	Format    int       `json:"format,omitempty"`
 	Source    string    `json:"source"`
 	FetchedAt time.Time `json:"fetchedAt"`
 	Boards    []Scores  `json:"boards"`
@@ -88,7 +147,12 @@ type CatalogModel struct {
 }
 
 // Model is the part of a Physical model that ranking needs.
-type Model struct{ ID, Name, Canonical string }
+type Model struct {
+	ID, Name, Canonical string
+	Access              access.Summary
+	// Hidden marks a model that no account can use and nobody put to use.
+	Hidden bool
+}
 
 type View struct {
 	Needs  []Need     `json:"needs"`
@@ -99,7 +163,6 @@ type View struct {
 type Board struct {
 	ID          string    `json:"id"`
 	Label       string    `json:"label"`
-	Need        string    `json:"need"`
 	URL         string    `json:"url"`
 	Attribution string    `json:"attribution"`
 	PublishedAt string    `json:"publishedAt,omitempty"`
@@ -110,19 +173,30 @@ type Board struct {
 }
 
 type Standing struct {
-	ID     string                `json:"id"`
-	Name   string                `json:"name"`
-	Pinned bool                  `json:"pinned,omitempty"`
-	Chat   bool                  `json:"chat"`
-	Needs  map[string]NeedResult `json:"needs"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Pinned bool   `json:"pinned,omitempty"`
+	Chat   bool   `json:"chat"`
+	// Hidden models have no account that can use them and are not in use.
+	Hidden bool           `json:"hidden,omitempty"`
+	Access access.Summary `json:"access"`
+	// CostPosition is 1 for the cheapest; models of equal cost share it.
+	CostPosition int                   `json:"costPosition"`
+	Needs        map[string]NeedResult `json:"needs"`
 }
 
 type NeedResult struct {
-	Position  int        `json:"position"`       // 1 is the top of the list
-	Tier      string     `json:"tier,omitempty"` // S, A, B or C; empty when unrated
+	Position int `json:"position"` // 1 is the top
+	// Closeness is 1 for the leader. It means nothing without evidence.
 	Closeness float64    `json:"closeness,omitempty"`
 	Evidence  []Evidence `json:"evidence,omitempty"`
 }
+
+// Rated reports whether any board of the need lists the model.
+func (r NeedResult) Rated() bool { return len(r.Evidence) > 0 }
+
+// Score is the closeness from 0 to 100.
+func (r NeedResult) Score() int { return int(math.Round(100 * max(0, r.Closeness))) }
 
 // Evidence is one board's opinion. RatedAs names the entry it comes from.
 type Evidence struct {
@@ -130,18 +204,6 @@ type Evidence struct {
 	RatedAs   string  `json:"ratedAs"`
 	Value     float64 `json:"value"`
 	Closeness float64 `json:"closeness"`
-}
-
-func tierOf(closeness float64) string {
-	switch {
-	case closeness >= 0.75:
-		return "S"
-	case closeness >= 0.5:
-		return "A"
-	case closeness >= 0.25:
-		return "B"
-	}
-	return "C"
 }
 
 type board struct {
@@ -176,7 +238,7 @@ func Rank(models []Model, pins []string, snapshots []Snapshot) View {
 	for _, definition := range boardDefinitions {
 		if item, ok := published[definition.id]; ok {
 			item.boardDefinition = definition
-			item.ID, item.Label, item.Need = definition.id, definition.label, definition.need
+			item.ID, item.Label = definition.id, definition.label
 			item.URL, item.Attribution = definition.url, definition.attribution
 			boards = append(boards, item)
 			view.Boards = append(view.Boards, item.Board)
@@ -192,7 +254,7 @@ func Rank(models []Model, pins []string, snapshots []Snapshot) View {
 		if known && name.Vendor == "" && len(fact.Vendors) == 1 {
 			vendors[index] = fact.Vendors[0]
 		}
-		standing := Standing{ID: model.ID, Name: model.Name, Pinned: slices.Contains(pins, model.ID), Needs: map[string]NeedResult{}}
+		standing := Standing{ID: model.ID, Name: model.Name, Pinned: slices.Contains(pins, model.ID), Hidden: model.Hidden, Access: model.Access, Needs: map[string]NeedResult{}}
 		standing.Chat = !fact.Media
 		if !known {
 			standing.Chat = !mediaName(name.Model)
@@ -203,7 +265,7 @@ func Rank(models []Model, pins []string, snapshots []Snapshot) View {
 		for _, need := range Needs {
 			result := NeedResult{}
 			if standing.Chat && !foreign && !ambiguous {
-				result = rate(key, need.ID, boards)
+				result = rate(key, need.Boards, boards)
 			}
 			standing.Needs[need.ID] = result
 		}
@@ -212,6 +274,7 @@ func Rank(models []Model, pins []string, snapshots []Snapshot) View {
 	for _, need := range Needs {
 		place(view.Models, vendors, pins, need.ID)
 	}
+	placeCost(view.Models)
 	return view
 }
 
@@ -254,11 +317,11 @@ func (b board) find(key string) (Score, bool) {
 	return Score{}, false
 }
 
-func rate(key, need string, boards []board) NeedResult {
+func rate(key string, measuredBy []string, boards []board) NeedResult {
 	var result NeedResult
 	var values []float64
 	for _, item := range boards {
-		if item.need != need {
+		if !slices.Contains(measuredBy, item.id) {
 			continue
 		}
 		if score, ok := item.find(key); ok {
@@ -277,16 +340,16 @@ func rate(key, need string, boards []board) NeedResult {
 		median = (values[middle-1] + values[middle]) / 2
 	}
 	result.Closeness = rounded(median)
-	result.Tier = tierOf(result.Closeness)
 	return result
 }
 
 func rounded(value float64) float64 { return math.Round(value*1000) / 1000 }
 
+// place numbers the models for one need by ability alone.
 func place(models []Standing, vendors, pins []string, need string) {
 	strongest := map[string]float64{}
 	for index, model := range models {
-		if result := model.Needs[need]; result.Tier != "" {
+		if result := model.Needs[need]; result.Rated() {
 			if best, ok := strongest[vendors[index]]; !ok || result.Closeness > best {
 				strongest[vendors[index]] = result.Closeness
 			}
@@ -298,7 +361,7 @@ func place(models []Standing, vendors, pins []string, need string) {
 			return 0
 		case !model.Chat:
 			return 3
-		case model.Needs[need].Tier == "":
+		case !model.Needs[need].Rated():
 			return 2
 		}
 		return 1
@@ -333,6 +396,24 @@ func place(models []Standing, vendors, pins []string, need string) {
 		result := models[index].Needs[need]
 		result.Position = position + 1
 		models[index].Needs[need] = result
+	}
+}
+
+// placeCost numbers the models from cheapest to dearest. Equal costs share a
+// number, so another order can decide between them.
+func placeCost(models []Standing) {
+	compare := func(a, b access.Summary) int { return access.Compare(a.Class, a.Price, b.Class, b.Price) }
+	order := make([]int, len(models))
+	for index := range order {
+		order[index] = index
+	}
+	slices.SortFunc(order, func(i, j int) int { return compare(models[i].Access, models[j].Access) })
+	rank := 0
+	for position, index := range order {
+		if position == 0 || compare(models[order[position-1]].Access, models[index].Access) != 0 {
+			rank++
+		}
+		models[index].CostPosition = rank
 	}
 }
 

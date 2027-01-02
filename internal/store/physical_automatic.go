@@ -113,30 +113,18 @@ func refreshAutomaticModels(tx *sql.Tx, routes []DiscoveredRoute, names routeNam
 // automaticModels returns the private models untouched since reconciliation
 // wrote them, and the identities whose group an operator has edited.
 func automaticModels(tx *sql.Tx) ([]PhysicalModel, map[string]bool, error) {
-	rows, err := tx.Query(`SELECT id,updated_at FROM physical_models ORDER BY name`)
+	stamps, err := physicalStamps(tx)
 	if err != nil {
 		return nil, nil, err
 	}
-	defer rows.Close()
-	var ids, stamps []string
-	for rows.Next() {
-		var id, stamp string
-		if err := rows.Scan(&id, &stamp); err != nil {
-			return nil, nil, err
-		}
-		ids, stamps = append(ids, id), append(stamps, stamp)
-	}
-	if err := rows.Err(); err != nil {
+	all, err := readPhysicalModels(tx, ``)
+	if err != nil {
 		return nil, nil, err
 	}
 	var models []PhysicalModel
 	edited := make(map[string]bool)
-	for index, id := range ids {
-		model, err := readPhysicalModel(tx, id)
-		if err != nil {
-			return nil, nil, err
-		}
-		if !model.Discoverable && model.Enabled && untouchedAutomatic(model, stamps[index]) {
+	for _, model := range all {
+		if !model.Discoverable && model.Enabled && untouchedAutomatic(model, stamps[model.ID]) {
 			models = append(models, model)
 			continue
 		}
@@ -147,6 +135,23 @@ func automaticModels(tx *sql.Tx) ([]PhysicalModel, map[string]bool, error) {
 		}
 	}
 	return models, edited, nil
+}
+
+func physicalStamps(tx *sql.Tx) (map[string]string, error) {
+	rows, err := tx.Query(`SELECT id,updated_at FROM physical_models`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	stamps := map[string]string{}
+	for rows.Next() {
+		var id, stamp string
+		if err := rows.Scan(&id, &stamp); err != nil {
+			return nil, err
+		}
+		stamps[id] = stamp
+	}
+	return stamps, rows.Err()
 }
 
 // untouchedAutomatic relies on ordinary upserts replacing the high-resolution
@@ -197,4 +202,23 @@ func renameAutomaticModel(tx *sql.Tx, model PhysicalModel, routes map[string]Dis
 		return err
 	}
 	return stampAutomaticModel(tx, model.ID, now)
+}
+
+// AutomaticModelIDs returns the private models that only reconciliation has
+// ever written. Everything else was made, edited or exposed by a person.
+func (s *Store) AutomaticModelIDs() (map[string]bool, error) {
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	models, _, err := automaticModels(tx)
+	if err != nil {
+		return nil, err
+	}
+	result := make(map[string]bool, len(models))
+	for _, model := range models {
+		result[model.ID] = true
+	}
+	return result, nil
 }

@@ -48,6 +48,18 @@ response  {id, ok: true,  result}
           {id, ok: false, code, error}
 ```
 
+`GET /ipc/v1/events` on the same socket streams one JSON object per line:
+
+```text
+{"topics": ["usage", "logs"]}
+```
+
+An event names what changed and carries no data; the client reads it again with
+the matching method. The first event names every topic, so a client that
+subscribes before its first read misses nothing. Changes within half a second
+are merged, and a slow reader never delays the daemon. `control.Events` is the
+Go client. The stream is not served on the HTTP port.
+
 - **Contract**: `internal/control` owns the envelope, every method with its
   parameter and result types, the error codes and the client. Frontends import
   it and never the daemon, kernel or store; `TestFrontendsDependOnTheContractOnly`

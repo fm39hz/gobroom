@@ -427,21 +427,25 @@ evaluation scores when their provenance is known.
 member suggestions are sorted and nothing else: routing, Combo order and
 exposure never read it, and a refresh publishes no routing snapshot.
 
+Ability and cost are two separate orders. Neither is computed from the other.
+
 ```text
 public leaderboards -> dated snapshot per source (SQLite)
-  -> match by model name -> closeness per board -> tier per need -> position
+  -> match by model name -> closeness per board -> score per task
+provider prices + account billing -> cost per route -> cheapest usable route
 ```
 
-- **Order**: pinned models in the order they were pinned, then rated ones, then
-  unrated ones by their vendor's strongest rated model, then models that do not
-  chat. An unrated model is called unrated; it never gets an invented score.
-- **Needs**: Code (default) uses AA coding agent, Arena WebDev, Arena Agent and
-  Design Arena code. General uses AA intelligence and Arena Text.
-- **Tiers**: boards have unrelated scales, so raw scores are never combined. A
-  score becomes its distance from that board's leader, divided by a fixed span
-  per board. The median over the boards gives S (0.75 and up), A (0.5), B (0.25)
-  or C. The spans live in `boardDefinitions`; they need another look when a board
-  changes its scale.
+- **Order**: pinned models in the order they were pinned, then rated ones by
+  score, then unrated ones by their vendor's strongest rated model, then models
+  that do not chat. An unrated model is called unrated; it never gets an
+  invented score.
+- **Tasks**: code, agents, web design, writing, reasoning, languages, vision,
+  business, law, medicine and general. `Needs` lists the boards behind each.
+- **Scores** run from 0 to 100. Boards have unrelated scales, so raw scores are
+  never combined: each becomes its distance from that board's leader, divided by
+  a fixed span per board, and the median over the task's boards counts. The
+  spans live in `boardDefinitions`; they need another look when a board changes
+  its scale.
 - **Matching** accepts certain matches only. Effort notes such as "(Max)" are
   settings of one model and the best one counts. Another harness, precision,
   vendor or an unclear release date leaves the model unrated on that board.
@@ -450,6 +454,36 @@ public leaderboards -> dated snapshot per source (SQLite)
   Analysis and Design Arena, and Arena's dataset on Hugging Face (CC BY 4.0).
   Whole boards are downloaded and the user's model list is never sent. A source
   that fails keeps its earlier snapshot and date.
+- **Renewal** runs in the daemon. After the first download it replaces boards
+  older than a day and reads account balances every hour. A failing source is
+  tried again after six hours. Nothing is downloaded until a person asks once.
+
+### Cost in lists
+
+Ability belongs to a model. What a request costs belongs to a route and the
+account behind it, so `internal/access` classifies each published route and a
+Physical model takes its cheapest usable one:
+
+| Class | Meaning |
+|---|---|
+| `free` | priced at zero, or an account nobody can charge |
+| `plan` | covered by a subscription |
+| `metered` | paid per token; the account can pay or its balance is unknown |
+| `unknown` | the provider publishes no price |
+| `locked` | paid, and the account cannot pay or its owner does not want to |
+
+The strongest evidence wins: the connection's declared `billing`, then what the
+provider says about the account, then the price in the provider's own model
+list. Only OpenRouter accounts can be asked so far; they are recognised by host,
+and a key is sent to no other host. Two price shapes are read: USD per token
+under `prompt` and `completion`, and `input` and `output` with the unit
+`per_1m_tokens`. A model's name is never taken as evidence of its price.
+
+A model is hidden when no account can use it, now or after a quota reset, and
+only reconciliation has ever written it. Running out of quota changes neither
+its class nor its place; the row says when to try again. Hiding changes no data:
+Combos, exposed, pinned and hand-made models always stay visible, and requests
+are routed as before.
 
 Pins are user decisions. Ranking never moves them, and reconciliation keeps a
 pinned model instead of deleting and deriving it again.

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -201,7 +202,7 @@ func newResourceForm(section int, selected *entry, providerID string) *formState
 			f.extra["id"] = value.ID
 			return f
 		case connection:
-			values = map[string]string{"name": value.Name, "credentialType": value.CredentialType, "priority": strconv.Itoa(value.Priority)}
+			values = map[string]string{"name": value.Name, "credentialType": value.CredentialType, "priority": strconv.Itoa(value.Priority), "billing": cmp.Or(string(value.Billing), "auto")}
 			f := buildForm("Edit connection", control.ConnectionsUpdate.Name(), connectionEditFields(), values)
 			f.extra["id"] = value.ID
 			return f
@@ -344,7 +345,7 @@ func newConnectionModeForm(node providerNode, modes []control.AuthMode, modeInde
 	for _, field := range mode.SetupSchema.Fields {
 		fields = append(fields, fieldSpec{key: "auth:" + field.Name, label: field.Name, placeholder: field.Description, secret: field.Secret, authName: field.Name})
 	}
-	fields = append(fields, fieldSpec{key: "priority", label: "Priority", placeholder: "100"})
+	fields = append(fields, fieldSpec{key: "priority", label: "Priority", placeholder: "100"}, fieldSpec{key: "billing", label: "Billing · auto, free, free_models, plan, metered", placeholder: "auto"})
 	form := buildForm("Add connection", control.ConnectionsCreate.Name(), fields, values)
 	form.connectionNode = node
 	form.authModes = append([]control.AuthMode(nil), modes...)
@@ -420,11 +421,11 @@ func providerFields() []fieldSpec {
 }
 
 func connectionFields() []fieldSpec {
-	return []fieldSpec{{key: "providerNodeId", label: "Provider node ID", placeholder: "select a provider, then press c"}, {key: "name", label: "Name", placeholder: "personal key"}, {key: "credentialType", label: "Credential type", placeholder: "api_key | oauth2 | none"}, {key: "secret", label: "Credential secret", placeholder: "API key or OAuth token JSON; blank for none", secret: true}, {key: "priority", label: "Priority", placeholder: "100"}}
+	return []fieldSpec{{key: "providerNodeId", label: "Provider node ID", placeholder: "select a provider, then press c"}, {key: "name", label: "Name", placeholder: "personal key"}, {key: "credentialType", label: "Credential type", placeholder: "api_key | oauth2 | none"}, {key: "secret", label: "Credential secret", placeholder: "API key or OAuth token JSON; blank for none", secret: true}, {key: "priority", label: "Priority", placeholder: "100"}, {key: "billing", label: "Billing · auto, free, free_models, plan, metered", placeholder: "auto"}}
 }
 
 func connectionEditFields() []fieldSpec {
-	return []fieldSpec{{key: "name", label: "Name", placeholder: "personal key"}, {key: "credentialType", label: "Credential type", placeholder: "api_key"}, {key: "secret", label: "Replace API key (blank keeps current)", secret: true}, {key: "priority", label: "Priority", placeholder: "100"}}
+	return []fieldSpec{{key: "name", label: "Name", placeholder: "personal key"}, {key: "credentialType", label: "Credential type", placeholder: "api_key"}, {key: "secret", label: "Replace API key (blank keeps current)", secret: true}, {key: "priority", label: "Priority", placeholder: "100"}, {key: "billing", label: "Billing · auto, free, free_models, plan, metered", placeholder: "auto"}}
 }
 
 func newCustomModelForm(providerNodeID string, connectionIDs []string, existing *catalogModel) *formState {

@@ -28,6 +28,7 @@ type Repository interface {
 type Worker struct {
 	Store     Repository
 	Events    <-chan kernel.UsageEvent
+	OnSaved   func() // after each stored event
 	OnFailure func()
 	received  atomic.Uint64
 	persisted atomic.Uint64
@@ -62,6 +63,9 @@ func (w *Worker) Run(ctx context.Context) error {
 			w.notifyFailure()
 		} else {
 			w.persisted.Add(1)
+			if w.OnSaved != nil {
+				w.OnSaved()
+			}
 		}
 	}
 	status := w.Snapshot()

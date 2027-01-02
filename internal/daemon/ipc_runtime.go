@@ -205,6 +205,7 @@ func (d *Daemon) controlQuotaSet(_ context.Context, snapshot control.QuotaSnapsh
 	if !accepted {
 		return control.QuotaSnapshot{}, control.Fail(control.CodeConflict, "quota snapshot belongs to an obsolete provider configuration")
 	}
+	d.publishQuota(resolved)
 	if err := d.store.SaveQuotaSnapshot(resolved); err != nil {
 		return control.QuotaSnapshot{}, err
 	}

@@ -51,11 +51,14 @@ func order(view View, need string) string {
 	slices.SortFunc(models, func(a, b Standing) int { return a.Needs[need].Position - b.Needs[need].Position })
 	names := make([]string, len(models))
 	for index, model := range models {
-		tier := model.Needs[need].Tier
-		if !model.Chat {
-			tier = "x"
+		score := ""
+		if result := model.Needs[need]; result.Rated() {
+			score = fmt.Sprint(result.Score())
 		}
-		names[index] = model.Name + "=" + tier
+		if !model.Chat {
+			score = "x"
+		}
+		names[index] = model.Name + "=" + score
 	}
 	return strings.Join(names, " ")
 }
@@ -80,15 +83,15 @@ func TestRankOrder(t *testing.T) {
 	}
 	all := models("aion-labs/aion-3.5", "z-ai/glm-5.3", "z-ai/glm-9", "openai/gpt-image-2", "anthropic/claude-opus-5.6", "openai/gpt-6.3", "someone/mystery-tts")
 	view := Rank(all, []string{"phy_aion-3.5"}, []Snapshot{snapshot})
-	if got, want := order(view, NeedCode), "aion-3.5= gpt-6.3=S claude-opus-5.6=S glm-5.3=B glm-9= gpt-image-2=x mystery-tts=x"; got != want {
+	if got, want := order(view, NeedCode), "aion-3.5= gpt-6.3=100 claude-opus-5.6=100 glm-5.3=66 glm-9= gpt-image-2=x mystery-tts=x"; got != want {
 		t.Errorf("code order\n got %s\nwant %s", got, want)
 	}
 	// Scores of one need say nothing about the other.
-	if got, want := order(view, NeedGeneral), "aion-3.5= glm-5.3=S claude-opus-5.6=B glm-9= gpt-6.3= gpt-image-2=x mystery-tts=x"; got != want {
+	if got, want := order(view, NeedGeneral), "aion-3.5= glm-5.3=100 claude-opus-5.6=70 glm-9= gpt-6.3= gpt-image-2=x mystery-tts=x"; got != want {
 		t.Errorf("general order\n got %s\nwant %s", got, want)
 	}
 	// Without leaderboards nothing is rated, and pins still hold.
-	if got := order(Rank(all, []string{"phy_glm-9"}, nil), NeedCode); !strings.HasPrefix(got, "glm-9= ") || strings.ContainsAny(got, "SABC") {
+	if got := order(Rank(all, []string{"phy_glm-9"}, nil), NeedCode); !strings.HasPrefix(got, "glm-9= ") || strings.Contains(got, "=1") {
 		t.Errorf("unranked order %s", got)
 	}
 }
@@ -113,7 +116,7 @@ func TestOnlyCertainMatchesAreRated(t *testing.T) {
 		"acme/flash-1214": true, "acme/flash-1017": false,
 	} {
 		view := Rank([]Model{{ID: "m", Name: id, Canonical: map[bool]string{true: id}[strings.Contains(id, "/")]}}, nil, []Snapshot{snapshot})
-		if got := view.Models[0].Needs[NeedCode].Tier != ""; got != rated {
+		if got := view.Models[0].Needs[NeedCode].Rated(); got != rated {
 			t.Errorf("%s rated = %v, want %v", id, got, rated)
 		}
 	}
@@ -134,10 +137,10 @@ func TestOpenRouterSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	view := Rank(models("acme/nova", "acme/painter", "acme/plain"), nil, []Snapshot{snapshot})
-	if len(view.Boards) != 2 || view.Boards[0].LeaderValue != 1300 || view.Boards[1].LeaderValue != 44 {
+	if len(view.Boards) != 2 || view.Boards[0].LeaderValue != 44 || view.Boards[1].LeaderValue != 1300 {
 		t.Errorf("boards %+v", view.Boards)
 	}
-	if got := order(view, NeedCode); got != "nova=S plain= painter=x" {
+	if got := order(view, NeedCode); got != "nova=100 plain= painter=x" {
 		t.Errorf("order %s", got)
 	}
 	if snapshot.Aliases["acme/nova-latest"] != "acme/nova" {
@@ -187,7 +190,7 @@ func TestArenaSourceRefusesPartialData(t *testing.T) {
 		w.WriteHeader(http.StatusForbidden)
 		return true
 	})
-	if _, err := (Arena{URL: refused.URL}).Fetch(t.Context(), refused.Client()); err == nil || !strings.Contains(err.Error(), "403") || calls.Load() > 3 {
+	if _, err := (Arena{URL: refused.URL}).Fetch(t.Context(), refused.Client()); err == nil || !strings.Contains(err.Error(), "403") || calls.Load() > arenaParallel {
 		t.Errorf("a refusal gave %v after %d calls; it must not be repeated", err, calls.Load())
 	}
 	cut := arenaServer(t, 500, func(_ int64, w http.ResponseWriter) bool {
