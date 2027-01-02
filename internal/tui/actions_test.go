@@ -387,7 +387,7 @@ func TestAccountPickerKeepsItsRowsWhenModelsChange(t *testing.T) {
 	m := workspaceFixture(t)
 	m.raw[sectionProviders] = []byte(`[{"ID":"provider","Prefix":"vendor"}]`)
 	m.openForm(newCustomModelForm("provider", []string{"account-a"}, nil))
-	m.openCustomConnectionPicker()
+	m.openMemberPicker()
 	before := len(m.picker.Items())
 	m.Update(fetchMsg{section: sectionModels, result: []byte(`[{"id":"x","nodeId":"provider","externalId":"x","kind":"discovered"}]`)})
 	if row, ok := m.picker.SelectedItem().(entry); !ok || row.key != "account-a" || len(m.picker.Items()) != before || before != 2 {

@@ -245,7 +245,6 @@ type app struct {
 	raw                 map[sectionID]json.RawMessage
 	pickerSelected      map[string]bool
 	sourceItems         []entry
-	pickerTarget        string
 
 	status               string
 	previewExtra         string
@@ -1089,8 +1088,8 @@ func (m *app) updateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				return m, m.requestUsageDetail(params)
 			}
 		}
-		if keyText == "a" && m.form.method == control.CustomModelsUpsert.Name() && m.form.memberMode {
-			return m, m.openCustomConnectionPicker()
+		if keyText == "a" && m.form.memberMode {
+			return m, m.openMemberPicker()
 		}
 		if keyText == "enter" && m.form.active >= 0 && m.form.active < len(m.form.fields) {
 			key := m.form.fields[m.form.active].key
@@ -1661,7 +1660,7 @@ func (m *app) resize() {
 	m.strategyPicker.SetSize(width, max(3, height/2))
 	m.importPicker.SetSize(width, max(3, height-4))
 	if m.form != nil {
-		m.form.SetWidth(max(8, width-5))
+		m.form.SetWidth(width)
 	}
 	m.command.SetWidth(max(8, width-3))
 }
@@ -1674,49 +1673,16 @@ func (m *app) sizePicker() {
 	m.picker.SetSize(width, max(3, height-3))
 }
 
-func (m *app) openCustomConnectionPicker() tea.Cmd {
-	if m.form == nil || m.form.method != control.CustomModelsUpsert.Name() {
-		m.status = "custom model editor is unavailable"
-		return nil
-	}
-	providerNodeID, _ := m.form.extra["providerNodeId"].(string)
-	if providerNodeID == "" {
-		m.status = "custom model must belong to a provider before connection assignment"
-		return nil
-	}
-	items, err := makeEntries(control.ConnectionsList.Name(), m.raw[sectionConnections], m.providers)
-	if err != nil {
-		m.status = "load connection choices: " + err.Error()
-		return nil
-	}
-	filtered := make([]entry, 0, len(items))
-	for _, item := range items {
-		if value, ok := item.payload.(connection); ok && value.ProviderNodeID == providerNodeID {
-			filtered = append(filtered, item)
-		}
-	}
-	if len(filtered) == 0 {
-		m.status = "create a connection for this provider before assigning a custom model"
-		return nil
-	}
-	m.picker.ResetFilter()
-	clear(m.pickerSelected)
-	for _, id := range m.form.typedConnectionIDs {
-		m.pickerSelected[id] = true
-	}
-	m.pickerTarget = "custom-connections"
-	m.sourceItems = filtered
-	m.setPickerItems(filtered)
-	m.picker.GoToStart()
-	m.picker.SetDelegate(itemDelegate{selected: m.pickerSelected, checks: true})
-	m.mode = modeSourcePicker
-	m.resize()
-	return nil
-}
-
 func (m *app) updateSourcePickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	keyText := msg.String()
 	if m.picker.FilterState() == list.Filtering {
+		switch keyText {
+		case "enter":
+			settleFilter(&m.picker)
+			return m, nil
+		case "down", "up":
+			settleFilter(&m.picker)
+		}
 		updated, cmd := updateSearchList(m.picker, msg)
 		m.picker = updated
 		return m, cmd
@@ -1724,27 +1690,12 @@ func (m *app) updateSourcePickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch keyText {
 	case "esc", "q":
 		m.mode = modeForm
-		m.pickerTarget = ""
 		m.resize()
 		return m, nil
 	case "ctrl+c":
 		return m, tea.Quit
 	case "enter":
-		connectionIDs := make([]string, 0, len(m.pickerSelected))
-		for _, item := range m.sourceItems {
-			if value, ok := item.payload.(connection); ok && m.pickerSelected[item.key] {
-				connectionIDs = append(connectionIDs, value.ID)
-			}
-		}
-		if len(connectionIDs) == 0 {
-			m.status = "assign the custom model to at least one connection"
-			return m, nil
-		}
-		m.form.typedConnectionIDs = connectionIDs
-		m.pickerTarget = ""
-		m.mode = modeForm
-		m.status = fmt.Sprintf("custom model assigned to %d selected connection(s); review before save", len(connectionIDs))
-		m.resize()
+		m.applyMemberPicker()
 		return m, nil
 	}
 	if msg.Key().Code == tea.KeySpace {

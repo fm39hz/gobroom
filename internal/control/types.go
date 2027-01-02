@@ -129,10 +129,15 @@ const (
 	MaxAuthorizationStateBytes   = provider.MaxAuthorizationStateBytes
 	AuthorizationInput           = provider.AuthorizationInput
 
-	RequestTransformKind  = kernel.RequestTransformKind
-	ResponseTransformKind = kernel.ResponseTransformKind
-	TransformFailClosed   = kernel.TransformFailClosed
-	TransformScopeDaemon  = kernel.TransformScopeDaemon
+	RequestTransformKind     = kernel.RequestTransformKind
+	ResponseTransformKind    = kernel.ResponseTransformKind
+	TransformFailClosed      = kernel.TransformFailClosed
+	TransformSafeFailOpen    = kernel.TransformSafeFailOpen
+	TransformScopeDaemon     = kernel.TransformScopeDaemon
+	TransformScopeModel      = kernel.TransformScopeModel
+	TransformScopeRoute      = kernel.TransformScopeRoute
+	TransformScopeProvider   = kernel.TransformScopeProvider
+	TransformScopeConnection = kernel.TransformScopeConnection
 
 	NetworkTransportKind  = netpolicy.NetworkTransportKind
 	OperationChatGenerate = normalize.OperationChatGenerate

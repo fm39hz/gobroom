@@ -17,10 +17,10 @@ type usageDetailRequest struct {
 }
 
 func newUsageDetailForm(id int64) *formState {
-	form := buildForm("Usage detail · request only authorized classes", control.UsageDetail.Name(), []fieldSpec{
-		{key: "includeExtensions", label: "Public extensions · true/false", placeholder: "true or false"},
-		{key: "includePrivate", label: "Private extensions · host grant required · true/false", placeholder: "true or false"},
-		{key: "includeRaw", label: "Raw usage fragment · host grant required · true/false", placeholder: "true or false"},
+	form := buildForm("Usage detail", control.UsageDetail.Name(), []fieldSpec{
+		{key: "includeExtensions", label: "Public extensions", toggle: true},
+		{key: "includePrivate", label: "Private extensions", help: "The daemon must allow it", toggle: true},
+		{key: "includeRaw", label: "Raw usage", help: "The daemon must allow it", toggle: true},
 	}, map[string]string{"includeExtensions": "true", "includePrivate": "false", "includeRaw": "false"})
 	form.extra["id"] = id
 	return form

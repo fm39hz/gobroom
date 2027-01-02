@@ -37,10 +37,10 @@ func (m *app) openWorkspacePreflight() tea.Cmd {
 	if w == nil {
 		return nil
 	}
-	form := buildForm("Route preflight · "+w.owner.publicName, "routes.preflight.input", []fieldSpec{
-		{key: "minimumContextTokens", label: "Minimum context tokens", placeholder: "optional"},
-		{key: "effort", label: "Exact reasoning effort", placeholder: "optional, e.g. high"},
-		{key: "outputTokens", label: "Reserved output tokens", placeholder: "optional"},
+	form := buildForm("Check routes · "+w.owner.publicName, "routes.preflight.input", []fieldSpec{
+		{key: "minimumContextTokens", label: "Context tokens", placeholder: "any", help: "Only routes with at least this much context"},
+		{key: "effort", label: "Reasoning effort", placeholder: "any, or for example high", help: "Only routes that offer exactly this effort"},
+		{key: "outputTokens", label: "Output tokens", placeholder: "any", help: "Room to reserve for the answer"},
 	}, nil)
 	form.extra["preflightBinding"] = preflightBinding{workspace: w, base: string(w.base), epoch: w.epoch}
 	m.openForm(form)

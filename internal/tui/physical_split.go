@@ -55,7 +55,7 @@ func (m *app) beginPhysicalSplit() tea.Cmd {
 		w.err = "select a proper nonempty subset of Physical source rows"
 		return nil
 	}
-	form := buildForm("Split Physical · target identity", "physical_models.split.input", []fieldSpec{{key: "targetName", label: "Target Physical name", placeholder: "new-model-name"}, {key: "canonicalName", label: "Canonical name (optional)", placeholder: "leave blank to preserve identity"}}, nil)
+	form := buildForm("Split into a new model", "physical_models.split.input", []fieldSpec{{key: "targetName", label: "New name", placeholder: "e.g. new-model-name", help: "The model the marked sources move to"}, {key: "canonicalName", label: "Canonical name", placeholder: "optional", help: "The model's real name; blank keeps what the sources say"}}, nil)
 	form.extra["source"] = w.physical.Name
 	form.extra["routeIds"] = selected
 	m.openForm(form)

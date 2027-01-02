@@ -19,6 +19,8 @@ func press(model *app, name string) {
 		message = tea.KeyPressMsg{Code: tea.KeyEnter}
 	case "esc":
 		message = tea.KeyPressMsg{Code: tea.KeyEsc}
+	case "tab":
+		message = tea.KeyPressMsg{Code: tea.KeyTab}
 	case "space":
 		message = tea.KeyPressMsg{Code: tea.KeySpace}
 	case "down":

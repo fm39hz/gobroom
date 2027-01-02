@@ -367,7 +367,11 @@ func (m *app) quotaGroupView() string {
 		f := s.form
 		lines := []string{muted.Render("Accounts that share one budget at the provider."), ""}
 		for i, label := range []string{"ID", "Generation", "Budget window"} {
-			lines = append(lines, label+"  "+f.inputs[i].View())
+			marker, style := "  ", muted
+			if !s.editingMembers && i == f.fieldCursor {
+				marker, style = "› ", accentStyle
+			}
+			lines = append(lines, style.Render(marker+padRight(label, len("Budget window")))+"  "+f.inputs[i].View())
 		}
 		lines = append(lines, "", "Connections · Space toggles · j/k moves · Tab returns to fields")
 		var memberLines []string

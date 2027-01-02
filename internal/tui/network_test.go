@@ -549,7 +549,7 @@ func TestNetworkActionRespectsContextAndFormPopupFocus(t *testing.T) {
 			case "other-pane":
 				model.activePanel = int(dashboardModels)
 			case "form":
-				model.form = newConnectionForm(providerNode{ID: "provider", AuthMode: "api_key"})
+				model.form = newConnectionFormWithMetadata(providerNode{ID: "provider", AuthMode: "api_key"}, nil)
 				model.mode = modeForm
 			case "help":
 				model.mode = modeHelp
@@ -567,7 +567,7 @@ func TestNetworkActionRespectsContextAndFormPopupFocus(t *testing.T) {
 			} else {
 				_ = networkTestMessages(t, runMenu(model, "network profile"))
 			}
-			if len(rpc.calls()) != 0 || model.pickerTarget != "" {
+			if len(rpc.calls()) != 0 {
 				t.Fatal("N escaped focused context and started network picker")
 			}
 			if context == "form" && (model.mode != modeForm || model.form == nil) {

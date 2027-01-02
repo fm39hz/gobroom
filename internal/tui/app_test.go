@@ -191,10 +191,11 @@ func TestConnectionFormMasksSecretAndOmitsUnchangedSecret(t *testing.T) {
 			form.inputs[i].SetValue("new-secret-value")
 		}
 	}
-	if got := form.inputs[2].View(); strings.Contains(got, "new-secret-value") {
+	secret := formFieldIndex(form, "secret")
+	if got := form.inputs[secret].View(); strings.Contains(got, "new-secret-value") {
 		t.Fatal("secret input rendered the credential in clear text")
 	}
-	form.inputs[2].SetValue("")
+	form.inputs[secret].SetValue("")
 	params, err := form.Params()
 	if err != nil {
 		t.Fatal(err)
@@ -300,7 +301,7 @@ func TestTUITestsSelectedConnectionAndShowsNonMutatingPreview(t *testing.T) {
 }
 
 func TestOAuthProviderConnectionFormDefaultsCredentialTypeFromAuthMode(t *testing.T) {
-	form := newConnectionForm(providerNode{ID: "oauth-node", AuthMode: "oauth2"})
+	form := newConnectionFormWithMetadata(providerNode{ID: "oauth-node", AuthMode: "oauth2"}, nil)
 	for index, field := range form.fields {
 		if field.key == "credentialType" {
 			if got := form.inputs[index].Value(); got != "oauth2" {
@@ -353,7 +354,7 @@ func TestConnectionFormUsesProviderAuthSetupSchema(t *testing.T) {
 			form.inputs[index].SetValue("")
 		}
 	}
-	if _, err := form.Params(); err == nil || !strings.Contains(err.Error(), "access_token is required") {
+	if _, err := form.Params(); err == nil || !strings.Contains(err.Error(), "Access token is required") {
 		t.Fatalf("required auth schema field was not validated: %v", err)
 	}
 }
@@ -405,7 +406,8 @@ func TestConnectionFormCyclesAuthModesAndRebuildsFields(t *testing.T) {
 	if !modeKey || !foundModeKey {
 		t.Fatalf("default API-key mode fields missing: %#v", form.fields)
 	}
-	_, _, _, _, err := form.Update(tea.KeyPressMsg{Code: 'o', Mod: tea.ModCtrl})
+	form.focus(formFieldIndex(form, "credentialType"))
+	_, _, _, _, err := form.Update(tea.KeyPressMsg{Code: tea.KeyRight})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -431,7 +433,7 @@ func TestConnectionFormCyclesAuthModesAndRebuildsFields(t *testing.T) {
 }
 
 func TestNoAuthConnectionFormAllowsBlankSecret(t *testing.T) {
-	form := newConnectionForm(providerNode{ID: "public-node", AuthMode: "none"})
+	form := newConnectionFormWithMetadata(providerNode{ID: "public-node", AuthMode: "none"}, nil)
 	for index, field := range form.fields {
 		if field.key == "name" {
 			form.inputs[index].SetValue("public")
@@ -443,7 +445,7 @@ func TestNoAuthConnectionFormAllowsBlankSecret(t *testing.T) {
 }
 
 func TestStaticAuthConnectionFormRequiresSecret(t *testing.T) {
-	form := newConnectionForm(providerNode{ID: "static-node", AuthMode: "api_key"})
+	form := newConnectionFormWithMetadata(providerNode{ID: "static-node", AuthMode: "api_key"}, nil)
 	for index, field := range form.fields {
 		if field.key == "name" {
 			form.inputs[index].SetValue("personal")
@@ -1847,12 +1849,13 @@ func TestComboEditFormRoundTripsPrimitiveOptionsAndMemberWeight(t *testing.T) {
 
 func TestProviderCreateFormLetsDaemonDeriveProtocolDefinition(t *testing.T) {
 	form := newResourceForm(int(sectionProviders), nil, "")
-	if got := form.providerPreset; got != "openai" || form.inputs[0].Value() != "OpenAI" {
-		t.Fatalf("provider form did not start with OpenAI preset: preset=%q name=%q", got, form.inputs[0].Value())
+	value := func(key string) string { return form.inputs[formFieldIndex(form, key)].Value() }
+	if value("preset") != "openai" || value("name") != "OpenAI" || form.active != 0 {
+		t.Fatalf("provider form did not start with OpenAI: %q %q", value("preset"), value("name"))
 	}
-	form.Update(tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl})
-	if form.providerPreset != "anthropic" || form.inputs[0].Value() != "Anthropic" || form.inputs[2].Value() != "https://api.anthropic.com/v1" {
-		t.Fatalf("Ctrl+P did not apply Anthropic preset: preset=%q name=%q url=%q", form.providerPreset, form.inputs[0].Value(), form.inputs[2].Value())
+	form.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	if value("preset") != "anthropic" || value("name") != "Anthropic" || value("baseURL") != "https://api.anthropic.com/v1" {
+		t.Fatalf("→ did not fill in Anthropic: %q %q %q", value("preset"), value("name"), value("baseURL"))
 	}
 	params, err := form.Params()
 	if err != nil {
@@ -1864,9 +1867,9 @@ func TestProviderCreateFormLetsDaemonDeriveProtocolDefinition(t *testing.T) {
 	if params["protocol"] != "anthropic" {
 		t.Fatalf("protocol=%#v", params["protocol"])
 	}
-	form.Update(tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl})
-	if form.providerPreset != "custom" || form.inputs[2].Value() != "" {
-		t.Fatalf("Ctrl+P did not switch to an empty custom provider form: preset=%q url=%q", form.providerPreset, form.inputs[2].Value())
+	form.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	if value("preset") != "custom" || value("baseURL") != "" || value("protocol") != "openai_chat" {
+		t.Fatalf("→ did not empty the form for another provider: %q %q %q", value("preset"), value("baseURL"), value("protocol"))
 	}
 }
 
@@ -2104,7 +2107,7 @@ func TestConnectionCustomModelAssignmentPickerScopesAndSerializesConnections(t *
 		t.Fatalf("connection action did not scope custom model to selected account: %#v", model.form)
 	}
 	model.form.memberMode = true
-	if cmd := model.openCustomConnectionPicker(); cmd != nil {
+	if cmd := model.openMemberPicker(); cmd != nil {
 		t.Fatal("opening connection assignment picker should not issue a daemon request")
 	}
 	if len(model.sourceItems) != 2 || !model.pickerSelected["conn-a"] {
@@ -2179,7 +2182,7 @@ func TestOperationProbeFormBindsOnlyDeclaredNonChatOperations(t *testing.T) {
 	if command != nil || model.form == nil || model.form.method != "connections.test_operation" {
 		t.Fatalf("P did not open operation probe form: command=%v form=%#v", command, model.form)
 	}
-	if !strings.Contains(model.form.title, "audio") || len(model.form.operationChoices) != 1 || model.form.operationChoices[0].ID != provider.OperationAudio {
+	if len(model.form.fields[0].choices) != 1 || len(model.form.operationChoices) != 1 || model.form.operationChoices[0].ID != provider.OperationAudio {
 		t.Fatalf("operation probe choices included non-executable/chat bindings: title=%q choices=%#v", model.form.title, model.form.operationChoices)
 	}
 	setFormValue(model.form, "operation", string(provider.OperationAudio))

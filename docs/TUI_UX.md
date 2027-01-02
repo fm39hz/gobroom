@@ -111,6 +111,25 @@ only there: split a Physical model, network profile, try a model or an
 operation, and a custom model ID from the account list. A key that does nothing
 here says so in the status line.
 
+### Forms
+
+Every field is one row: its label, then its value in a common column. Only the
+active row carries the cursor and the accent color. The line at the bottom
+explains that field; a problem is shown above it, and saving goes to the field
+that caused it.
+
+| Field | How it changes |
+|---|---|
+| Text | typing; an example starts with `e.g.` |
+| A known set of values | `←` / `→`, never typed |
+| On or off | `Space` |
+| Strategy | `Enter` opens the list |
+| Sources, members, accounts | `a` opens a searchable list, `d` removes, `Ctrl+J` / `Ctrl+K` move |
+
+`Tab` and `Shift+Tab` move between the visible fields. `More settings` holds
+what is rarely needed, such as the definition ID of a provider. Changing the
+protocol of a provider also lets its definition follow.
+
 Mouse wheel and click act on the pane under the pointer.
 
 `Space` marks a model, a model's source or member, or an account's route: a `✓`

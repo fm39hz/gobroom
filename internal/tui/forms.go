@@ -16,27 +16,20 @@ import (
 	"github.com/fm39hz/gobroom/internal/extensions"
 )
 
-type fieldSpec struct {
-	key, label, placeholder string
-	secret                  bool
-	authName                string
-}
-
 type formState struct {
 	title, method      string
 	problem            string // why it was not accepted
 	fields             []fieldSpec
+	initial            map[string]string
 	inputs             []textinput.Model
 	active             int
+	width              int
 	typedSources       []routeReference
 	typedMembers       []modelReference
 	typedConnectionIDs []string
-	memberInput        textinput.Model
 	memberMode         bool
-	addingMember       bool
 	memberCursor       int
 	extra              map[string]any
-	providerPreset     string
 	authSchema         []control.SetupField
 	hasAuthSchema      bool
 	connectionNode     providerNode
@@ -53,7 +46,7 @@ type transformOptionSpec struct {
 }
 
 func buildForm(title, method string, specs []fieldSpec, values map[string]string) *formState {
-	f := &formState{title: title, method: method, fields: specs, extra: map[string]any{}}
+	f := &formState{title: title, method: method, fields: specs, initial: values, extra: map[string]any{}}
 	f.inputs = make([]textinput.Model, len(specs))
 	for i, spec := range specs {
 		input := textinput.New()
@@ -67,19 +60,11 @@ func buildForm(title, method string, specs []fieldSpec, values map[string]string
 			input.EchoMode = textinput.EchoPassword
 			input.EchoCharacter = '•'
 		}
-		if i == 0 {
-			input.Focus()
-		} else {
-			input.Blur()
-		}
 		f.inputs[i] = input
 	}
-	f.memberInput = textinput.New()
-	f.memberInput.Prompt = ""
-	f.memberInput.Placeholder = "physical route / logical model / combo"
-	f.memberInput.CharLimit = 512
-	f.memberInput.SetWidth(64)
-	f.memberInput.Blur()
+	if len(specs) > 0 {
+		f.focus(f.edge(false))
+	}
 	return f
 }
 
@@ -125,12 +110,21 @@ func newTransformBindingForm(descriptor extensions.Descriptor, catalogJSON json.
 		_ = json.Unmarshal(existing.Options, &currentOptions)
 	}
 	fields := []fieldSpec{
-		{key: "id", label: "Binding ID", placeholder: "unique instance name"},
-		{key: "scopeKind", label: "Scope", placeholder: "daemon | model | route | provider | connection"},
-		{key: "scopeID", label: "Scope ID", placeholder: "empty for daemon scope"},
-		{key: "order", label: "Order", placeholder: "0"},
-		{key: "enabled", label: "Enabled", placeholder: "true | false"},
-		{key: "failureMode", label: "Failure mode", placeholder: "fail_closed | safe_fail_open"},
+		{key: "id", label: "Name", placeholder: "unique name", help: "Unique name of this use of the transform"},
+		{key: "scopeKind", label: "Applies to", choices: []choice{
+			{string(control.TransformScopeDaemon), "every request", ""},
+			{string(control.TransformScopeModel), "one model", ""},
+			{string(control.TransformScopeRoute), "one route", ""},
+			{string(control.TransformScopeProvider), "one provider", ""},
+			{string(control.TransformScopeConnection), "one account", ""},
+		}},
+		{key: "scopeID", label: "Its ID", placeholder: "blank for every request", help: "ID of the model, route, provider or account"},
+		{key: "order", label: "Order", placeholder: "0", help: "Lower numbers run first"},
+		{key: "enabled", label: "Enabled", toggle: true},
+		{key: "failureMode", label: "When it fails", choices: []choice{
+			{string(control.TransformFailClosed), "stop the request", ""},
+			{string(control.TransformSafeFailOpen), "go on without it", "Only where skipping it is safe"},
+		}},
 	}
 	optionSpecs := make(map[string]transformOptionSpec, len(properties))
 	optionNames := make([]string, 0, len(properties))
@@ -152,8 +146,12 @@ func newTransformBindingForm(descriptor extensions.Descriptor, catalogJSON json.
 			label = name
 		}
 		placeholder := property.Description
-		if len(property.Enum) > 0 {
-			placeholder = "one of: " + strings.Trim(strings.ReplaceAll(fmt.Sprint(property.Enum), " ", " | "), "[]")
+		field := fieldSpec{key: "option:" + name, label: label, placeholder: placeholder, help: property.Description, toggle: property.Type == "boolean"}
+		for _, value := range property.Enum {
+			field.choices = append(field.choices, choice{value: fmt.Sprint(value), label: fmt.Sprint(value)})
+		}
+		if field.toggle && required[name] {
+			values["option:"+name] = "false"
 		}
 		if len(property.Default) > 0 {
 			var defaultValue any
@@ -177,20 +175,13 @@ func newTransformBindingForm(descriptor extensions.Descriptor, catalogJSON json.
 				}
 			}
 		}
-		fields = append(fields, fieldSpec{key: "option:" + name, label: label, placeholder: placeholder})
+		fields = append(fields, field)
 		optionSpecs[name] = transformOptionSpec{typeName: property.Type, required: required[name]}
 	}
-	f := buildForm("Configure transform binding · "+descriptor.DisplayName, control.TransformBindingsUpsert.Name(), fields, values)
+	f := buildForm("Use a transform · "+descriptor.DisplayName, control.TransformBindingsUpsert.Name(), fields, values)
 	f.transformOptions = optionSpecs
 	f.extra["transformRef"] = descriptor.Ref
 	return f
-}
-
-func (f *formState) SetWidth(width int) {
-	for index := range f.inputs {
-		f.inputs[index].SetWidth(width)
-	}
-	f.memberInput.SetWidth(width)
 }
 
 func newResourceForm(section int, selected *entry, providerID string) *formState {
@@ -199,12 +190,12 @@ func newResourceForm(section int, selected *entry, providerID string) *formState
 		switch value := selected.payload.(type) {
 		case providerNode:
 			values = map[string]string{"name": value.Name, "prefix": value.Prefix, "baseURL": value.BaseURL, "protocol": value.Protocol, "definitionId": value.DefinitionID, "definitionContractVersion": strconv.FormatUint(value.DefinitionContractVersion, 10), "modelsPath": value.ModelsPath, "authMode": value.AuthMode}
-			f := buildForm("Edit provider", control.ProvidersUpdate.Name(), providerFields(), values)
+			f := buildForm("Edit provider · "+value.Name, control.ProvidersUpdate.Name(), providerFields(), values)
 			f.extra["id"] = value.ID
 			return f
 		case connection:
 			values = map[string]string{"name": value.Name, "credentialType": value.CredentialType, "priority": strconv.Itoa(value.Priority), "billing": cmp.Or(string(value.Billing), "auto")}
-			f := buildForm("Edit connection", control.ConnectionsUpdate.Name(), connectionEditFields(), values)
+			f := buildForm("Edit account · "+value.Name, control.ConnectionsUpdate.Name(), connectionEditFields(), values)
 			f.extra["id"] = value.ID
 			return f
 		case catalogModel:
@@ -248,8 +239,8 @@ func newResourceForm(section int, selected *entry, providerID string) *formState
 	case sectionProviders:
 		return newProviderPresetForm("openai")
 	case sectionConnections:
-		values = map[string]string{"providerNodeId": providerID, "priority": "100"}
-		return buildForm("Add connection", control.ConnectionsCreate.Name(), connectionFields(), values)
+		values = map[string]string{"providerNodeId": providerID, "credentialType": "api_key", "priority": "100", "billing": "auto"}
+		return buildForm("Add account", control.ConnectionsCreate.Name(), connectionFields(values["providerNodeId"]), values)
 	case sectionModels:
 		return newCustomModelForm(providerID, nil, nil)
 	case sectionPhysical:
@@ -266,7 +257,7 @@ func newResourceForm(section int, selected *entry, providerID string) *formState
 }
 
 func newProviderPresetForm(preset string) *formState {
-	values := map[string]string{"definitionContractVersion": "1", "modelsPath": "/models"}
+	values := map[string]string{"preset": preset, "protocol": "openai_chat", "authMode": "api_key", "definitionContractVersion": "1", "modelsPath": "/models"}
 	if profile, ok := control.ProviderPreset(preset); ok {
 		values["name"] = profile.DisplayName
 		values["prefix"] = profile.ID
@@ -275,31 +266,8 @@ func newProviderPresetForm(preset string) *formState {
 		values["modelsPath"] = profile.ModelsPath
 		values["authMode"] = profile.AuthMode
 	}
-	form := buildForm("Add provider", control.ProvidersCreate.Name(), providerFields(), values)
-	form.providerPreset = preset
-	return form
-}
-
-func (f *formState) cycleProviderPreset() {
-	if f == nil || f.method != control.ProvidersCreate.Name() {
-		return
-	}
-	next := map[string]string{"openai": "anthropic", "anthropic": "custom", "custom": "openai"}[f.providerPreset]
-	if next == "" {
-		next = "openai"
-	}
-	replacement := newProviderPresetForm(next)
-	active := min(f.active, len(replacement.inputs)-1)
-	for index := range replacement.inputs {
-		replacement.inputs[index].Blur()
-	}
-	replacement.active = active
-	replacement.inputs[active].Focus()
-	*f = *replacement
-}
-
-func newConnectionForm(node providerNode) *formState {
-	return newConnectionFormWithMetadata(node, nil)
+	fields := append([]fieldSpec{{key: "preset", label: "Provider", choices: presetChoices}}, providerFields()...)
+	return buildForm("Add provider", control.ProvidersCreate.Name(), fields, values)
 }
 
 func newConnectionFormWithMetadata(node providerNode, catalog []control.ProviderDefinition) *formState {
@@ -307,7 +275,7 @@ func newConnectionFormWithMetadata(node providerNode, catalog []control.Provider
 	if credentialType == "" {
 		credentialType = "api_key"
 	}
-	values := map[string]string{"providerNodeId": node.ID, "credentialType": credentialType, "priority": "100"}
+	values := map[string]string{"providerNodeId": node.ID, "credentialType": credentialType, "priority": "100", "billing": "auto"}
 	for _, definition := range catalog {
 		if definition.ID != node.DefinitionID || definition.ContractVersion != node.DefinitionContractVersion {
 			continue
@@ -330,9 +298,9 @@ func newConnectionFormWithMetadata(node providerNode, catalog []control.Provider
 		if modeIndex >= 0 {
 			return newConnectionModeForm(node, definition.AuthModes, modeIndex, values)
 		}
-		return buildForm("Add connection", control.ConnectionsCreate.Name(), connectionFields(), values)
+		return buildForm("Add account", control.ConnectionsCreate.Name(), connectionFields(values["providerNodeId"]), values)
 	}
-	return buildForm("Add connection", control.ConnectionsCreate.Name(), connectionFields(), values)
+	return buildForm(accountFormTitle(node), control.ConnectionsCreate.Name(), connectionFields(values["providerNodeId"]), values)
 }
 
 func newConnectionModeForm(node providerNode, modes []control.AuthMode, modeIndex int, values map[string]string) *formState {
@@ -342,12 +310,14 @@ func newConnectionModeForm(node providerNode, modes []control.AuthMode, modeInde
 	if values["priority"] == "" {
 		values["priority"] = "100"
 	}
-	fields := []fieldSpec{{key: "providerNodeId", label: "Provider node ID", placeholder: "selected provider"}, {key: "name", label: "Name", placeholder: "account name"}, {key: "credentialType", label: "Credential type · ctrl+o cycles", placeholder: mode.CredentialType}}
+	fields := []fieldSpec{ownerField(node.ID), {key: "name", label: "Name", placeholder: "e.g. personal", help: accountNameHelp}}
+	signIn := fieldSpec{key: "credentialType", label: "Sign-in", choices: signInOptions(modes)}
+	fields = append(fields, signIn)
 	for _, field := range mode.SetupSchema.Fields {
-		fields = append(fields, fieldSpec{key: "auth:" + field.Name, label: field.Name, placeholder: field.Description, secret: field.Secret, authName: field.Name})
+		fields = append(fields, fieldSpec{key: "auth:" + field.Name, label: setupLabel(field.Name), help: field.Description, secret: field.Secret, authName: field.Name})
 	}
-	fields = append(fields, fieldSpec{key: "priority", label: "Priority", placeholder: "100"}, fieldSpec{key: "billing", label: "Billing · auto, free, free_models, plan, metered", placeholder: "auto"})
-	form := buildForm("Add connection", control.ConnectionsCreate.Name(), fields, values)
+	fields = append(fields, accountCostFields()...)
+	form := buildForm(accountFormTitle(node), control.ConnectionsCreate.Name(), fields, values)
 	form.connectionNode = node
 	form.authModes = append([]control.AuthMode(nil), modes...)
 	form.authModeIndex = modeIndex
@@ -356,38 +326,41 @@ func newConnectionModeForm(node providerNode, modes []control.AuthMode, modeInde
 	return form
 }
 
-func (f *formState) cycleConnectionAuthMode() {
-	if f == nil || len(f.authModes) < 2 {
+func (f *formState) setConnectionAuthMode(mode int) {
+	if mode < 0 || mode >= len(f.authModes) {
 		return
 	}
 	values := make(map[string]string, len(f.fields))
-	activeKey := ""
-	if f.active >= 0 && f.active < len(f.fields) {
-		activeKey = f.fields[f.active].key
-	}
 	for index, field := range f.fields {
-		if field.authName == "" && field.key != "credentialType" {
+		if field.authName == "" {
 			values[field.key] = f.inputs[index].Value()
 		}
 	}
-	replacement := newConnectionModeForm(f.connectionNode, f.authModes, (f.authModeIndex+1)%len(f.authModes), values)
-	for index := range replacement.fields {
-		if replacement.fields[index].key == activeKey {
-			replacement.focus(index)
-			break
-		}
-	}
-	*f = *replacement
+	replacement := newConnectionModeForm(f.connectionNode, f.authModes, mode, values)
+	replacement.focus(formFieldIndex(replacement, f.fields[f.active].key))
+	f.replaceWith(replacement)
 }
 
 func physicalModelFields() []fieldSpec {
-	return []fieldSpec{{key: "name", label: "Public Physical model name", placeholder: "qwen-3.7-max · stable client-facing identity"}, {key: "policy", label: "Source selection strategy", placeholder: "Enter opens catalog · controls how source routes are selected"}, {key: "policyOptions", label: "Strategy options · JSON or integer", placeholder: "{} · round-robin-fallback also accepts a stickyLimit integer"}, {key: "discoverable", label: "List in /v1/models", placeholder: "true"}, {key: "allowCompatibleSources", label: "Accept compatible source revisions", placeholder: "false"}, {key: "allowDynamicSources", label: "Accept dynamic source routes", placeholder: "false"}}
+	return append(modelFields("qwen-3.7-max", "policy", "policyOptions"), moreField,
+		fieldSpec{key: "allowCompatibleSources", label: "Compatible revisions", help: "Also use sources that are a compatible revision of this model", toggle: true, advanced: true},
+		fieldSpec{key: "allowDynamicSources", label: "Dynamic routes", help: "Also use routes whose upstream model can change", toggle: true, advanced: true})
+}
+
+// modelFields are what Physical models and Combos share.
+func modelFields(example, strategy, options string) []fieldSpec {
+	return []fieldSpec{
+		{key: "name", label: "Name", placeholder: "e.g. " + example, help: "The model name clients ask for"},
+		{key: strategy, label: "Strategy"},
+		{key: options, label: "Strategy options", placeholder: "{}", help: "A number or a JSON object, as the strategy defines it", advanced: true},
+		{key: "discoverable", label: "Exposed to clients", help: "Listed in /v1/models", toggle: true},
+	}
 }
 
 func physicalModelEditFields() []fieldSpec { return physicalModelFields()[1:] }
 
 func comboModelFields() []fieldSpec {
-	return []fieldSpec{{key: "name", label: "Public Combo model name", placeholder: "junior · stable client-facing identity"}, {key: "strategy", label: "Member selection strategy", placeholder: "Enter opens catalog · controls how ordered members are used"}, {key: "strategyOptions", label: "Strategy options · JSON or integer", placeholder: "{} · round-robin-fallback also accepts a stickyLimit integer"}, {key: "discoverable", label: "List in /v1/models", placeholder: "false"}}
+	return append(modelFields("junior", "strategy", "strategyOptions"), moreField)
 }
 
 func comboModelEditFields() []fieldSpec { return comboModelFields()[1:] }
@@ -418,23 +391,67 @@ func strategyOptionsJSON(options map[string]any) (string, error) {
 }
 
 func providerFields() []fieldSpec {
-	return []fieldSpec{{key: "name", label: "Name", placeholder: "OpenRouter"}, {key: "prefix", label: "Prefix", placeholder: "openrouter"}, {key: "baseURL", label: "Base URL", placeholder: "https://api.example/v1"}, {key: "protocol", label: "Protocol", placeholder: "leave blank · derived from definition"}, {key: "definitionId", label: "Provider definition ID", placeholder: "leave blank · derived from protocol"}, {key: "definitionContractVersion", label: "Definition contract version", placeholder: "1"}, {key: "modelsPath", label: "Models path", placeholder: "/models"}, {key: "authMode", label: "Auth mode", placeholder: "api_key | oauth2 | none"}}
+	return []fieldSpec{
+		{key: "name", label: "Name", placeholder: "e.g. OpenRouter", help: "Only shown here"},
+		{key: "prefix", label: "Prefix", placeholder: "e.g. openrouter", help: "Starts the ID of every route, such as openrouter/glm-5.3"},
+		{key: "baseURL", label: "Base URL", placeholder: "e.g. https://api.example/v1", help: "The provider's API address, up to the version"},
+		{key: "protocol", label: "Protocol", choices: protocolChoices},
+		{key: "authMode", label: "Sign-in", choices: signInChoices},
+		moreField,
+		{key: "modelsPath", label: "Models path", placeholder: "/models", help: "Where the model list is, after the base URL", advanced: true},
+		{key: "definitionId", label: "Definition", placeholder: "follows the protocol", help: "The built-in adapter for this provider; blank follows the protocol", advanced: true},
+		{key: "definitionContractVersion", label: "Definition version", placeholder: "1", help: "Contract version of that adapter", advanced: true},
+	}
 }
 
-func connectionFields() []fieldSpec {
-	return []fieldSpec{{key: "providerNodeId", label: "Provider node ID", placeholder: "select a provider, then press c"}, {key: "name", label: "Name", placeholder: "personal key"}, {key: "credentialType", label: "Credential type", placeholder: "api_key | oauth2 | none"}, {key: "secret", label: "Credential secret", placeholder: "API key or OAuth token JSON; blank for none", secret: true}, {key: "priority", label: "Priority", placeholder: "100"}, {key: "billing", label: "Billing · auto, free, free_models, plan, metered", placeholder: "auto"}}
+const accountNameHelp = "Tells this account apart from others of the same provider"
+
+// ownerField is asked for only when the form was not opened from a provider.
+func ownerField(providerID string) fieldSpec {
+	return fieldSpec{key: "providerNodeId", label: "Provider ID", help: "Open the provider first to fill this in", hidden: providerID != ""}
+}
+
+func accountCostFields() []fieldSpec {
+	return []fieldSpec{
+		{key: "billing", label: "Billing", choices: billingChoices},
+		{key: "priority", label: "Priority", placeholder: "100", help: "Lower numbers are used first"},
+	}
+}
+
+func connectionFields(providerID string) []fieldSpec {
+	return append([]fieldSpec{
+		ownerField(providerID),
+		{key: "name", label: "Name", placeholder: "e.g. personal", help: accountNameHelp},
+		{key: "credentialType", label: "Sign-in", choices: signInChoices},
+		{key: "secret", label: "Key or token", placeholder: "blank when no sign-in is needed", help: "An API key, or OAuth tokens as JSON", secret: true},
+	}, accountCostFields()...)
+}
+
+func accountFormTitle(node providerNode) string { return join("Add account", node.Name) }
+
+// setupLabel turns a name such as access_token into words.
+func setupLabel(name string) string {
+	if name == "secret" {
+		return "Key"
+	}
+	words := strings.ReplaceAll(name, "_", " ")
+	return strings.ToUpper(words[:min(1, len(words))]) + words[min(1, len(words)):]
 }
 
 func connectionEditFields() []fieldSpec {
-	return []fieldSpec{{key: "name", label: "Name", placeholder: "personal key"}, {key: "credentialType", label: "Credential type", placeholder: "api_key"}, {key: "secret", label: "Replace API key (blank keeps current)", secret: true}, {key: "priority", label: "Priority", placeholder: "100"}, {key: "billing", label: "Billing · auto, free, free_models, plan, metered", placeholder: "auto"}}
+	return append(append([]fieldSpec{
+		{key: "name", label: "Name", placeholder: "e.g. personal", help: accountNameHelp},
+		{key: "secret", label: "New key", placeholder: "blank keeps the current one", help: "Replaces the stored key or token", secret: true},
+	}, accountCostFields()...), moreField,
+		fieldSpec{key: "credentialType", label: "Sign-in", choices: signInChoices, advanced: true})
 }
 
 func newCustomModelForm(providerNodeID string, connectionIDs []string, existing *catalogModel) *formState {
-	form := buildForm("Add custom upstream model", control.CustomModelsUpsert.Name(), []fieldSpec{{key: "id", label: "Catalog ID (auto if blank)", placeholder: "generated on save"}, {key: "externalId", label: "Exact upstream model ID", placeholder: "model-name"}, {key: "displayName", label: "Display name", placeholder: "Model name"}}, nil)
+	form := buildForm("Add a model ID", control.CustomModelsUpsert.Name(), append(customModelFields(), moreField, fieldSpec{key: "id", label: "Catalog ID", placeholder: "generated on save", advanced: true}), nil)
 	form.extra["providerNodeId"] = providerNodeID
 	form.extra["kind"] = "custom"
 	if existing != nil {
-		form = buildForm("Edit custom upstream model", control.CustomModelsUpsert.Name(), []fieldSpec{{key: "externalId", label: "Exact upstream model ID", placeholder: "model-name"}, {key: "displayName", label: "Display name", placeholder: "Model name"}}, map[string]string{"externalId": existing.ExternalID, "displayName": existing.DisplayName})
+		form = buildForm("Edit model ID", control.CustomModelsUpsert.Name(), customModelFields(), map[string]string{"externalId": existing.ExternalID, "displayName": existing.DisplayName})
 		form.extra["id"] = existing.ID
 		form.extra["providerNodeId"] = existing.NodeID
 		form.extra["kind"] = existing.Kind
@@ -445,8 +462,15 @@ func newCustomModelForm(providerNodeID string, connectionIDs []string, existing 
 	return form
 }
 
+func customModelFields() []fieldSpec {
+	return []fieldSpec{
+		{key: "externalId", label: "Model ID", placeholder: "e.g. vendor/model-name", help: "Exactly as the provider spells it"},
+		{key: "displayName", label: "Name", placeholder: "e.g. My model", help: "Only shown here"},
+	}
+}
+
 func newInferenceTestForm(connectionID string) *formState {
-	form := buildForm("Inference dry-run · may incur provider cost", control.ConnectionsTestInference.Name(), []fieldSpec{{key: "modelId", label: "Exact upstream model ID", placeholder: "vendor/model-name"}}, nil)
+	form := buildForm("Try a model · the provider may charge for it", control.ConnectionsTestInference.Name(), []fieldSpec{{key: "modelId", label: "Model ID", placeholder: "e.g. vendor/model-name", help: "Exactly as the provider spells it"}}, nil)
 	form.extra["connectionId"] = connectionID
 	return form
 }
@@ -474,16 +498,16 @@ func newOperationTestForm(connectionID string, definition *control.ProviderDefin
 	if len(choices) == 0 {
 		return nil
 	}
-	labels := make([]string, 0, len(choices))
-	for _, choice := range choices {
-		labels = append(labels, string(choice.ID))
+	operations := make([]choice, 0, len(choices))
+	for _, operation := range choices {
+		operations = append(operations, choice{value: string(operation.ID), label: string(operation.ID)})
 	}
-	form := buildForm("Operation probe · may incur cost or create resources · available: "+strings.Join(labels, ", "), control.ConnectionsTestOperation.Name(), []fieldSpec{
-		{key: "operation", label: "Provider operation ID", placeholder: "exact ID from available operations"},
-		{key: "modelId", label: "Exact upstream model ID", placeholder: "vendor/model-name"},
-		{key: "payload", label: "Operation payload JSON (one line)", placeholder: `{"input":"..."}`},
-		{key: "artifactFiles", label: "Artifact files JSON (role, local path, mediaType)", placeholder: `[]`},
-	}, nil)
+	form := buildForm("Try an operation · it may cost money or create things", control.ConnectionsTestOperation.Name(), []fieldSpec{
+		{key: "operation", label: "Operation", choices: operations},
+		{key: "modelId", label: "Model ID", placeholder: "e.g. vendor/model-name", help: "Exactly as the provider spells it"},
+		{key: "payload", label: "Request", placeholder: `{"input":"..."}`, help: "The operation's JSON body, on one line"},
+		{key: "artifactFiles", label: "Files", placeholder: `[]`, help: `JSON list: [{"role":"…","path":"/local/file","mediaType":"…"}]`},
+	}, map[string]string{"operation": operations[0].value})
 	form.extra["connectionId"] = connectionID
 	form.operationChoices = choices
 	form.inputs[2].CharLimit = 64 << 10
@@ -503,69 +527,27 @@ func (f *formState) Update(msg tea.Msg) (*formState, tea.Cmd, bool, map[string]a
 	keyMsg, isKey := msg.(tea.KeyPressMsg)
 	if isKey {
 		key := keyMsg.String()
-		if key == "ctrl+o" && f.method == control.ConnectionsCreate.Name() && len(f.authModes) > 1 {
-			f.cycleConnectionAuthMode()
-			return f, nil, false, nil, nil
-		}
-		if key == "ctrl+p" && f.method == control.ProvidersCreate.Name() {
-			f.cycleProviderPreset()
-			return f, nil, false, nil, nil
-		}
-		if !f.memberMode && !f.addingMember && f.active >= 0 && f.active < len(f.fields) {
-			fieldKey := f.fields[f.active].key
-			if fieldKey == "discoverable" || fieldKey == "allowCompatibleSources" || fieldKey == "allowDynamicSources" {
-				if key == "space" {
-					value, _ := strconv.ParseBool(f.inputs[f.active].Value())
-					f.inputs[f.active].SetValue(strconv.FormatBool(!value))
-					return f, nil, false, nil, nil
-				}
-				if keyMsg.Key().Text != "" || key == "backspace" || key == "delete" {
-					return f, nil, false, nil, nil
-				}
-			}
-		}
 		if key == "esc" {
-			if f.addingMember {
-				f.addingMember = false
-				f.memberInput.Blur()
-				return f, nil, false, nil, nil
-			}
 			if f.memberMode {
 				f.memberMode = false
-				if len(f.inputs) > 0 {
-					f.inputs[len(f.inputs)-1].Focus()
-				}
+				f.focus(f.active)
 				return f, nil, false, nil, nil
 			}
 			return nil, nil, false, nil, nil
 		}
 		if key == "ctrl+s" {
 			if f.hasMembers() && f.method != control.CustomModelsUpsert.Name() && f.memberCount() == 0 {
-				return f, nil, false, nil, fmt.Errorf("add a source or member before saving")
+				f.memberMode = true
+				f.inputs[f.active].Blur()
+				return f, nil, false, nil, fmt.Errorf("nothing is in it yet · a adds from a list")
 			}
 			params, err := f.Params()
+			f.goTo(err)
 			return f, nil, true, params, err
 		}
 		if f.hasMembers() {
-			if f.addingMember {
-				if key == "enter" {
-					if err := f.addMember(strings.TrimSpace(f.memberInput.Value())); err != nil {
-						return f, nil, false, nil, err
-					}
-					f.memberInput.Reset()
-					f.memberInput.Blur()
-					f.addingMember = false
-					return f, nil, false, nil, nil
-				}
-				input, cmd := f.memberInput.Update(msg)
-				f.memberInput = input
-				return f, cmd, false, nil, nil
-			}
 			if f.memberMode {
 				switch key {
-				case "a":
-					f.addingMember = true
-					return f, f.memberInput.Focus(), false, nil, nil
 				case "d", "x":
 					f.removeMember()
 					return f, nil, false, nil, nil
@@ -581,29 +563,38 @@ func (f *formState) Update(msg tea.Msg) (*formState, tea.Cmd, bool, map[string]a
 				case "k", "up":
 					f.memberCursor = max(f.memberCursor-1, 0)
 					return f, nil, false, nil, nil
-				case "esc", "left":
+				case "left", "shift+tab":
 					f.memberMode = false
-					f.inputs[max(0, len(f.inputs)-1)].Focus()
-					return f, nil, false, nil, nil
+					f.focus(f.active)
+				case "tab":
+					f.memberMode = false
+					f.focus(f.edge(false))
 				}
-			}
-			if key == "right" && f.active == len(f.fields)-1 {
-				f.memberMode = true
-				f.inputs[f.active].Blur()
 				return f, nil, false, nil, nil
 			}
 		}
-		if key == "tab" || key == "down" || key == "enter" {
-			if f.active == len(f.inputs)-1 && f.hasMembers() {
-				f.memberMode = true
-				f.inputs[f.active].Blur()
-				return f, nil, false, nil, nil
-			}
-			f.focus((f.active + 1) % len(f.inputs))
+		if f.updateField(key, keyMsg.Key().Text) {
 			return f, nil, false, nil, nil
 		}
-		if key == "shift+tab" || key == "up" {
-			f.focus((f.active + len(f.inputs) - 1) % len(f.inputs))
+		switch key {
+		case "tab", "down", "enter":
+			next := f.neighbour(1)
+			if next < 0 && f.hasMembers() {
+				f.memberMode = true
+				f.inputs[f.active].Blur()
+				return f, nil, false, nil, nil
+			}
+			if next < 0 {
+				next = f.edge(false)
+			}
+			f.focus(next)
+			return f, nil, false, nil, nil
+		case "shift+tab", "up":
+			next := f.neighbour(-1)
+			if next < 0 {
+				next = f.edge(true)
+			}
+			f.focus(next)
 			return f, nil, false, nil, nil
 		}
 	}
@@ -686,31 +677,6 @@ func (f *formState) memberLabels() []string {
 	}
 }
 
-func (f *formState) addMember(raw string) error {
-	if raw == "" {
-		return nil
-	}
-	switch f.method {
-	case control.PhysicalModelsUpsert.Name():
-		f.typedSources = append(f.typedSources, routeReference{RouteID: raw})
-	case control.ComboModelsUpsert.Name():
-		var member modelReference
-		if err := json.Unmarshal([]byte(raw), &member); err != nil {
-			return fmt.Errorf("member must be JSON with kind and id: %w", err)
-		}
-		if (member.Kind != "physical" && member.Kind != "combo") || member.ID == "" {
-			return fmt.Errorf("member kind must be physical or combo and id is required")
-		}
-		f.typedMembers = append(f.typedMembers, member)
-	case control.CustomModelsUpsert.Name():
-		f.typedConnectionIDs = append(f.typedConnectionIDs, raw)
-	default:
-		return fmt.Errorf("this editor does not accept members")
-	}
-	f.memberCursor = f.memberCount() - 1
-	return nil
-}
-
 func (f *formState) removeMember() {
 	if f.memberCount() == 0 {
 		return
@@ -752,6 +718,9 @@ func (f *formState) Params() (map[string]any, error) {
 	params := make(map[string]any, len(f.fields)+2)
 	authValues := map[string]string{}
 	for index, field := range f.fields {
+		if field.key == moreField.key || field.key == "preset" {
+			continue // these steer the form
+		}
 		value := strings.TrimSpace(f.inputs[index].Value())
 		if field.authName != "" {
 			if value != "" {
@@ -780,14 +749,14 @@ func (f *formState) Params() (map[string]any, error) {
 			if field.key == "definitionContractVersion" {
 				number, err := strconv.ParseUint(value, 10, 64)
 				if err != nil || number == 0 {
-					return nil, fmt.Errorf("%s must be a positive contract version", field.label)
+					return nil, fieldError{field.key, field.label + " must be a positive number"}
 				}
 				params[field.key] = number
 				continue
 			}
 			number, err := strconv.Atoi(value)
 			if err != nil {
-				return nil, fmt.Errorf("%s must be an integer", field.label)
+				return nil, fieldError{field.key, field.label + " must be a whole number"}
 			}
 			params[field.key] = number
 			continue
@@ -824,7 +793,7 @@ func (f *formState) Params() (map[string]any, error) {
 	}
 	for _, required := range requiredFields(f.method) {
 		if value, ok := params[required]; !ok || value == "" {
-			return nil, fmt.Errorf("%s is required", required)
+			return nil, fieldError{required, fieldName(f, required) + " is required"}
 		}
 	}
 	if f.method == control.ConnectionsTestInference.Name() {
@@ -867,12 +836,12 @@ func (f *formState) Params() (map[string]any, error) {
 	if f.method == control.ConnectionsCreate.Name() {
 		credentialType, _ := params["credentialType"].(string)
 		if len(f.authModes) > 0 && (f.authModeIndex < 0 || f.authModeIndex >= len(f.authModes) || credentialType != f.authModes[f.authModeIndex].CredentialType) {
-			return nil, fmt.Errorf("use ctrl+o to select one of the provider's declared credential types")
+			return nil, fieldError{"credentialType", "choose one of the provider's ways to sign in"}
 		}
 		if f.hasAuthSchema {
 			for _, field := range f.authSchema {
 				if field.Required && authValues[field.Name] == "" {
-					return nil, fmt.Errorf("%s is required", field.Name)
+					return nil, fieldError{"auth:" + field.Name, setupLabel(field.Name) + " is required"}
 				}
 			}
 			if credentialType != "none" && len(f.authSchema) == 0 {
@@ -902,7 +871,7 @@ func (f *formState) Params() (map[string]any, error) {
 			}
 		} else if credentialType != "none" {
 			if secret, ok := params["secret"].(string); !ok || secret == "" {
-				return nil, fmt.Errorf("credential secret is required for %q auth", credentialType)
+				return nil, fieldError{"secret", "a key or token is required for this way to sign in"}
 			}
 		}
 	}

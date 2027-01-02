@@ -247,7 +247,10 @@ func runLiveProviderCase(t *testing.T, ipcPath, baseURL string, client *http.Cli
 		t.Fatal("Physical suggestion matched a different existing identity; review it manually")
 	}
 	if item.AllowDynamic {
-		for range 5 {
+		for steps := 0; steps < len(model.form.fields) && model.form.active != formFieldIndex(model.form, "allowDynamicSources"); steps++ {
+			if model.form.active == formFieldIndex(model.form, moreField.key) {
+				model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: tea.KeySpace})
+			}
 			model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: tea.KeyTab})
 		}
 		if model.form.inputs[model.form.active].Value() != "true" {

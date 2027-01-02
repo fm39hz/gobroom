@@ -121,7 +121,7 @@ func TestSetupSameRevisionPreservesDraftAndChangedPublicActionsInvalidateIt(t *t
 func TestSetupCompletionDuringResourceEditDoesNotStealEditor(t *testing.T) {
 	model := newApp("/tmp/gobroom.sock")
 	model.setupEpoch, model.setupSessionID = 8, "callback-session"
-	form := newConnectionForm(providerNode{ID: "provider", AuthMode: "api_key"})
+	form := newConnectionFormWithMetadata(providerNode{ID: "provider", AuthMode: "api_key"}, nil)
 	model.form, model.mode = form, modeForm
 	completed := json.RawMessage(`{"sessionId":"callback-session","connectionId":"connection-setup","status":"completed","revision":2,"activation":{"status":"active","credentialCommitted":true,"progress":{"servingPublished":true}}}`)
 	updated, _ := setupActionResult(model, "callback-session", "auth.setup.get", completed)

@@ -52,7 +52,7 @@ func (m *app) openNetworkPickerFor(value connection) tea.Cmd {
 		m.network.workspace = m.workspace
 	}
 	m.picker.SetDelegate(itemDelegate{}) // one profile applies; nothing to mark
-	m.mode, m.focus, m.pickerTarget = modeNetworkPicker, focusMain, "network"
+	m.mode, m.focus = modeNetworkPicker, focusMain
 	clear(m.pickerSelected)
 	m.picker.ResetFilter()
 	_ = setSearchItems(&m.picker, nil)
@@ -195,7 +195,7 @@ func (m *app) closeNetworkPicker() {
 	}
 	m.networkEpoch++
 	m.network = nil
-	m.mode, m.pickerTarget = modeBrowse, ""
+	m.mode = modeBrowse
 	m.picker.ResetFilter()
 	_ = setSearchItems(&m.picker, nil)
 	clear(m.pickerSelected)

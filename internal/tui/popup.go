@@ -10,7 +10,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/fm39hz/gobroom/internal/control"
-	"github.com/fm39hz/gobroom/internal/extensions"
 )
 
 // popup is a question over the panes. The panes stay where they are, so what
@@ -18,6 +17,7 @@ import (
 type popup struct {
 	title string
 	rows  []string
+	note  []string // stays below the rows, also when they scroll
 	hints string
 	focus int  // the row that must stay visible
 	top   bool // focus is the first row to show
@@ -54,6 +54,11 @@ func (m *app) scrollHelp(lines int) {
 
 func (m *app) renderPopup(screen string, p popup) string {
 	width, room := m.popupInner()
+	note, _ := wrapRows(p.note, width, 0)
+	if len(p.note) == 0 {
+		note = nil
+	}
+	room = max(3, room-len(note))
 	rows, focus := wrapRows(p.rows, width, p.focus)
 	height := min(room, max(len(rows), p.size))
 	// A form can be taller than the screen: show the part being edited.
@@ -70,7 +75,7 @@ func (m *app) renderPopup(screen string, p popup) string {
 		}
 	}
 	hints := ansi.Truncate(p.hints, max(0, width-2-len(position)), "…") + position
-	box := frame(accentStyle.Render(p.title), fitBlock(strings.Join(rows, "\n"), width, height), hints, width+4, height+2, true)
+	box := frame(accentStyle.Render(p.title), strings.Join(append([]string{fitBlock(strings.Join(rows, "\n"), width, height)}, note...), "\n"), hints, width+4, height+len(note)+2, true)
 	return overlay(screen, box, 0, m.width, m.bodyHeight())
 }
 
@@ -120,8 +125,17 @@ func (m *app) currentPopup() (popup, bool) {
 		_, room := m.popupInner()
 		return popup{title: "Strategy", rows: []string{m.strategyPicker.View(), "", detail}, hints: "j/k move · / search · enter select · esc back", size: room}, true
 	case modeSourcePicker:
-		marked := fmt.Sprintf("%d marked", len(m.pickerSelected))
-		return popup{title: "Which accounts serve this model ID?", rows: []string{m.picker.View(), "", muted.Render(marked + " · only these accounts receive its requests")}, hints: "space mark · / search · enter apply · esc back"}, true
+		p := popup{title: "Add members", rows: []string{m.picker.View(), "", muted.Render(fmt.Sprintf("%d marked", len(m.pickerSelected)))}, hints: "space mark · / search · enter apply · esc back"}
+		switch m.form.method {
+		case control.PhysicalModelsUpsert.Name():
+			p.title = "Add sources"
+		case control.CustomModelsUpsert.Name():
+			p.title = "Which accounts have this model?"
+		}
+		if m.picker.FilterState() == list.Filtering {
+			p.hints = "type to search · ↓ or enter to the list · esc close"
+		}
+		return p, true
 	}
 	return popup{}, false
 }
@@ -183,48 +197,36 @@ func (m *app) importPopup() popup {
 
 func (m *app) formPopup() popup {
 	form := m.form
-	p := popup{title: form.title, hints: m.formHints()}
+	width, _ := m.popupInner()
+	p := popup{title: form.title, hints: m.formHints(), note: []string{""}}
 	if form.problem != "" {
-		p.rows = append(p.rows, errorStyle.Render(strings.ReplaceAll(form.problem, "\n", " ")), "")
+		p.note = append(p.note, errorStyle.Render(strings.ReplaceAll(form.problem, "\n", " ")))
 	}
-	for index, spec := range form.fields {
-		marker, active := "  ", !form.memberMode && index == form.active
-		if active {
-			marker = "› "
-			p.focus = len(p.rows) + 1
-		}
-		label := spec.label
-		if spec.key == "strategy" || spec.key == "policy" {
-			label += " · enter chooses"
-		}
-		value := form.inputs[index].View()
-		switch spec.key {
-		case "strategyOptions", "policyOptions":
-			if ref, _ := form.extra["strategyRef"].(extensions.Ref); ref == control.StrategyRef("round-robin-fallback", 1) {
-				label = "Requests per starting member · 1–1000"
-			}
-		case "discoverable", "allowCompatibleSources", "allowDynamicSources":
-			value = "[ ] Off"
-			if form.inputs[index].Value() == "true" {
-				value = "[x] On"
-			}
-			p.rows = append(p.rows, selectedStyle.Render(marker)+value+"  "+label)
-			if active {
-				p.focus = len(p.rows) - 1
-			}
+	p.note = append(p.note, muted.Render(ansi.Truncate(form.fieldHelp(), width, "…")))
+	for index := range form.fields {
+		if !form.visible(index) {
 			continue
 		}
-		p.rows = append(p.rows, selectedStyle.Render(marker)+muted.Render(label), "   "+value)
+		if index == form.active {
+			p.focus = len(p.rows)
+		}
+		p.rows = append(p.rows, form.fieldRow(index, width))
 	}
 	if form.hasMembers() {
-		title := "Ordered model members"
-		if form.method == control.CustomModelsUpsert.Name() {
-			title = "Assigned connections (required)"
+		title := "Members"
+		switch form.method {
+		case control.PhysicalModelsUpsert.Name():
+			title = "Sources"
+		case control.CustomModelsUpsert.Name():
+			title = "Accounts that have it"
 		}
-		p.rows = append(p.rows, "", boldStyle.Render(title)+muted.Render("  tab past the last field to change them"))
+		p.rows = append(p.rows, "", boldStyle.Render(title)+when(!form.memberMode, muted.Render("  tab to here to change them")))
 		members := m.memberNames(form)
 		if len(members) == 0 {
-			p.rows = append(p.rows, muted.Render("  none yet"))
+			p.rows = append(p.rows, when(form.memberMode, "› ")+muted.Render(when(!form.memberMode, "  ")+"none yet"))
+			if form.memberMode {
+				p.focus = len(p.rows) - 1
+			}
 		}
 		for index, member := range members {
 			marker := "  "
@@ -233,10 +235,6 @@ func (m *app) formPopup() popup {
 				p.focus = len(p.rows)
 			}
 			p.rows = append(p.rows, marker+fmt.Sprintf("%d. %s", index+1, member))
-		}
-		if form.addingMember {
-			p.focus = len(p.rows) + 1
-			p.rows = append(p.rows, "", selectedStyle.Render("Add member  ")+form.memberInput.View())
 		}
 	}
 	if form.setup != nil {
@@ -299,14 +297,8 @@ func (m *app) formHints() string {
 		hints = "a choose accounts · d remove"
 	case form.memberMode:
 		hints = "a add · d remove · ctrl+j / ctrl+k move"
-	case form.method == control.ProvidersCreate.Name():
-		preset := form.providerPreset
-		if preset == "" {
-			preset = "custom"
-		}
-		hints = "tab next · ctrl+p preset: " + preset
-	case form.method == control.ConnectionsCreate.Name() && len(form.authModes) > 1:
-		hints = "tab next · ctrl+o sign-in method"
+	default:
+		hints = join(form.fieldKeys(), hints)
 	}
 	return join(hints, save, "esc cancel")
 }
