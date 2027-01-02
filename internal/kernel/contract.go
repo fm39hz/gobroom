@@ -75,6 +75,15 @@ type Route struct {
 	HealthGeneration       RouteHealthGeneration                         `json:"-"`
 }
 
+// Label names the route for people: the provider's prefix and its model ID.
+func (route Route) Label() string {
+	prefix := route.DisplayPrefix
+	if prefix == "" {
+		prefix = route.NodeID
+	}
+	return prefix + "/" + route.ExternalModel
+}
+
 // ExecutionRouteContext freezes the exact serving snapshot and compatible
 // candidates used by one execution attempt. It is an internal handoff to
 // generic host diagnostics, not a provider or storage contract.

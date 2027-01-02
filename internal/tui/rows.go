@@ -355,43 +355,7 @@ func makeEntries(method string, raw json.RawMessage, knownProviders []providerNo
 		if err := decode(&values); err != nil {
 			return nil, err
 		}
-		entries := make([]entry, 0, len(values))
-		for routeID, value := range values {
-			state := "healthy"
-			if value.Invalid {
-				state = "invalid"
-			} else if !value.CooldownUntil.IsZero() {
-				state = "cooldown until " + value.CooldownUntil.Format(time.RFC3339)
-			}
-			detail := fmt.Sprintf("Route health\n\nState      %s\nFailures   %d\nSuccesses  %d\nCause      %s\nScope      %s\nEvidence   %s\nConfidence %.2f\nLast error\n%s\n\nInternal route ID\n%s", state, value.Failures, value.Successes, value.LastCause, value.LastScope, value.LastEvidence, value.Confidence, value.LastError, routeID)
-			if len(value.Operations) > 0 {
-				detail += "\n\nOperation health"
-				for _, operation := range value.Operations {
-					status := "healthy"
-					if operation.Invalid {
-						status = "invalid"
-					} else if operation.CooldownUntil.After(time.Now()) {
-						status = "cooldown until " + operation.CooldownUntil.Format(time.RFC3339)
-					}
-					detail += fmt.Sprintf("\n%s · %s · %s · %d failures", operation.OperationRef.Key(), status, operation.LastCause, operation.Failures)
-				}
-			}
-			if len(value.Authentication) > 0 {
-				detail += "\n\nAuthentication health (credential epoch)"
-				for _, authentication := range value.Authentication {
-					status := "healthy"
-					if authentication.Invalid {
-						status = "invalid"
-					} else if authentication.CooldownUntil.After(time.Now()) {
-						status = "cooldown until " + authentication.CooldownUntil.Format(time.RFC3339)
-					}
-					detail += fmt.Sprintf("\n%s · %s · %s · %d failures", authentication.LastScope, status, authentication.LastCause, authentication.Failures)
-				}
-			}
-			entries = append(entries, entry{key: routeID, title: state, summary: fmt.Sprintf("%s · %d failures", value.LastCause, value.Failures), detail: detail, payload: value})
-		}
-		sort.Slice(entries, func(i, j int) bool { return entries[i].key < entries[j].key })
-		return entries, nil
+		return healthEntries(values, knownProviders), nil
 	case control.QuotaList.Name():
 		var values []quotaSnapshot
 		if err := decode(&values); err != nil {

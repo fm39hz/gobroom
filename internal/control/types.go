@@ -76,6 +76,7 @@ type (
 
 	RouteHealth              = runtime.RouteHealth
 	RouteHealthView          = runtime.RouteHealthView
+	RouteState               = runtime.RouteState
 	PersistenceStatus        = runtime.PersistenceSpoolStatus
 	QuotaSnapshot            = quota.Snapshot
 	QuotaIdentity            = quota.Identity
@@ -361,3 +362,13 @@ type AuthorizationCallbackView struct {
 	ActionID string                    `json:"actionId"`
 	Mode     AuthorizationCallbackMode `json:"mode"`
 }
+
+// States of a route in RouteHealthView.
+const (
+	RouteUntested   = runtime.RouteUntested
+	RouteHealthy    = runtime.RouteHealthy
+	RouteRecovering = runtime.RouteRecovering
+	RouteDegraded   = runtime.RouteDegraded
+	RouteCooldown   = runtime.RouteCooldown
+	RouteInvalid    = runtime.RouteInvalid
+)

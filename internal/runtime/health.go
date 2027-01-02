@@ -42,11 +42,6 @@ func (lane HealthLane) normalized() HealthLane {
 	return HealthOperational
 }
 
-type RouteHealthView struct {
-	RouteHealth
-	Operations     []RouteHealth `json:"operations,omitempty"`
-	Authentication []RouteHealth `json:"authentication,omitempty"`
-}
 type HealthGate struct {
 	mu                sync.RWMutex
 	routes            map[string]RouteHealth
@@ -709,47 +704,6 @@ func (g *HealthGate) Restore(route kernel.Route, state RouteHealth) bool {
 	}
 	return true
 }
-func (g *HealthGate) Snapshot() map[string]RouteHealthView {
-	g.mu.RLock()
-	defer g.mu.RUnlock()
-	result := make(map[string]RouteHealthView, len(g.routes))
-	for id, state := range g.routes {
-		result[id] = RouteHealthView{RouteHealth: state}
-	}
-	for key, state := range g.scoped {
-		if key.lane == HealthAuthentication {
-			for routeID, route := range g.routeRefs {
-				if !healthKeyAppliesToRoute(key, route) {
-					continue
-				}
-				view := result[routeID]
-				view.Authentication = append(view.Authentication, state)
-				result[routeID] = view
-			}
-			continue
-		}
-		if key.scope != kernel.ScopeOperation {
-			continue
-		}
-		view := result[key.route]
-		view.Operations = append(view.Operations, state)
-		result[key.route] = view
-	}
-	for id, view := range result {
-		sort.Slice(view.Operations, func(i, j int) bool {
-			return view.Operations[i].OperationRef.Key() < view.Operations[j].OperationRef.Key()
-		})
-		sort.Slice(view.Authentication, func(i, j int) bool {
-			if view.Authentication[i].LastScope != view.Authentication[j].LastScope {
-				return view.Authentication[i].LastScope < view.Authentication[j].LastScope
-			}
-			return view.Authentication[i].OperationRef.Key() < view.Authentication[j].OperationRef.Key()
-		})
-		result[id] = view
-	}
-	return result
-}
-
 func (g *HealthGate) StateFor(route kernel.Route) RouteHealth {
 	g.mu.RLock()
 	defer g.mu.RUnlock()

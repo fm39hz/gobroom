@@ -386,6 +386,24 @@ DerivedStatus {
 }
 ```
 
+`health.list` implements this projection for one route. Each view carries the
+route's label, provider and account, and a `state` derived when it is read, from
+the same evidence that admits requests:
+
+| State | The route is |
+|---|---|
+| `healthy` | usable; its last attempt succeeded |
+| `recovering` | usable; its last attempt failed and the cooldown is over |
+| `untested` | usable; no attempt since its configuration changed |
+| `degraded` | usable for some operations, blocked for others |
+| `cooldown` | skipped until `cooldownUntil` |
+| `invalid` | skipped until its configuration changes |
+
+A block found by one route of an account or provider shows on every listed route
+it stops, including refused credentials; `blocker` holds its cause, scope, error
+and end. The top-level evidence stays operational, so authentication trouble
+never hides it. Quota windows are separate evidence and stay in `quota.list`.
+
 Physical and provider status are aggregates:
 
 ```text

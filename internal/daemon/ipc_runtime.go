@@ -63,7 +63,23 @@ func (d *Daemon) controlHealthList(_ context.Context, _ control.None) (map[strin
 	if d.policy == nil {
 		return nil, control.Fail(control.CodeUnavailable, "runtime policy unavailable")
 	}
-	return d.policy.Health.Snapshot(), nil
+	health := d.policy.Health.Snapshot()
+	if d.store == nil {
+		return health, nil
+	}
+	connections, err := d.store.Connections("")
+	if err != nil {
+		return nil, err
+	}
+	names := make(map[string]string, len(connections))
+	for _, connection := range connections {
+		names[connection.ID] = connection.Name
+	}
+	for id, view := range health {
+		view.ConnectionName = names[view.ConnectionID]
+		health[id] = view
+	}
+	return health, nil
 }
 
 func (d *Daemon) controlQuotaList(_ context.Context, _ control.None) (map[control.QuotaIdentity]control.QuotaSnapshot, error) {

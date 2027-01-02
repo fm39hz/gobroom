@@ -26,8 +26,8 @@ import (
 )
 
 func TestHealthEntryDistinguishesPermanentInvalidationFromCooldown(t *testing.T) {
-	entries, err := makeEntries("health.list", json.RawMessage(`{"route-a":{"Invalid":true,"LastCause":"auth","LastScope":"connection"}}`), nil)
-	if err != nil || len(entries) != 1 || entries[0].title != "invalid" || !strings.Contains(entries[0].detail, "State      invalid") {
+	entries, err := makeEntries("health.list", json.RawMessage(`{"route-a":{"state":"invalid","Invalid":true,"LastCause":"auth","LastScope":"connection"}}`), nil)
+	if err != nil || len(entries) != 1 || entries[0].summary != "invalid · auth" || !strings.Contains(entries[0].detail, "State      invalid") {
 		t.Fatalf("permanent invalidation entry=%#v err=%v", entries, err)
 	}
 }

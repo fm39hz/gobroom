@@ -157,7 +157,7 @@ func (d *Daemon) appendAccessLog(entry api.AccessLogRecord) {
 // appendRouteFailure records why a route failed as it happens: a later success
 // clears the route's health, and with it the only other copy of the reason.
 func (d *Daemon) appendRouteFailure(ctx context.Context, failure kernel.RouteFailure) {
-	route := routeLabel(failure.Route)
+	route := failure.Route.Label()
 	api.NoteRouteFailure(ctx, route, failure.Message, failure.Skipped)
 	// The access record explains these. A deadline is not the client leaving.
 	if failure.Skipped || errors.Is(ctx.Err(), context.Canceled) {
@@ -179,14 +179,6 @@ func (d *Daemon) appendRouteFailure(ctx context.Context, failure kernel.RouteFai
 		"upstream_status", record.UpstreamStatus, "cause", record.Cause, "effect", record.Effect, "next", record.Next,
 		"duration_ms", record.DurationMS, "error", record.Error,
 	)
-}
-
-func routeLabel(route kernel.Route) string {
-	prefix := route.DisplayPrefix
-	if prefix == "" {
-		prefix = route.NodeID
-	}
-	return prefix + "/" + route.ExternalModel
 }
 
 func (d *Daemon) storeLog(record LogRecord) {
@@ -593,7 +585,7 @@ func (d *Daemon) Start(ctx context.Context) error {
 			explanations := d.policy.ExplainRoutes(failure.Context.Candidates, time.Now(), "", request.Session.ID)
 			for _, explanation := range explanations {
 				if !explanation.Usable {
-					api.NoteRouteFailure(ctx, routeLabel(explanation.Route), explanation.Reason, true)
+					api.NoteRouteFailure(ctx, explanation.Route.Label(), explanation.Reason, true)
 				}
 			}
 			if len(explanations) > 0 && explanations[0].Refusal != nil {
