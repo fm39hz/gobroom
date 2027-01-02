@@ -274,18 +274,30 @@ func (f *formState) fieldHelp() string {
 	return spec.help
 }
 
+const tabHasNoOption = "Tab changes a choice, and there is none here · Ctrl+N / Ctrl+P move between fields"
+
+// hasOptions reports whether Tab has something to change. It never moves:
+// a key that moves from some fields and changes others would change by accident.
+func (f *formState) hasOptions() bool {
+	if f.memberMode || f.setup != nil {
+		return false // a setup form cycles its own options
+	}
+	spec := f.fields[f.active]
+	return spec.toggle || spec.key == moreField.key || len(spec.choices) > 0
+}
+
 // fieldKeys names the key that changes the active field, if typing does not.
 func (f *formState) fieldKeys() string {
 	spec := f.fields[f.active]
 	switch {
 	case spec.key == moreField.key:
-		return "space show / hide"
+		return "tab show / hide"
 	case spec.toggle:
-		return "space on / off"
+		return "tab on / off"
 	case len(spec.choices) > 0:
-		return "←/→ choose"
+		return "tab choose"
 	case spec.key == "strategy" || spec.key == "policy":
-		return "enter choose"
+		return "tab choose"
 	}
 	return ""
 }
@@ -296,7 +308,7 @@ func (f *formState) updateField(key string, text string) bool {
 	typed := text != "" || key == "backspace" || key == "delete"
 	switch {
 	case spec.toggle || spec.key == moreField.key:
-		if key == "space" || key == "enter" && !spec.toggle {
+		if key == "space" || key == "tab" || key == "shift+tab" || key == "enter" && !spec.toggle {
 			on, _ := strconv.ParseBool(f.inputs[f.active].Value())
 			f.inputs[f.active].SetValue(strconv.FormatBool(!on))
 			return true
@@ -304,10 +316,10 @@ func (f *formState) updateField(key string, text string) bool {
 		return typed
 	case len(spec.choices) > 0:
 		switch key {
-		case "right", "space":
+		case "right", "space", "tab":
 			f.choose(1)
 			return true
-		case "left":
+		case "left", "shift+tab":
 			f.choose(-1)
 			return true
 		}

@@ -280,9 +280,6 @@ func (m *app) updateCandidateKey(msg tea.KeyPressMsg) tea.Cmd {
 			w.picking = false
 		case "enter":
 			settleFilter(view)
-		case "down", "up":
-			settleFilter(view)
-			scrollList(view, map[string]int{"down": 1, "up": -1}[k])
 		default:
 			*view, _ = updateSearchList(*view, msg)
 		}

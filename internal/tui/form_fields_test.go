@@ -48,9 +48,9 @@ func TestFormAlignsValuesAndMarksOnlyTheActiveField(t *testing.T) {
 
 func TestChoicesAreNotTypedAndTheDefinitionFollowsTheProtocol(t *testing.T) {
 	m := editProvider(t)
-	press(m, "tab")
-	press(m, "tab")
-	press(m, "tab")
+	press(m, "down")
+	press(m, "down")
+	press(m, "down")
 	press(m, "x")
 	if at(m, "protocol") != "openai_responses" {
 		t.Fatalf("typing changed a choice to %q", at(m, "protocol"))
@@ -70,10 +70,10 @@ func TestMoreSettingsOpenOnDemandAndForTheirProblems(t *testing.T) {
 	m := editProvider(t)
 	version := formFieldIndex(m.form, "definitionContractVersion")
 	for range 6 {
-		press(m, "tab")
+		press(m, "down")
 	}
 	if m.form.active != 0 {
-		t.Errorf("Tab stopped at the hidden field %d", m.form.active)
+		t.Errorf("Moving stopped at the hidden field %d", m.form.active)
 	}
 	m.form.inputs[version].SetValue("zero")
 	m.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})

@@ -251,7 +251,7 @@ func runLiveProviderCase(t *testing.T, ipcPath, baseURL string, client *http.Cli
 			if model.form.active == formFieldIndex(model.form, moreField.key) {
 				model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: tea.KeySpace})
 			}
-			model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: tea.KeyTab})
+			model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: tea.KeyDown})
 		}
 		if model.form.inputs[model.form.active].Value() != "true" {
 			model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: tea.KeySpace})

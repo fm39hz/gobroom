@@ -10,6 +10,19 @@ import (
 // async FilterMatchesMsg replies can otherwise be dropped or reach a different
 // picker after navigation. No provider I/O runs in this UI-only operation.
 func updateSearchList(current list.Model, msg tea.Msg) (list.Model, tea.Cmd) {
+	if key, ok := msg.(tea.KeyPressMsg); ok && current.FilterState() == list.Filtering {
+		// Moving into the matches ends the typing and keeps the search.
+		switch key.String() {
+		case "down":
+			settleFilter(&current)
+			current.CursorDown()
+			return current, nil
+		case "up":
+			settleFilter(&current)
+			current.CursorUp()
+			return current, nil
+		}
+	}
 	previous := current.FilterValue()
 	updated, cmd := current.Update(msg)
 	if updated.FilterValue() != previous {

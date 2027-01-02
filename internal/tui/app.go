@@ -1026,7 +1026,21 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// movementKey makes Ctrl+N and Ctrl+P the arrow keys, before any view sees the
+// key. They move everywhere the arrows do, also while typing, where j and k are
+// letters.
+func movementKey(msg tea.KeyPressMsg) tea.KeyPressMsg {
+	switch msg.String() {
+	case "ctrl+n":
+		return tea.KeyPressMsg{Code: tea.KeyDown}
+	case "ctrl+p":
+		return tea.KeyPressMsg{Code: tea.KeyUp}
+	}
+	return msg
+}
+
 func (m *app) updateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
+	msg = movementKey(msg)
 	keyText := msg.String()
 	if m.mode == modeNetworkPicker {
 		return m, m.updateNetworkPickerKey(msg)
@@ -1047,15 +1061,14 @@ func (m *app) updateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		if m.form.setup != nil {
 			switch keyText {
-			case "ctrl+n", "ctrl+p":
+			case "left", "right", "tab", "shift+tab":
 				delta := 1
-				if keyText == "ctrl+p" {
+				if keyText == "left" || keyText == "shift+tab" {
 					delta = -1
 				}
-				if choice := m.form.cycleSetupOption(delta); choice != "" {
-					m.status = "declared setup option · " + choice
+				if m.form.cycleSetupOption(delta) != "" {
+					return m, nil
 				}
-				return m, nil
 			case "esc":
 				m.discardSetupInput()
 				m.status = "setup input closed; daemon session continues · D resumes"
@@ -1091,11 +1104,16 @@ func (m *app) updateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if keyText == "a" && m.form.memberMode {
 			return m, m.openMemberPicker()
 		}
-		if keyText == "enter" && m.form.active >= 0 && m.form.active < len(m.form.fields) {
+		tab := keyText == "tab" || keyText == "shift+tab"
+		if (keyText == "enter" || tab) && !m.form.memberMode && m.form.active >= 0 && m.form.active < len(m.form.fields) {
 			key := m.form.fields[m.form.active].key
 			if key == "strategy" || key == "policy" {
 				return m, m.openStrategyPicker()
 			}
+		}
+		if tab && !m.form.hasOptions() {
+			m.status = tabHasNoOption
+			return m, nil
 		}
 		updated, cmd, save, params, resultErr := m.form.Update(msg)
 		m.form = updated
@@ -1676,12 +1694,9 @@ func (m *app) sizePicker() {
 func (m *app) updateSourcePickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	keyText := msg.String()
 	if m.picker.FilterState() == list.Filtering {
-		switch keyText {
-		case "enter":
+		if keyText == "enter" {
 			settleFilter(&m.picker)
 			return m, nil
-		case "down", "up":
-			settleFilter(&m.picker)
 		}
 		updated, cmd := updateSearchList(m.picker, msg)
 		m.picker = updated

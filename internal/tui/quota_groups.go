@@ -197,7 +197,7 @@ func (m *app) beginQuotaGroupForm(group *quotaGroup) {
 	m.network.groups.form = newQuotaGroupForm(group, m.network.groups.connections)
 	m.network.groups.editingMembers = false
 	if group == nil {
-		m.status = "new quota group · Tab moves fields and members · Ctrl+S saves"
+		m.status = "new quota group · Ctrl+N / Ctrl+P move · Ctrl+S saves"
 	} else {
 		m.status = "edit quota group · generation and all members prefilled"
 	}
@@ -286,16 +286,19 @@ func (m *app) updateQuotaGroupFormKey(msg tea.KeyPressMsg) tea.Cmd {
 		s.form = nil
 		s.editingMembers = false
 		return nil
-	case "tab":
-		if f.fieldCursor < len(f.inputs) {
-			f.inputs[f.fieldCursor].Blur()
-		}
-		f.fieldCursor = (f.fieldCursor + 1) % (len(f.inputs) + 1)
-		s.editingMembers = f.fieldCursor == len(f.inputs)
-		if !s.editingMembers {
-			f.inputs[f.fieldCursor].Focus()
-		}
+	case "tab", "shift+tab":
+		m.status = tabHasNoOption
 		return nil
+	case "down":
+		if !s.editingMembers || f.memberCursor >= len(s.connections)-1 {
+			s.focusField(1)
+			return nil
+		}
+	case "up":
+		if !s.editingMembers || f.memberCursor <= 0 {
+			s.focusField(-1)
+			return nil
+		}
 	case "ctrl+s":
 		for i := range f.inputs {
 			f.values[i] = strings.TrimSpace(f.inputs[i].Value())
@@ -328,9 +331,9 @@ func (m *app) updateQuotaGroupFormKey(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	if s.editingMembers {
 		switch msg.String() {
-		case "j":
-			f.memberCursor = min(f.memberCursor+1, len(s.connections)-1)
-		case "k":
+		case "j", "down":
+			f.memberCursor = min(f.memberCursor+1, max(0, len(s.connections)-1))
+		case "k", "up":
 			f.memberCursor = max(0, f.memberCursor-1)
 		case " ", "space":
 			if len(s.connections) > 0 {
@@ -347,6 +350,25 @@ func (m *app) updateQuotaGroupFormKey(msg tea.KeyPressMsg) tea.Cmd {
 	v, cmd := f.inputs[f.fieldCursor].Update(msg)
 	f.inputs[f.fieldCursor] = v
 	return cmd
+}
+
+// focusField walks the text fields and then the list of accounts, in a circle.
+func (s *quotaGroupManagerState) focusField(delta int) {
+	f := s.form
+	if f.fieldCursor < len(f.inputs) {
+		f.inputs[f.fieldCursor].Blur()
+	}
+	stops := len(f.inputs) + 1
+	f.fieldCursor = (f.fieldCursor + delta + stops) % stops
+	s.editingMembers = f.fieldCursor == len(f.inputs)
+	switch {
+	case !s.editingMembers:
+		f.inputs[f.fieldCursor].Focus()
+	case delta > 0:
+		f.memberCursor = 0
+	default:
+		f.memberCursor = max(0, len(s.connections)-1)
+	}
 }
 
 func quotaGroupParams(value any) map[string]any {
@@ -373,7 +395,7 @@ func (m *app) quotaGroupView() string {
 			}
 			lines = append(lines, style.Render(marker+padRight(label, len("Budget window")))+"  "+f.inputs[i].View())
 		}
-		lines = append(lines, "", "Connections · Space toggles · j/k moves · Tab returns to fields")
+		lines = append(lines, "", "Connections · Space toggles · Ctrl+N / Ctrl+P move")
 		var memberLines []string
 		for range f.preservedMembers {
 			memberLines = append(memberLines, "  [x] Unavailable existing connection · preserved")

@@ -558,17 +558,19 @@ func (f *formState) Update(msg tea.Msg) (*formState, tea.Cmd, bool, map[string]a
 					f.moveMember(1)
 					return f, nil, false, nil, nil
 				case "j", "down":
-					f.memberCursor = min(f.memberCursor+1, max(0, f.memberCount()-1))
-					return f, nil, false, nil, nil
+					if f.memberCursor < f.memberCount()-1 {
+						f.memberCursor++
+					} else if key == "down" { // the next j would be typed into the field
+						f.leaveMembers(false)
+					}
 				case "k", "up":
-					f.memberCursor = max(f.memberCursor-1, 0)
-					return f, nil, false, nil, nil
-				case "left", "shift+tab":
-					f.memberMode = false
-					f.focus(f.active)
-				case "tab":
-					f.memberMode = false
-					f.focus(f.edge(false))
+					if f.memberCursor > 0 {
+						f.memberCursor--
+					} else if key == "up" {
+						f.leaveMembers(true)
+					}
+				case "left":
+					f.leaveMembers(true)
 				}
 				return f, nil, false, nil, nil
 			}
@@ -577,11 +579,10 @@ func (f *formState) Update(msg tea.Msg) (*formState, tea.Cmd, bool, map[string]a
 			return f, nil, false, nil, nil
 		}
 		switch key {
-		case "tab", "down", "enter":
+		case "down", "enter":
 			next := f.neighbour(1)
 			if next < 0 && f.hasMembers() {
-				f.memberMode = true
-				f.inputs[f.active].Blur()
+				f.enterMembers(0)
 				return f, nil, false, nil, nil
 			}
 			if next < 0 {
@@ -589,8 +590,12 @@ func (f *formState) Update(msg tea.Msg) (*formState, tea.Cmd, bool, map[string]a
 			}
 			f.focus(next)
 			return f, nil, false, nil, nil
-		case "shift+tab", "up":
+		case "up":
 			next := f.neighbour(-1)
+			if next < 0 && f.hasMembers() {
+				f.enterMembers(max(0, f.memberCount()-1))
+				return f, nil, false, nil, nil
+			}
 			if next < 0 {
 				next = f.edge(true)
 			}
@@ -610,6 +615,17 @@ func (f *formState) focus(index int) {
 	f.inputs[f.active].Blur()
 	f.active = index
 	f.inputs[f.active].Focus()
+}
+
+// The fields and the members below them are one circle.
+func (f *formState) enterMembers(cursor int) {
+	f.memberMode, f.memberCursor = true, cursor
+	f.inputs[f.active].Blur()
+}
+
+func (f *formState) leaveMembers(up bool) {
+	f.memberMode = false
+	f.focus(f.edge(up))
 }
 
 func (f *formState) moveMember(delta int) {

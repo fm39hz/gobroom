@@ -110,7 +110,7 @@ func (m *app) currentPopup() (popup, bool) {
 		if m.network != nil && m.network.groups != nil {
 			hints := "j/k move · / search · a add · e edit · d delete · esc back"
 			if m.network.groups.form != nil {
-				hints = "tab fields/members · space mark · ctrl+s save · esc cancel"
+				hints = "ctrl+n/p move · space mark · ctrl+s save · esc cancel"
 			}
 			return popup{title: "Quota groups · " + m.network.connectionName, rows: []string{m.quotaGroupView()}, hints: hints}, true
 		}
@@ -220,7 +220,7 @@ func (m *app) formPopup() popup {
 		case control.CustomModelsUpsert.Name():
 			title = "Accounts that have it"
 		}
-		p.rows = append(p.rows, "", boldStyle.Render(title)+when(!form.memberMode, muted.Render("  tab to here to change them")))
+		p.rows = append(p.rows, "", boldStyle.Render(title)+when(!form.memberMode, muted.Render("  move down to here to change them")))
 		members := m.memberNames(form)
 		if len(members) == 0 {
 			p.rows = append(p.rows, when(form.memberMode, "› ")+muted.Render(when(!form.memberMode, "  ")+"none yet"))
@@ -278,7 +278,7 @@ func (m *app) memberNames(form *formState) []string {
 func (m *app) formHints() string {
 	form := m.form
 	if form.setup != nil {
-		return "tab next · ctrl+s submit · ctrl+n/p option · ctrl+o other input · ctrl+x cancel sign-in · esc close"
+		return "ctrl+n/p move · tab change option · ctrl+s submit · ctrl+o other input · ctrl+x cancel sign-in · esc close"
 	}
 	save := "ctrl+s save"
 	switch {
@@ -291,7 +291,7 @@ func (m *app) formHints() string {
 	case form.extra["workspaceOwnerEdit"] == true:
 		save = "ctrl+s put in the draft"
 	}
-	hints := "tab next"
+	hints := "ctrl+n/p move"
 	switch {
 	case form.memberMode && form.method == control.CustomModelsUpsert.Name():
 		hints = "a choose accounts · d remove"

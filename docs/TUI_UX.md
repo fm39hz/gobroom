@@ -82,7 +82,8 @@ Three rules carry the whole interface:
 | `1`–`4`, `0` | Go to a block / to the main view |
 | `h` / `l`, `Tab` | Previous / next block |
 | `[` / `]` | Previous / next tab |
-| `j` / `k`, `gg` / `G`, `,` / `.` | Move / first and last row / page |
+| `j` / `k`, `↓` / `↑`, `Ctrl+N` / `Ctrl+P` | Next / previous row, field or line, in every list, popup and form |
+| `gg` / `G`, `,` / `.` | First and last row / page |
 | `J` / `K`, `PgDn` / `PgUp`, `Ctrl+D` / `Ctrl+U` | Scroll the main view; the left cursor stays |
 | `/`, then `n` / `N` | Search, then next / previous match |
 | `Space` | Mark a row; add or remove a candidate |
@@ -121,14 +122,20 @@ that caused it.
 | Field | How it changes |
 |---|---|
 | Text | typing; an example starts with `e.g.` |
-| A known set of values | `←` / `→`, never typed |
-| On or off | `Space` |
-| Strategy | `Enter` opens the list |
+| A known set of values | `Tab` / `Shift+Tab` (also `←` / `→`), never typed |
+| On or off | `Tab` or `Space` |
+| Strategy | `Tab` or `Enter` opens the list |
 | Sources, members, accounts | `a` opens a searchable list, `d` removes, `Ctrl+J` / `Ctrl+K` move |
 
-`Tab` and `Shift+Tab` move between the visible fields. `More settings` holds
+`Ctrl+N` / `Ctrl+P` or the arrows move between the visible fields and the list of
+members below them. `Tab` only changes an option: it never moves, so walking
+through a form cannot change a value by accident. `More settings` holds
 what is rarely needed, such as the definition ID of a provider. Changing the
 protocol of a provider also lets its definition follow.
+
+`Ctrl+N` and `Ctrl+P` are the arrow keys everywhere, so they also work where `j`
+and `k` are typed as letters. In a search they end the typing, keep the matches
+and move among them.
 
 Mouse wheel and click act on the pane under the pointer.
 

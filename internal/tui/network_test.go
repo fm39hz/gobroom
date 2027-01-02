@@ -90,7 +90,7 @@ func TestQuotaGroupManagerAddEditRemoveSaveCancelSearchAndStaleReply(t *testing.
 		networkTestOpen(t, model, rpc)
 		networkTestRun(t, model, networkTestKey(t, model, 'g'))
 		networkTestRun(t, model, networkTestKey(t, model, 'a'))
-		for _, key := range []rune{'g', tea.KeyTab, 'v', tea.KeyTab, 'd', tea.KeyTab, tea.KeySpace, tea.KeySpace} {
+		for _, key := range []rune{'g', tea.KeyDown, 'v', tea.KeyDown, 'd', tea.KeyDown, tea.KeySpace, tea.KeySpace} {
 			networkTestRun(t, model, networkTestKey(t, model, key))
 		}
 		networkTestRun(t, model, networkTestSave(t, model))
@@ -111,7 +111,7 @@ func TestQuotaGroupManagerAddEditRemoveSaveCancelSearchAndStaleReply(t *testing.
 			t.Fatal("g did not open the contextual quota-group list")
 		}
 		networkTestRun(t, model, networkTestKey(t, model, 'a'))
-		for _, key := range []rune{'s', 'h', 'a', 'r', 'e', 'd', '-', 'n', 'e', 'w', tea.KeyTab, 'g', 'e', 'n', '-', '1', tea.KeyTab, 't', 'o', 'k', 'e', 'n', 's', tea.KeyTab} {
+		for _, key := range []rune{'s', 'h', 'a', 'r', 'e', 'd', '-', 'n', 'e', 'w', tea.KeyDown, 'g', 'e', 'n', '-', '1', tea.KeyDown, 't', 'o', 'k', 'e', 'n', 's', tea.KeyDown} {
 			networkTestRun(t, model, networkTestKey(t, model, key))
 		}
 		view := model.View().Content
@@ -163,7 +163,7 @@ func TestQuotaGroupManagerAddEditRemoveSaveCancelSearchAndStaleReply(t *testing.
 		networkTestRun(t, model, networkTestKey(t, model, 'g'))
 		networkTestRun(t, model, networkTestKey(t, model, 'e'))
 		for range 3 {
-			networkTestRun(t, model, networkTestKey(t, model, tea.KeyTab))
+			networkTestRun(t, model, networkTestKey(t, model, tea.KeyDown))
 		}
 		networkTestRun(t, model, networkTestKey(t, model, tea.KeySpace))
 		networkTestRun(t, model, networkTestSave(t, model))

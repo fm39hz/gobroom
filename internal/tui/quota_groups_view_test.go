@@ -19,7 +19,7 @@ func TestQuotaGroupFormKeepsMemberCursorAndHelpVisible(t *testing.T) {
 	}
 	networkTestRun(t, model, networkTestKey(t, model, 'a'))
 	for range 3 {
-		networkTestRun(t, model, networkTestKey(t, model, tea.KeyTab))
+		networkTestRun(t, model, networkTestKey(t, model, tea.KeyDown))
 	}
 	for range 49 {
 		networkTestRun(t, model, networkTestKey(t, model, 'j'))

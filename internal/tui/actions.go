@@ -527,9 +527,9 @@ func (m *app) updateMenuKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "esc":
 		m.mode = modeBrowse
 		m.command.Blur()
-	case "down", "ctrl+n", "tab":
+	case "down", "tab":
 		m.menuRow = min(m.menuRow+1, max(0, len(available)-1))
-	case "up", "ctrl+p", "shift+tab":
+	case "up", "shift+tab":
 		m.menuRow = max(0, m.menuRow-1)
 	case "enter":
 		if m.menuRow >= len(available) {
@@ -583,7 +583,7 @@ var movementHelp = [][2]string{
 	{"h / l", "previous / next block"},
 	{"1–4, 0", "go to a block · to the main view"},
 	{"[ / ]", "previous / next tab"},
-	{"j / k", "move in the list"},
+	{"j / k", "move in any list, form or popup · also ↑/↓ and Ctrl+N / Ctrl+P, which work while typing"},
 	{"gg / G", "first / last row"},
 	{", / .", "previous / next page"},
 	{"J / K", "scroll the main view · also PgUp/PgDn, Ctrl+U/D and the wheel"},
@@ -615,7 +615,7 @@ func (m *app) keyHints(width int) string {
 		return "j/k scroll · esc back"
 	case m.focus == focusMain && w != nil && w.focusedList().FilterState() == list.Filtering,
 		m.focus == focusDashboard && m.active().list.FilterState() == list.Filtering:
-		return "type to search · enter keep · esc cancel"
+		return "type to search · ctrl+n/p move · enter keep · esc cancel"
 	case m.focus == focusMain:
 		hints = append(hints, "esc back")
 	case m.insideProvider():
