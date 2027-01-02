@@ -1000,8 +1000,8 @@ func TestDiscoveredPhysicalComboOnboardingPublishesThroughModelsAPI(t *testing.T
 		t.Fatal(err)
 	}
 	routes := []discoveredRoute{
-		{ID: "route-xkiro", ProviderNodeID: node.ID, ProviderPrefix: node.Prefix, Kind: "discovered", ExternalID: "qwen/qwen3.7-max:free", DisplayName: "Qwen"},
-		{ID: "route-ocg", ProviderNodeID: node.ID, ProviderPrefix: node.Prefix, Kind: "discovered", ExternalID: "qwen3.7-max", DisplayName: "Qwen"},
+		{ID: "route-xkiro", ProviderNodeID: node.ID, ProviderPrefix: node.Prefix, Kind: "discovered", ExternalID: "qwen/qwen3.7-max:free", ModelName: "qwen3.7-max", DisplayName: "Qwen"},
+		{ID: "route-ocg", ProviderNodeID: node.ID, ProviderPrefix: node.Prefix, Kind: "discovered", ExternalID: "qwen3.7-max", ModelName: "qwen3.7-max", DisplayName: "Qwen"},
 	}
 	for _, route := range routes {
 		if err := db.UpsertCatalogModel(store.UpsertCatalogModelInput{ID: route.ID, ProviderNodeID: node.ID, Kind: route.Kind, ExternalID: route.ExternalID, DisplayName: route.DisplayName}); err != nil {
@@ -1066,7 +1066,7 @@ func TestDiscoveredPhysicalComboOnboardingPublishesThroughModelsAPI(t *testing.T
 	if model.form == nil || model.form.method != "physical_models.upsert" || len(model.form.typedSources) != 2 {
 		t.Fatalf("Discovered→Physical review did not preload equivalent routes: %#v", model.form)
 	}
-	model.form.inputs[0].SetValue("qwen-3.7-max")
+	model.form.inputs[0].SetValue("qwen3.7-max")
 	_, savePhysical := model.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 	if savePhysical == nil {
 		t.Fatal("Physical review did not submit")
@@ -1076,7 +1076,7 @@ func TestDiscoveredPhysicalComboOnboardingPublishesThroughModelsAPI(t *testing.T
 	if request := <-requests; request.Method != "physical_models.upsert" {
 		t.Fatalf("first onboarding request=%q, want Physical save", request.Method)
 	}
-	physical, err := db.PhysicalModel("qwen-3.7-max")
+	physical, err := db.PhysicalModel("qwen3.7-max")
 	if err != nil || !physical.Enabled || len(physical.Sources) != 2 {
 		t.Fatalf("saved Physical=%#v err=%v", physical, err)
 	}
@@ -1983,7 +1983,7 @@ func TestModelWorkspaceUsesTypedViewsAndSeparatesPhysicalMapping(t *testing.T) {
 func TestMarkedRoutesOfAnAccountBecomeOnePhysical(t *testing.T) {
 	model := newApp("/tmp/gobroom.sock")
 	model.width, model.height = 140, 40
-	model.raw[sectionDiscovered] = json.RawMessage(`[{"id":"xkiro-r","providerPrefix":"xkiro","externalId":"qwen/qwen3.7-max:free"},{"id":"ocg-r","providerPrefix":"ocg","externalId":"qwen3.7-max"},{"id":"g4f-r","providerPrefix":"g4f","externalId":"Qwen:qwen3.7-max"}]`)
+	model.raw[sectionDiscovered] = json.RawMessage(`[{"id":"xkiro-r","providerPrefix":"xkiro","externalId":"qwen/qwen3.7-max:free","modelName":"qwen3.7-max"},{"id":"ocg-r","providerPrefix":"ocg","externalId":"qwen3.7-max","modelName":"qwen3.7-max"},{"id":"g4f-r","providerPrefix":"g4f","externalId":"Qwen:qwen3.7-max","modelName":"qwen3.7-max"}]`)
 	openRoutes(model, "")
 	for _, key := range []string{"space", "j", "space", "j", "space", "c"} {
 		press(model, key)
@@ -1994,11 +1994,11 @@ func TestMarkedRoutesOfAnAccountBecomeOnePhysical(t *testing.T) {
 	if len(model.form.typedSources) != 3 || model.form.typedSources[0].Fidelity != "alias" || len(model.form.typedSources[0].Evidence) == 0 {
 		t.Fatalf("typed source references=%#v", model.form.typedSources)
 	}
-	if note := model.form.typedSources[0].Evidence[0].Note; !strings.Contains(note, "qwen-3.7-max") {
+	if note := model.form.typedSources[0].Evidence[0].Note; !strings.Contains(note, "qwen3.7-max") {
 		t.Fatalf("suggested alias evidence should retain the reviewed canonical identity, got %#v", model.form.typedSources[0].Evidence)
 	}
-	if got := model.form.inputs[0].Value(); got != "qwen-3.7-max" {
-		t.Fatalf("canonical physical name suggestion=%q want qwen-3.7-max", got)
+	if got := model.form.inputs[0].Value(); got != "qwen3.7-max" {
+		t.Fatalf("canonical physical name suggestion=%q want qwen3.7-max", got)
 	}
 	if !strings.Contains(model.form.title, "Review suggested Physical") {
 		t.Fatalf("suggestion must remain reviewable, title=%q", model.form.title)
@@ -2007,7 +2007,7 @@ func TestMarkedRoutesOfAnAccountBecomeOnePhysical(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if params["name"] != "qwen-3.7-max" || len(params["sources"].([]routeReference)) != 3 {
+	if params["name"] != "qwen3.7-max" || len(params["sources"].([]routeReference)) != 3 {
 		t.Fatalf("suggested identity and bulk sources were not ready for save: %#v", params)
 	}
 }
@@ -2017,10 +2017,10 @@ func TestDiscoveredGroupingSuggestsEquivalentRoutesFromWholeCatalog(t *testing.T
 	model.width, model.height = 140, 40
 	model.activePanel = int(dashboardModels)
 	routes := []discoveredRoute{
-		{ID: "xkiro-route", ProviderPrefix: "xkiro", ExternalID: "qwen/qwen3.7-max:free"},
-		{ID: "ocg-route", ProviderPrefix: "ocg", ExternalID: "qwen3.7-max"},
-		{ID: "g4f-route", ProviderPrefix: "g4f", ExternalID: "Qwen:qwen3.7-max"},
-		{ID: "other-revision", ProviderPrefix: "other", ExternalID: "qwen3.7-max-2025"},
+		{ID: "xkiro-route", ProviderPrefix: "xkiro", ExternalID: "qwen/qwen3.7-max:free", ModelName: "qwen3.7-max"},
+		{ID: "ocg-route", ProviderPrefix: "ocg", ExternalID: "qwen3.7-max", ModelName: "qwen3.7-max"},
+		{ID: "g4f-route", ProviderPrefix: "g4f", ExternalID: "Qwen:qwen3.7-max", ModelName: "qwen3.7-max"},
+		{ID: "other-revision", ProviderPrefix: "other", ExternalID: "qwen3.7-max-2025", ModelName: "qwen3.7-max-2025"},
 	}
 	rawRoutes, err := json.Marshal(routes)
 	if err != nil {
@@ -2039,7 +2039,7 @@ func TestDiscoveredGroupingSuggestsEquivalentRoutesFromWholeCatalog(t *testing.T
 	if !strings.Contains(model.status, "catalog matched 3 equivalent route(s)") {
 		t.Fatalf("auto-matched routes should be explicitly disclosed for review, status=%q", model.status)
 	}
-	if got := model.form.inputs[0].Value(); got != "qwen-3.7-max" {
+	if got := model.form.inputs[0].Value(); got != "qwen3.7-max" {
 		t.Fatalf("canonical Physical suggestion=%q", got)
 	}
 }
@@ -2049,8 +2049,8 @@ func TestDiscoveredBulkGroupingMergesMatchingPhysicalSourcesForReview(t *testing
 	model.width, model.height = 140, 40
 	model.activePanel = int(dashboardModels)
 	model.raw = map[sectionID]json.RawMessage{
-		sectionDiscovered: json.RawMessage(`[{"id":"existing-route","providerPrefix":"existing","externalId":"qwen3.7-max"},{"id":"xkiro-route","providerPrefix":"xkiro","externalId":"qwen/qwen3.7-max:free"},{"id":"ocg-route","providerPrefix":"ocg","externalId":"qwen3.7-max"}]`),
-		sectionPhysical:   json.RawMessage(`[{"name":"qwen-3.7-max","sources":[{"routeId":"existing-route","fidelity":"exact"}],"policy":{"ref":{"kind":"strategy","id":"ordered-fallback","contractVersion":1}},"discoverable":true,"enabled":true}]`),
+		sectionDiscovered: json.RawMessage(`[{"id":"existing-route","providerPrefix":"existing","externalId":"qwen3.7-max","modelName":"qwen3.7-max"},{"id":"xkiro-route","providerPrefix":"xkiro","externalId":"qwen/qwen3.7-max:free","modelName":"qwen3.7-max"},{"id":"ocg-route","providerPrefix":"ocg","externalId":"qwen3.7-max","modelName":"qwen3.7-max"}]`),
+		sectionPhysical:   json.RawMessage(`[{"name":"qwen3.7-max","sources":[{"routeId":"existing-route","fidelity":"exact"}],"policy":{"ref":{"kind":"strategy","id":"ordered-fallback","contractVersion":1}},"discoverable":true,"enabled":true}]`),
 	}
 	openRoutes(model, "")
 	_, _ = model.Update(tea.KeyPressMsg{Code: tea.KeySpace})
@@ -2073,14 +2073,14 @@ func TestDiscoveredBulkGroupingMergesMatchingPhysicalSourcesForReview(t *testing
 			t.Fatalf("editing an existing physical identity unexpectedly exposed a rename field: %#v", model.form.fields)
 		}
 	}
-	if !strings.Contains(model.form.title, "qwen-3.7-max") || !strings.Contains(model.status, "existing Physical") {
+	if !strings.Contains(model.form.title, "qwen3.7-max") || !strings.Contains(model.status, "existing Physical") {
 		t.Fatalf("existing canonical group review was not explained: title=%q status=%q", model.form.title, model.status)
 	}
 	params, err := model.form.Params()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if params["name"] != "qwen-3.7-max" || len(params["sources"].([]routeReference)) != 3 {
+	if params["name"] != "qwen3.7-max" || len(params["sources"].([]routeReference)) != 3 {
 		t.Fatalf("review merge payload did not preserve identity and deduplicated sources: %#v", params)
 	}
 }

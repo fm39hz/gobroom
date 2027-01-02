@@ -12,44 +12,42 @@ import (
 
 const qualifiedIdentityPrefix = "modelgraph:identity-rule:qualified-upstream-id@"
 
-// routeNames resolves canonical identities against the whole catalog, because a
-// bare ID such as "glm-5.3" names a model only when exactly one vendor does.
-type routeNames struct{ vendors map[string]map[string]bool }
+// routeNames names routes. It is the only place that turns an upstream ID into
+// a model name; everything else reads DiscoveredRoute.ModelName.
+type routeNames struct{ modelgraph.CatalogNames }
 
 func newRouteNames(routes []DiscoveredRoute) routeNames {
-	names := routeNames{vendors: make(map[string]map[string]bool)}
+	ids := make([]modelgraph.CatalogID, 0, len(routes))
 	for _, route := range routes {
-		name, ok := modelgraph.ParseUpstreamName(modelgraph.UpstreamModelID(route.ExternalID))
-		if !ok || name.Vendor == "" || name.Dynamic {
-			continue
-		}
-		if names.vendors[name.Model] == nil {
-			names.vendors[name.Model] = make(map[string]bool)
-		}
-		names.vendors[name.Model][name.Vendor] = true
+		ids = append(ids, route.catalogID())
 	}
-	return names
+	return routeNames{modelgraph.NewCatalogNames(ids)}
 }
 
-func (n routeNames) canonical(route DiscoveredRoute) string {
-	name, ok := modelgraph.ParseUpstreamName(modelgraph.UpstreamModelID(route.ExternalID))
-	if !ok {
-		return ""
-	}
-	if vendors := n.vendors[name.Model]; name.Vendor == "" && len(vendors) == 1 {
-		for vendor := range vendors {
-			name.Vendor = vendor
-		}
-	}
-	return name.Canonical()
+func (r DiscoveredRoute) catalogID() modelgraph.CatalogID {
+	return modelgraph.CatalogID{ProviderID: r.ProviderNodeID, UpstreamID: modelgraph.UpstreamModelID(r.ExternalID), Declared: r.declaredName}
 }
+
+func (n routeNames) name(route DiscoveredRoute) modelgraph.UpstreamName {
+	return n.Name(route.catalogID())
+}
+
+func (n routeNames) canonical(route DiscoveredRoute) string { return n.name(route).Canonical() }
+
+func (n routeNames) display(route DiscoveredRoute) string { return n.name(route).Display() }
 
 func (n routeNames) skip(route DiscoveredRoute) bool {
 	if physicalRouteMissing(route) {
 		return true
 	}
-	name, ok := modelgraph.ParseUpstreamName(modelgraph.UpstreamModelID(route.ExternalID))
-	return ok && route.Kind == "discovered" && (!name.Interactive() || name.Router())
+	name := n.name(route)
+	return name.Model == "" || route.Kind == "discovered" && (!name.Interactive() || name.Router())
+}
+
+// addressed reports whether a model is named after the server that offers it.
+func (n routeNames) addressed(model PhysicalModel, route DiscoveredRoute) bool {
+	host := n.name(route).Host
+	return host != "" && strings.HasPrefix(strings.ToLower(model.Name), strings.ToLower(host)+":")
 }
 
 // refreshAutomaticModels brings models that only reconciliation has ever written
@@ -78,7 +76,7 @@ func refreshAutomaticModels(tx *sql.Tx, routes []DiscoveredRoute, names routeNam
 				// A bare ID gains an identity once its vendor is cataloged, unless
 				// an operator edited that group and may have removed this route.
 				canonical := names.canonical(route)
-				outdated = outdated || canonical != "" && !edited[canonical]
+				outdated = outdated || canonical != "" && !edited[canonical] || names.addressed(model, route)
 			}
 		}
 		if !outdated && useful {
@@ -176,7 +174,7 @@ func renameAutomaticModel(tx *sql.Tx, model PhysicalModel, routes map[string]Dis
 	if !ok {
 		return nil
 	}
-	if plain := displayName(route.ExternalID); plain != model.Name {
+	if plain := names.display(route); plain != model.Name {
 		name, err := availableModelName(tx, plain, model.Name)
 		if err != nil {
 			return err

@@ -64,10 +64,10 @@ func TestPhysicalSourcesOfferEveryRouteOfTheModel(t *testing.T) {
 	model := newApp("/tmp/gobroom.sock")
 	model.width, model.height, model.focus = 160, 44, focusMain
 	model.raw[sectionDiscovered] = json.RawMessage(`[
-		{"id":"a","providerPrefix":"one","kind":"discovered","externalId":"z-ai/glm-5.3","enabled":true},
-		{"id":"b","providerPrefix":"two","kind":"discovered","externalId":"glm-5.3","enabled":true},
-		{"id":"c","providerPrefix":"three","kind":"discovered","externalId":"z-ai/glm-5.3:free","enabled":true},
-		{"id":"d","providerPrefix":"one","kind":"discovered","externalId":"z-ai/glm-5.4","enabled":true}]`)
+		{"id":"a","providerPrefix":"one","kind":"discovered","externalId":"z-ai/glm-5.3","modelName":"glm-5.3","enabled":true},
+		{"id":"b","providerPrefix":"two","kind":"discovered","externalId":"glm-5.3","modelName":"glm-5.3","enabled":true},
+		{"id":"c","providerPrefix":"three","kind":"discovered","externalId":"z-ai/glm-5.3:free","modelName":"glm-5.3","enabled":true},
+		{"id":"d","providerPrefix":"one","kind":"discovered","externalId":"z-ai/glm-5.4","modelName":"glm-5.4","enabled":true}]`)
 	physical := physicalModel{ID: "phy", Name: "glm-5.3", Identity: control.PhysicalIdentity{CanonicalName: "z-ai/glm-5.3"}, Sources: []routeReference{{RouteID: "a", Fidelity: "alias"}}, Enabled: true}
 	model.workspace = model.newWorkspace(entry{key: "glm-5.3", title: "glm-5.3", modelKind: "physical", payload: physical}, nil)
 	model.resize()

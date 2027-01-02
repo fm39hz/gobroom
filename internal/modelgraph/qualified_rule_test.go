@@ -19,6 +19,7 @@ func TestParseUpstreamName(t *testing.T) {
 		"openrouter/auto":                  {"", "openrouter/auto"},
 		"openrouter/free":                  {"", "openrouter/free"},
 		"~z-ai/glm-latest:free":            {"", "glm-latest:free"},
+		"cf/zai-org/glm-5.3":               {"z-ai/glm-5.3", "glm-5.3"},
 		"openai/gpt-chat-latest":           {"", "gpt-chat-latest"},
 	} {
 		name, ok := ParseUpstreamName(id)
@@ -26,7 +27,7 @@ func TestParseUpstreamName(t *testing.T) {
 			t.Errorf("%q: canonical=%q display=%q ok=%v, want %+v", id, name.Canonical(), name.Display(), ok, want)
 		}
 	}
-	for _, id := range []UpstreamModelID{"", "/glm", "z-ai/", "a/b/c", "vendor/model with space"} {
+	for _, id := range []UpstreamModelID{"", "/glm", "z-ai/", "a//c", "vendor/model with space"} {
 		if name, ok := ParseUpstreamName(id); ok {
 			t.Errorf("%q parsed as %+v", id, name)
 		}

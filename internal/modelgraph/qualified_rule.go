@@ -9,7 +9,7 @@ import (
 // QualifiedIDRule identifies the deterministic rule behind UpstreamName.
 // Bump Version when its output changes for any input; reconciliation then
 // re-derives the automatic models written by earlier versions.
-var QualifiedIDRule = IdentityRuleRef{ID: "qualified-upstream-id", Version: "3"}
+var QualifiedIDRule = IdentityRuleRef{ID: "qualified-upstream-id", Version: "4"}
 
 // Service tiers that catalogs append to a model ID. They sell the same model
 // under different terms.
@@ -19,8 +19,9 @@ const (
 	TierTEE   = "tee"
 )
 
-// vendorAliases maps alternative namespaces for a vendor's own models.
-var vendorAliases = map[string]string{"grok": "x-ai", "kimi": "moonshotai"}
+// vendorAliases maps alternative namespaces for a vendor's own models. Gemini's
+// API writes "models/" before every name, which says nothing about the vendor.
+var vendorAliases = map[string]string{"grok": "x-ai", "kimi": "moonshotai", "deepseek-ai": "deepseek", "zai-org": "z-ai", "models": ""}
 
 // claudeDashedVersion matches Anthropic's native spelling of a minor version,
 // such as claude-opus-4-8, but not a trailing date.
@@ -29,22 +30,31 @@ var claudeDashedVersion = regexp.MustCompile(`^(claude-.*\d)-(\d)$`)
 // UpstreamName is an upstream model ID split into the parts that decide
 // identity and display. Dates, sizes and quantizations stay in Model.
 type UpstreamName struct {
+	Host    string // the server an aggregator's ID addresses; never part of a name
+	Folder  string // the path before the vendor, such as a reseller's namespace
 	Vendor  string // empty for a bare ID
 	Model   string
 	Tier    string // empty for the standard tier
 	Dynamic bool   // a floating or router-chosen target, not one fixed model
 }
 
-// ParseUpstreamName splits an upstream ID. It reports false for IDs outside the
-// "vendor/model:tier" shape, which stay opaque.
+// ParseUpstreamName splits one upstream ID. It reports false for IDs outside
+// the "folder/vendor/model:tier" shape, which stay opaque. Names of models come
+// from CatalogNames, which also knows the rest of the catalog.
 func ParseUpstreamName(id UpstreamModelID) (UpstreamName, bool) {
 	var name UpstreamName
 	value, floating := strings.CutPrefix(strings.ToLower(strings.TrimSpace(string(id))), "~")
-	vendor, model, qualified := strings.Cut(value, "/")
-	if !qualified {
-		vendor, model = "", value
+	vendor, model := "", value
+	if slash := strings.LastIndexByte(value, '/'); slash >= 0 {
+		vendor, model = value[:slash], value[slash+1:]
+		if slash = strings.LastIndexByte(vendor, '/'); slash >= 0 {
+			name.Folder, vendor = vendor[:slash], vendor[slash+1:]
+		}
+		if vendor == "" {
+			return name, false
+		}
 	}
-	if model == "" || qualified && vendor == "" {
+	if model == "" {
 		return name, false
 	}
 	for _, char := range vendor + model {
@@ -73,20 +83,23 @@ func ParseUpstreamName(id UpstreamModelID) (UpstreamName, bool) {
 }
 
 // Display is the name without its vendor. Tiers stay visible because they
-// change what a request costs. Router targets keep their vendor: "auto" alone
+// change what a request costs. Router targets keep a known vendor: "auto" alone
 // says nothing about who chooses.
 func (n UpstreamName) Display() string {
 	base := n.Model
-	if n.Router() {
+	if n.Router() && n.Vendor != "" {
 		base = n.Vendor + "/" + base
 	}
 	return n.withTier(base)
 }
 
-// Router reports whether the ID asks the vendor to choose a model, such as
+// Router reports whether the ID asks the other side to choose a model, such as
 // openrouter/auto, instead of naming one.
 func (n UpstreamName) Router() bool {
-	return n.Vendor != "" && (n.Model == "free" || n.Model == "fusion" || strings.HasPrefix(n.Model, "auto"))
+	if n.Vendor == "" {
+		return n.Model == "free" || n.Model == "auto"
+	}
+	return n.Model == "free" || n.Model == "fusion" || strings.HasPrefix(n.Model, "auto")
 }
 
 // Canonical is the vendor-qualified identity, or empty when the name has no

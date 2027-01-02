@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/fm39hz/gobroom/internal/control"
 	"github.com/fm39hz/gobroom/internal/extensions"
 )
@@ -90,9 +91,12 @@ func discoveredEntry(value discoveredRoute, provider string, priorities map[stri
 	case usable == 0:
 		verdict, problem = "Not usable · no account may use it", "no usable account"
 	}
-	name := value.ProviderPrefix + "/" + value.ExternalID
+	// The server is where the route is, not what it offers.
+	offer, server := strings.TrimPrefix(value.ExternalID, value.Server+":"), ansi.Truncate(cmp.Or(value.ServerName, value.Server), 24, "…")
+	name := value.ProviderPrefix + "/" + offer
 	r := newReport(verdict)
 	r.row("Provider", provider)
+	r.row("Server", server)
 	r.row("Limits", limitsText(value.Limits))
 	r.capabilities(value.Profile)
 	r.row("Added", when(value.Kind == "custom", "by hand"))
@@ -118,7 +122,7 @@ func discoveredEntry(value discoveredRoute, provider string, priorities map[stri
 		}
 	}
 	r.ids("Upstream", value.ExternalID, "Route", value.ID)
-	item := entry{key: value.ID, title: name, summary: join(problem, provider, contextText(value.Limits)), parentID: value.ProviderNodeID, routeRef: name, kind: "source", payload: value}
+	item := entry{key: value.ID, title: name, summary: join(problem, provider, server, contextText(value.Limits)), parentID: value.ProviderNodeID, routeRef: name, kind: "source", payload: value}
 	item.show(r)
 	return item
 }

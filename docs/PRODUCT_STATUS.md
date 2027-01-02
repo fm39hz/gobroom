@@ -12,12 +12,13 @@ Physical/Combo IDs flow through store, snapshot compilation, bundle round-trip,
 and rename. Installed CLI/daemon upsert and delete accept stable IDs; a temporary
 installed-CLI create/rename/list/delete sequence passed against the user daemon.
 Catalog refresh and `physical-models reconcile` now create Physical models
-automatically through the versioned `qualified-upstream-id@3` rule. A name has
+automatically through the versioned `qualified-upstream-id@4` rule. A name has
 one Physical and never carries a vendor or provider prefix. When a name is
 already taken, for example by a model the operator made, a further offer gets no
 Physical of its own and is suggested under Matches instead. A bare ID joins the
 vendor's model when exactly one vendor in the catalog publishes that name; known
-vendor aliases (`grok`, `kimi`) and Anthropic's dashed versions are folded.
+vendor aliases such as `grok` and `zai-org` and other spellings of a version are
+folded, and the server in an aggregator's ID is never part of a name.
 `:free` offers stay a separate model so that a free group never falls through to
 a paid route. `:batch` and `:tee` offers, router targets such as
 `openrouter/auto`, and delisted routes stay under Discovered only.

@@ -48,12 +48,17 @@ func (s *Store) ReconcilePhysicalModels() (PhysicalReconcileResult, error) {
 
 func reconcilePhysicalModelsTx(tx *sql.Tx) (PhysicalReconcileResult, error) {
 	var result PhysicalReconcileResult
-	routes, err := discoveredRoutes(tx, "")
+	routes, err := discoveredRoutes(tx)
 	if err != nil {
 		return result, err
 	}
 	result.Total = len(routes)
 	names := newRouteNames(routes)
+	// The order of discovery is the order of sources. A server somebody runs
+	// behind an aggregator comes after the providers that offer the model.
+	behindServer := func(route DiscoveredRoute) bool { return names.name(route).Host != "" }
+	direct := slices.DeleteFunc(slices.Clone(routes), behindServer)
+	routes = append(direct, slices.DeleteFunc(routes, func(route DiscoveredRoute) bool { return !behindServer(route) })...)
 	if result.Retired, err = refreshAutomaticModels(tx, routes, names); err != nil {
 		return result, err
 	}
@@ -116,7 +121,7 @@ func reconcilePhysicalModelsTx(tx *sql.Tx) (PhysicalReconcileResult, error) {
 		canonical := names.canonical(route)
 		skip := names.skip(route)
 		if !skip && canonical != "" && len(groups[canonical]) == 0 {
-			if skip, err = physicalNameTaken(tx, displayName(route.ExternalID)); err != nil {
+			if skip, err = physicalNameTaken(tx, names.display(route)); err != nil {
 				return result, err
 			}
 		}
@@ -125,7 +130,7 @@ func reconcilePhysicalModelsTx(tx *sql.Tx) (PhysicalReconcileResult, error) {
 			result.Skipped++
 			continue
 		}
-		assigned, created, err := assignQualifiedRoute(tx, route, canonical, groups)
+		assigned, created, err := assignQualifiedRoute(tx, route, names.display(route), canonical, groups)
 		if err != nil {
 			return result, fmt.Errorf("reconcile route %q: %w", route.ID, err)
 		}
@@ -142,7 +147,7 @@ func reconcilePhysicalModelsTx(tx *sql.Tx) (PhysicalReconcileResult, error) {
 			continue
 		}
 		if !bound[route.ID] && strings.TrimSpace(route.ExternalID) != "" && strings.TrimSpace(route.ProviderNodeID) != "" {
-			taken, err := physicalNameTaken(tx, displayName(route.ExternalID))
+			taken, err := physicalNameTaken(tx, names.display(route))
 			if err != nil {
 				return result, err
 			}
@@ -171,7 +176,7 @@ func reconcilePhysicalModelsTx(tx *sql.Tx) (PhysicalReconcileResult, error) {
 		if bound[route.ID] || strings.TrimSpace(route.ExternalID) == "" || strings.TrimSpace(route.ProviderNodeID) == "" {
 			continue
 		}
-		name, err := availablePhysicalName(tx, route)
+		name, err := availablePhysicalName(tx, route, names.display(route))
 		if err != nil {
 			return result, err
 		}
@@ -214,7 +219,7 @@ func qualifiedIdentityEvidence(evidence []kernel.Evidence) string {
 // for its canonical identity, creating that model when none exists. It declines,
 // leaving the route to the singleton path, when the ID resolves to no identity, when a split left several candidates, or when an operator
 // edited the model after the route was cataloged and so may have removed it.
-func assignQualifiedRoute(tx *sql.Tx, route DiscoveredRoute, canonical string, groups map[string][]string) (assigned, created bool, err error) {
+func assignQualifiedRoute(tx *sql.Tx, route DiscoveredRoute, display, canonical string, groups map[string][]string) (assigned, created bool, err error) {
 	if canonical == "" || len(groups[canonical]) > 1 {
 		return false, false, nil
 	}
@@ -223,7 +228,7 @@ func assignQualifiedRoute(tx *sql.Tx, route DiscoveredRoute, canonical string, g
 		Source: qualifiedIdentitySource, ObservedAt: now, Note: canonical,
 	}}}
 	if len(groups[canonical]) == 0 {
-		name, err := availableModelName(tx, displayName(route.ExternalID), canonical)
+		name, err := availableModelName(tx, display, canonical)
 		if err != nil {
 			return false, false, err
 		}
@@ -287,19 +292,12 @@ func physicalRouteMissing(route DiscoveredRoute) bool {
 	return true
 }
 
-func availablePhysicalName(tx *sql.Tx, route DiscoveredRoute) (string, error) {
+func availablePhysicalName(tx *sql.Tx, route DiscoveredRoute, display string) (string, error) {
 	prefix := strings.TrimSpace(route.ProviderPrefix)
 	if prefix == "" {
 		prefix = route.ProviderNodeID
 	}
-	return availableModelName(tx, displayName(route.ExternalID), prefix+"/"+route.ExternalID)
-}
-
-func displayName(externalID string) string {
-	if name, ok := modelgraph.ParseUpstreamName(modelgraph.UpstreamModelID(externalID)); ok {
-		return name.Display()
-	}
-	return externalID
+	return availableModelName(tx, display, prefix+"/"+display)
 }
 
 // physicalNameTaken guards the rule that one model name has one Physical model.

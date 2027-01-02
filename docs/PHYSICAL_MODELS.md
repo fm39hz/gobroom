@@ -41,7 +41,7 @@ xkiro/qwen/qwen3.7-max:free
 ocg/qwen3.7-max
 g4f/Qwen:qwen3.7-max
                  │
-                 └──> Physical: qwen-3.7-max
+                 └──> Physical: qwen3.7-max
 ```
 
 The Physical Model answers “which model is this and what is it intrinsically
@@ -94,6 +94,29 @@ Default Physical routing uses `exact` and evidence-backed `alias` sources.
 `unknown` sources are retained for review but excluded from routing. Dynamic
 routes such as `auto`, `free` or an upstream router are not exact Physical
 implementations; they belong in a Combo or an explicitly dynamic model node.
+
+### From upstream ID to model name
+
+An upstream ID is what a provider wants to receive. It is not always a name: an
+aggregator's ID is an address, `server:model`, and the model part can again be a
+path, `reseller/vendor/model:tier`. The exact ID stays on the route for dispatch;
+only its model part names a Physical. `modelgraph.CatalogNames` is the one place
+that decides this, and routes carry its answer as `modelName`, `server` and
+`serverName`. It reads IDs with the evidence of the whole catalog:
+
+| Question | Evidence |
+|---|---|
+| Is the head a server? | The catalog row declares its own `model`, and the ID is that name behind a `head:`. One such row shows how all IDs of that provider are built. Elsewhere a colon before a slash is a server, since a tag ends an ID. |
+| Is `:120b` a tag? | Yes, when no server was found before it. |
+| Whose model is a bare name? | The only vendor that lists this name directly. |
+| Is `gpt-6-1-sol` another model than `gpt-6.1-sol`? | No, when exactly one directly listed name has the same words and numbers. |
+| Is the namespace a vendor? | Only if a provider lists that vendor directly. Otherwise it is a reseller or an uploader: the name is shown without it, but claims no identity. |
+
+Routes behind servers are read with this knowledge and never add to it, so a
+relabelled copy cannot make a vendor ambiguous. They become sources after the
+direct ones. `auto`, `free` and an ID without a model do not become Physical
+models. Reconciliation renames what an earlier version of the rule named, except
+models that were edited or exposed.
 
 ## Typed support state
 

@@ -135,13 +135,13 @@ func buildWorkspaceCatalog(owner entry, raw map[sectionID]json.RawMessage, clien
 			canonical = value.Name
 		}
 		if canonical != "" {
-			matches[upstreamModelName(canonical)] = true
+			matches[baseModelName(canonical)] = true
 		}
 		for _, source := range value.Sources {
 			if route, ok := routesByID[source.RouteID]; ok {
 				discovered := route.payload.(discoveredRoute)
-				if discovered.ExternalID != "" {
-					matches[upstreamModelName(discovered.ExternalID)] = true
+				if discovered.ModelName != "" {
+					matches[discovered.ModelName] = true
 				}
 				catalog.Rows = append(catalog.Rows, route)
 				continue
@@ -157,7 +157,7 @@ func buildWorkspaceCatalog(owner entry, raw map[sectionID]json.RawMessage, clien
 		// Other offers of the same model first, then the rest of the catalog.
 		var others []entry
 		for _, row := range models.Discovered {
-			if matches[upstreamModelName(row.payload.(discoveredRoute).ExternalID)] {
+			if matches[row.payload.(discoveredRoute).ModelName] {
 				catalog.Candidates = append(catalog.Candidates, row)
 			} else {
 				others = append(others, row)
@@ -233,13 +233,13 @@ func buildWorkspaceCatalog(owner entry, raw map[sectionID]json.RawMessage, clien
 	return workspaceCatalog{}, fmt.Errorf("unsupported workspace owner %q", owner.key)
 }
 
-// upstreamModelName drops the vendor and tier, so every offer of one model is
-// suggested as a source for it.
-func upstreamModelName(id string) string {
-	if name, ok := modelgraph.ParseUpstreamName(modelgraph.UpstreamModelID(id)); ok {
+// baseModelName drops the vendor and tier of a Physical identity. The result
+// compares to the ModelName of a route, so every offer of a model is suggested.
+func baseModelName(identity string) string {
+	if name, ok := modelgraph.ParseUpstreamName(modelgraph.UpstreamModelID(identity)); ok {
 		return name.Model
 	}
-	return strings.ToLower(id)
+	return strings.ToLower(identity)
 }
 
 // accountRouteProblem reports whether a route belongs to an account, and why the

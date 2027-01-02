@@ -47,9 +47,9 @@ func TestPhysicalCandidatesPutTheSameModelFirst(t *testing.T) {
 	owner := entry{payload: physicalModel{Name: "alias", Sources: []routeReference{{RouteID: "r1"}}}}
 	raw := map[sectionID]json.RawMessage{
 		sectionDiscovered: json.RawMessage(`[
-			{"id":"r1","providerPrefix":"a","externalId":"model"},
-			{"id":"r3","providerPrefix":"b","externalId":"different"},
-			{"id":"r2","providerPrefix":"b","externalId":"model"}]`),
+			{"id":"r1","providerPrefix":"a","externalId":"model","modelName":"model"},
+			{"id":"r3","providerPrefix":"b","externalId":"different","modelName":"different"},
+			{"id":"r2","providerPrefix":"b","externalId":"model","modelName":"model"}]`),
 	}
 	catalog, err := buildWorkspaceCatalog(owner, raw, modelWorkspaceClient{})
 	if err != nil {

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
+	"unicode"
 
 	"github.com/fm39hz/gobroom/internal/extensions"
 	"github.com/fm39hz/gobroom/internal/kernel"
@@ -42,17 +44,26 @@ type StrategySpec struct {
 }
 
 type DiscoveredRoute struct {
-	ID                     string                    `json:"id"`
-	ProviderNodeID         string                    `json:"providerNodeId,omitempty"`
-	ProviderPrefix         string                    `json:"providerPrefix,omitempty"`
-	Kind                   string                    `json:"kind"`
-	ExternalID             string                    `json:"externalId"`
-	DisplayName            string                    `json:"displayName"`
+	ID             string `json:"id"`
+	ProviderNodeID string `json:"providerNodeId,omitempty"`
+	ProviderPrefix string `json:"providerPrefix,omitempty"`
+	Kind           string `json:"kind"`
+	ExternalID     string `json:"externalId"`
+	DisplayName    string `json:"displayName"`
+	// ModelName is the model this route offers, without server, vendor or tier.
+	// Routes with the same one are offers of the same model.
+	ModelName string `json:"modelName,omitempty"`
+	// Server is the address an aggregator puts before the model in ExternalID,
+	// and ServerName who the aggregator says runs it.
+	Server                 string                    `json:"server,omitempty"`
+	ServerName             string                    `json:"serverName,omitempty"`
 	Profile                kernel.CapabilityProfile  `json:"profile,omitempty"`
 	Limits                 kernel.TokenLimits        `json:"limits,omitempty"`
 	ConnectionAvailability []ConnectionModelEvidence `json:"connectionAvailability,omitempty"`
 	Enabled                bool                      `json:"enabled"`
 	LastSeenAt             string                    `json:"lastSeenAt,omitempty"`
+
+	declaredName, declaredOwner string
 }
 
 type ConnectionModelEvidence struct {
@@ -98,20 +109,35 @@ var ErrModelReferenced = errors.New("model is referenced by another model")
 // in model_catalog. Custom provider routes are included alongside discovered
 // routes; no duplicate catalog table or one-time data copy is needed.
 func (s *Store) DiscoveredRoutes(providerNodeID string) ([]DiscoveredRoute, error) {
-	return discoveredRoutes(s.DB, providerNodeID)
+	// Names depend on the whole catalog, also when one provider is asked for.
+	routes, err := discoveredRoutes(s.DB)
+	if err != nil {
+		return nil, err
+	}
+	names := newRouteNames(routes)
+	var result []DiscoveredRoute
+	for _, route := range routes {
+		if providerNodeID != "" && route.ProviderNodeID != providerNodeID {
+			continue
+		}
+		name := names.name(route)
+		route.ModelName = strings.ToLower(name.Model) // opaque IDs keep their case
+		if route.Server = name.Host; name.Host != "" && strings.IndexFunc(route.declaredOwner, unicode.IsControl) < 0 {
+			route.ServerName = strings.TrimSpace(route.declaredOwner)
+		}
+		result = append(result, route)
+	}
+	return result, nil
 }
 
-func discoveredRoutes(db physicalModelReader, providerNodeID string) ([]DiscoveredRoute, error) {
-	query := `SELECT m.id,COALESCE(m.provider_node_id,''),COALESCE(n.prefix,''),m.kind,m.external_id,m.display_name,m.capabilities_json,m.limits_json,m.overrides_json,m.enabled,COALESCE(m.last_seen_at,'')
+func discoveredRoutes(db physicalModelReader) ([]DiscoveredRoute, error) {
+	query := `SELECT m.id,COALESCE(m.provider_node_id,''),COALESCE(n.prefix,''),m.kind,m.external_id,m.display_name,m.capabilities_json,m.limits_json,m.overrides_json,m.enabled,COALESCE(m.last_seen_at,''),
+CASE json_type(m.raw_json,'$.model') WHEN 'text' THEN json_extract(m.raw_json,'$.model') ELSE '' END,
+CASE json_type(m.raw_json,'$.owned_by') WHEN 'text' THEN json_extract(m.raw_json,'$.owned_by') ELSE '' END
 FROM model_catalog m LEFT JOIN provider_nodes n ON n.id=m.provider_node_id
-WHERE m.provider_node_id IS NOT NULL AND m.kind IN ('discovered','custom')`
-	args := []any{}
-	if providerNodeID != "" {
-		query += ` AND m.provider_node_id=?`
-		args = append(args, providerNodeID)
-	}
-	query += ` ORDER BY n.prefix,m.display_name,m.external_id,m.id`
-	rows, err := db.Query(query, args...)
+WHERE m.provider_node_id IS NOT NULL AND m.kind IN ('discovered','custom')
+ORDER BY n.prefix,m.display_name,m.external_id,m.id`
+	rows, err := db.Query(query)
 	if err != nil {
 		return nil, err
 	}
@@ -121,7 +147,7 @@ WHERE m.provider_node_id IS NOT NULL AND m.kind IN ('discovered','custom')`
 		var item DiscoveredRoute
 		var caps, limits, overrides string
 		var enabled int
-		if err := rows.Scan(&item.ID, &item.ProviderNodeID, &item.ProviderPrefix, &item.Kind, &item.ExternalID, &item.DisplayName, &caps, &limits, &overrides, &enabled, &item.LastSeenAt); err != nil {
+		if err := rows.Scan(&item.ID, &item.ProviderNodeID, &item.ProviderPrefix, &item.Kind, &item.ExternalID, &item.DisplayName, &caps, &limits, &overrides, &enabled, &item.LastSeenAt, &item.declaredName, &item.declaredOwner); err != nil {
 			return nil, err
 		}
 		if err := decodeJSON(caps, &item.Profile); err != nil {
@@ -137,18 +163,13 @@ WHERE m.provider_node_id IS NOT NULL AND m.kind IN ('discovered','custom')`
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	connections, err := connectionsForNode(db, providerNodeID)
+	connections, err := connectionsForNode(db, "")
 	if err != nil {
 		return nil, err
 	}
 	assignments := map[string]map[string]ModelAssignmentSource{}
 	assignmentQuery := `SELECT assignment.model_id,assignment.connection_id,assignment.source FROM model_connection_assignments assignment JOIN model_catalog model ON model.id=assignment.model_id`
-	assignmentArgs := []any{}
-	if providerNodeID != "" {
-		assignmentQuery += ` WHERE model.provider_node_id=?`
-		assignmentArgs = append(assignmentArgs, providerNodeID)
-	}
-	assignmentRows, err := db.Query(assignmentQuery, assignmentArgs...)
+	assignmentRows, err := db.Query(assignmentQuery)
 	if err != nil {
 		return nil, err
 	}
@@ -171,7 +192,7 @@ WHERE m.provider_node_id IS NOT NULL AND m.kind IN ('discovered','custom')`
 	if err := assignmentRows.Close(); err != nil {
 		return nil, err
 	}
-	entitlements, err := connectionModelEntitlements(db, providerNodeID)
+	entitlements, err := connectionModelEntitlements(db, "")
 	if err != nil {
 		return nil, err
 	}
