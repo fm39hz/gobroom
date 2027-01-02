@@ -11,7 +11,7 @@ func TestUsageEntryShowsIncompleteAccounting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 1 || !strings.Contains(entries[0].detail, "Accounting incomplete") || !strings.Contains(entries[0].detail, "invalid_input_tokens") {
+	if len(entries) != 1 || !strings.Contains(entries[0].detail, "incomplete · invalid input tokens") {
 		t.Fatalf("accounting fault was not visible: %#v", entries)
 	}
 }
@@ -39,7 +39,7 @@ func TestUsageRecordPresenceAndUnknownFormatting(t *testing.T) {
 	if len(entries) != 1 {
 		t.Fatalf("got %d usage rows", len(entries))
 	}
-	for _, expected := range []string{"Latency    0 ms", "TTFT       0 ms", "Throughput unknown", "Tokens     0 in / 4 out", "Cost       0.000000"} {
+	for _, expected := range []string{"Took       0 ms · first token after 0 ms\n", "Tokens     0 in · 4 out", "Cost       0.000000"} {
 		if !strings.Contains(entries[0].detail, expected) {
 			t.Errorf("usage detail missing %q:\n%s", expected, entries[0].detail)
 		}
@@ -49,14 +49,14 @@ func TestUsageRecordPresenceAndUnknownFormatting(t *testing.T) {
 	}
 }
 
-func TestUsageRecordAbsentMeasurementsRemainUnknown(t *testing.T) {
+func TestUsageRecordAbsentMeasurementsAreNotInvented(t *testing.T) {
 	entries, err := makeEntries("usage.list", json.RawMessage(`[{"id":2,"logicalModel":"m"}]`), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, expected := range []string{"Latency    unknown", "TTFT       unknown", "Throughput unknown", "Tokens     unknown in / unknown out", "Cost       unknown"} {
-		if !strings.Contains(entries[0].detail, expected) {
-			t.Errorf("usage detail missing %q:\n%s", expected, entries[0].detail)
+	for _, expected := range []string{"Took", "Tokens", "Cost", "unknown"} {
+		if strings.Contains(entries[0].detail, expected) {
+			t.Errorf("usage detail claims %q:\n%s", expected, entries[0].detail)
 		}
 	}
 }

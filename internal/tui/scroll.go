@@ -106,7 +106,6 @@ func (m *app) mainPosition() string {
 // dashboardHit finds the block under a line of the left side and the row
 // inside its frame; -1 is a border.
 func (m *app) dashboardHit(y int) (block, row int) {
-	y -= headerRows
 	if y < 0 || y >= m.bodyHeight() {
 		return -1, -1
 	}
@@ -130,7 +129,7 @@ func (m *app) dashboardHit(y int) (block, row int) {
 
 func (m *app) overMain(mouse tea.Mouse) bool {
 	layout := m.layout()
-	return layout.right > 0 && mouse.X >= layout.left && mouse.Y >= headerRows && mouse.Y < headerRows+m.bodyHeight()
+	return layout.right > 0 && mouse.X >= layout.left && mouse.Y < m.bodyHeight()
 }
 
 // mouseWheel scrolls the pane under the pointer. Focus never moves.
@@ -215,7 +214,7 @@ func (m *app) mouseClick(mouse tea.Mouse) {
 	}
 	view := &m.panels[m.contextIndex(block, m.activeTabs[block])].list
 	if row >= 0 && row < view.Paginator.PerPage {
-		if row += view.Paginator.Page * view.Paginator.PerPage; row < len(view.VisibleItems()) {
+		if row += listTop(view); row < len(view.VisibleItems()) {
 			view.Select(row)
 		}
 	}

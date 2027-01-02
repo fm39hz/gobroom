@@ -5,9 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
-	"time"
 
 	"github.com/fm39hz/gobroom/internal/control"
 	"github.com/fm39hz/gobroom/internal/extensions"
@@ -34,6 +32,7 @@ type (
 type entry struct {
 	inUse                                 bool // exposed or referenced by a Combo
 	key, title, summary, detail, parentID string
+	styled                                string // detail with its styles; empty when it has none
 	filterValue                           string
 	routeRef                              string
 	modelRef                              string
@@ -118,70 +117,16 @@ func (c modelWorkspaceClient) Build(discoveredJSON, physicalJSON, comboJSON json
 		}
 	}
 	for _, value := range physicalModels {
-		members := make([]string, 0, len(value.Sources))
-		var sources []string
-		unresolved := 0
-		for _, source := range value.Sources {
-			if route, ok := routes[source.RouteID]; ok {
-				label := route.title
-				sources = append(sources, route.summary)
-				if !hasAvailableAccount(route.payload.(discoveredRoute)) {
-					unresolved++
-				}
-				if source.Fidelity != "" {
-					label += " [" + string(source.Fidelity) + "]"
-				}
-				if len(source.Evidence) > 0 {
-					label += " {" + evidenceSummary(source.Evidence) + "}"
-				}
-				members = append(members, label+"\n    "+route.summary)
-			} else {
-				unresolved++
-				members = append(members, "Missing route "+source.RouteID)
-			}
-		}
-		visibility := "hidden from /models"
-		if value.Discoverable {
-			visibility = "exposed in /models"
-		}
-		status := fmt.Sprintf("%s · %d routes · %s", value.Policy.Ref.ID, len(value.Sources), visibility)
-		if unresolved > 0 {
-			status += fmt.Sprintf(" · %d unresolved", unresolved)
-		}
-		if len(value.Sources) == 0 {
-			status += " · no sources"
-		}
-		limits := physicalLimits(value)
-		summary := status + " · " + strings.ReplaceAll(limits, "\n", " · ")
-		if len(sources) > 0 {
-			summary += " · " + strings.Join(sources, " / ")
-		}
-		detail := fmt.Sprintf("Physical model  %s\n%s\n%s\n\nOrdered sources\n  %s\n\nSource policy %s\nCapabilities %s\nEnabled      %t\nReasoning    %s\nReferenced by %s\n\nEffective projection\n%s", value.Name, status, limits, strings.Join(members, "\n  ↓  "), value.Policy.Ref.Key(), capabilitySummary(value.Profile), value.Enabled, pretty(value.Reasoning), strings.Join(physicalUsers[value.Name], ", "), pretty(value.Projection))
-		physical = append(physical, entry{key: value.Name, title: value.Name, summary: summary, detail: detail, modelRef: value.Name, modelKind: "physical", publicName: value.Name, exposed: value.Discoverable, inUse: value.Discoverable || len(physicalUsers[value.Name]) > 0, payload: value})
+		physical = append(physical, physicalEntry(value, routes, physicalUsers[value.Name], c.providers))
 	}
 	for _, value := range comboModels {
-		members := make([]string, 0, len(value.Members))
-		for _, member := range value.Members {
-			label := string(member.Kind) + ":" + modelIdentity(names[modelReferenceKey(member)], member.ID)
-			if value.Strategy.Ref.ID == "weighted-fallback" {
-				weight := member.Weight
-				if weight < 1 {
-					weight = 1
-				}
-				label += fmt.Sprintf(" (weight %d)", weight)
-			}
-			members = append(members, label)
-		}
-		visibility := "hidden from /models"
-		if value.Discoverable {
-			visibility = "exposed in /models"
-		}
-		detail := fmt.Sprintf("Combo model\n\nName       %s\nStrategy   %s\nExposure   %s\nEnabled    %t\nReasoning  %s\n\nOrdered members\n  %s", value.Name, value.Strategy.Ref.Key(), visibility, value.Enabled, pretty(value.Reasoning), strings.Join(members, "\n  ↓  "))
-		combos = append(combos, entry{key: value.Name, title: value.Name, summary: fmt.Sprintf("%s · %d members · %s", value.Strategy.Ref.ID, len(value.Members), visibility), detail: detail, modelRef: value.Name, modelKind: "combo", publicName: value.Name, exposed: value.Discoverable, payload: value})
+		combos = append(combos, comboEntry(value, names))
 	}
 	for index := range discovered {
 		if route, ok := discovered[index].payload.(discoveredRoute); ok {
-			discovered[index].detail += "\nPhysical models\n" + strings.Join(routePhysical[route.ID], ", ")
+			if models := routePhysical[route.ID]; len(models) > 0 {
+				discovered[index].note("Serves", strings.Join(models, ", "))
+			}
 		}
 	}
 	sort.Slice(physical, func(i, j int) bool { return physical[i].title < physical[j].title })
@@ -193,76 +138,28 @@ func hasAvailableAccount(route discoveredRoute) bool {
 	return route.Enabled && slices.ContainsFunc(route.ConnectionAvailability, connectionEvidenceAllowsRoute)
 }
 
-func tokenSummary(limits control.TokenLimits) string {
-	size := func(tokens int64) string {
-		if tokens > 0 {
-			return strconv.FormatInt(tokens, 10)
-		}
-		return "unknown"
-	}
-	return "context " + size(limits.MaxTotalTokens) + " · output " + size(limits.MaxOutputTokens) + " · input " + size(limits.MaxInputTokens)
-}
-
-func physicalLimits(value physicalModel) string {
-	guaranteed, available := value.Projection.Limits, value.Projection.AvailableLimits
-	none := control.TokenLimits{}
-	if guaranteed == none && available == none {
-		return "Declared · " + tokenSummary(value.Limits)
-	}
-	return "Guaranteed · " + tokenSummary(guaranteed) + "\nAvailable · " + tokenSummary(available)
-}
-
 func effortSummary(profile map[string]capability) string {
 	reasoning := profile[control.CapabilityReasoning]
 	if reasoning.State == "unsupported" {
-		return "unsupported"
+		return ""
 	}
 	if reasoning.State != "native" {
-		return "unknown"
+		return ""
 	}
 	var constraints struct {
 		Supported *bool    `json:"supported"`
 		Effort    []string `json:"effort"`
 	}
 	if json.Unmarshal(reasoning.Constraints, &constraints) != nil {
-		return "unknown"
+		return ""
 	}
 	if constraints.Supported != nil && !*constraints.Supported {
-		return "unsupported"
+		return ""
 	}
 	if len(constraints.Effort) == 0 {
-		return "unknown"
+		return ""
 	}
 	return strings.Join(constraints.Effort, ", ")
-}
-
-func capabilitySummary(value map[string]capability) string {
-	var declared []string
-	for name, item := range value {
-		state := item.State
-		if state == "" {
-			state = "unknown"
-		}
-		declared = append(declared, name+"="+string(state))
-	}
-	sort.Strings(declared)
-	if len(declared) == 0 {
-		return "not declared"
-	}
-	return strings.Join(declared, ", ")
-}
-
-func evidenceSummary(items []control.Evidence) string {
-	parts := make([]string, 0, len(items))
-	for _, item := range items {
-		source, note := item.Source, item.Note
-		if source != "" && note != "" {
-			parts = append(parts, source+": "+note)
-		} else if source != "" {
-			parts = append(parts, source)
-		}
-	}
-	return strings.Join(parts, "; ")
 }
 
 func (e entry) FilterValue() string {
@@ -281,7 +178,9 @@ func makeEntries(method string, raw json.RawMessage, knownProviders []providerNo
 		if err := decode(&value); err != nil {
 			return nil, err
 		}
-		return []entry{{key: "daemon", title: "Daemon", summary: value.Status, detail: daemonStatusDetail(value), payload: value}}, nil
+		item := entry{key: "daemon", title: "Daemon", summary: value.Status, payload: value}
+		item.show(daemonStatusReport(value))
+		return []entry{item}, nil
 	case control.ProvidersList.Name():
 		var values []providerNode
 		if err := decode(&values); err != nil {
@@ -289,12 +188,7 @@ func makeEntries(method string, raw json.RawMessage, knownProviders []providerNo
 		}
 		entries := make([]entry, 0, len(values))
 		for _, value := range values {
-			state := "enabled"
-			if !value.Enabled {
-				state = "disabled"
-			}
-			detail := fmt.Sprintf("Provider\n\nName       %s\nPrefix     %s\nProtocol   %s\nEndpoint   %s\nModels     %s\nDefinition %s@%d\nAuth       %s\nState      %s\n\nNode ID\n%s", value.Name, value.Prefix, value.Protocol, value.BaseURL, value.ModelsPath, value.DefinitionID, value.DefinitionContractVersion, value.AuthMode, state, value.ID)
-			entries = append(entries, entry{key: value.ID, title: value.Name, summary: fmt.Sprintf("%s  ·  %s  ·  %s", value.Prefix, value.Protocol, state), detail: detail, parentID: value.ID, payload: value})
+			entries = append(entries, providerEntry(value))
 		}
 		return entries, nil
 	case control.ConnectionsList.Name():
@@ -312,16 +206,7 @@ func makeEntries(method string, raw json.RawMessage, knownProviders []providerNo
 			if providerName == "" {
 				providerName = value.ProviderNodeID
 			}
-			state := "enabled"
-			if !value.Enabled {
-				state = "disabled"
-			}
-			detail := fmt.Sprintf("Connection\n\nName       %s\nProvider   %s\nCredential %s\nPriority   %d\nState      %s\nEmail      %s\n\nConnection ID\n%s\n\nProvider node ID\n%s\n\nSecret material is never shown here.", value.Name, providerName, value.CredentialType, value.Priority, state, value.Email, value.ID, value.ProviderNodeID)
-			title := value.Name
-			if value.NeedsSignIn {
-				title += " · not signed in"
-			}
-			entries = append(entries, entry{key: value.ID, title: title, summary: fmt.Sprintf("%s  ·  %s  ·  priority %d", providerName, value.CredentialType, value.Priority), detail: detail, parentID: value.ProviderNodeID, payload: value})
+			entries = append(entries, connectionEntry(value, providerName))
 		}
 		return entries, nil
 	case control.ModelsList.Name():
@@ -344,10 +229,7 @@ func makeEntries(method string, raw json.RawMessage, knownProviders []providerNo
 			if prefix != "" {
 				physical = prefix + "/" + strings.TrimPrefix(physical, prefix+"/")
 			}
-			nodeName := nameByNode[value.NodeID]
-			caps := capabilitySummary(value.Profile)
-			detail := fmt.Sprintf("Model catalog entry\n\nModel       %s\nProvider    %s\nKind        %s\nCapabilities %s\n\nCatalog ID\n%s\n\nProvider node ID\n%s\n\nUpstream model ID\n%s\n\nAssigned connections\n%s", physical, nodeName, value.Kind, caps, value.ID, value.NodeID, value.ExternalID, strings.Join(value.ConnectionIDs, "\n"))
-			entries = append(entries, entry{key: value.ID, title: physical, summary: fmt.Sprintf("%s  ·  %s  ·  %s", nodeName, value.Kind, caps), detail: detail, parentID: value.NodeID, routeRef: physical, payload: value})
+			entries = append(entries, catalogModelEntry(value, physical, nameByNode[value.NodeID]))
 		}
 		return entries, nil
 	case control.HealthList.Name():
@@ -370,40 +252,11 @@ func makeEntries(method string, raw json.RawMessage, knownProviders []providerNo
 		}
 		entries := make([]entry, 0, len(values))
 		for _, value := range values {
-			name := value.ModelRef
-			if name == "" {
-				name = value.WindowName
-			}
-			remaining := "unknown"
-			if value.Remaining != nil {
-				remaining = fmt.Sprintf("%.0f remaining", *value.Remaining)
-			}
-			reset := "unknown"
-			if value.ResetAt != nil {
-				reset = value.ResetAt.Format(time.RFC3339)
-			}
-			observed := "unknown"
-			if !value.ObservedAt.IsZero() {
-				observed = value.ObservedAt.Format(time.RFC3339)
-			}
-			routingEffect := value.RoutingEffect
-			if routingEffect == "" {
-				routingEffect = "enforce"
-			}
-			if routingEffect == "observe" {
-				remaining += " · observe only"
-			}
-			detail := fmt.Sprintf("Quota\n\nModel      %s\nWindow     %s\nUsed       %.2f\nRemaining  %s\nRouting    %s\nReset      %s\nAuthority  %s\nObserved   %s\nSource     %s\n\nProvider node ID\n%s\nConnection ID\n%s", value.ModelRef, value.WindowName, value.Used, remaining, routingEffect, reset, value.Authority, observed, value.Source, value.ProviderNodeID, value.ConnectionID)
-			if value.OperationRef.ID != "" {
-				detail += "\n\nOperation\n" + value.OperationRef.Key()
-				name += " · " + value.OperationRef.Key()
-			}
-			identity := control.QuotaIdentity{Provider: value.ProviderNodeID, Connection: value.ConnectionID, Model: value.ModelRef, Window: value.WindowName, Operation: value.OperationRef}
-			key, err := identity.MarshalText()
+			item, err := quotaEntry(value, knownProviders)
 			if err != nil {
 				return nil, err
 			}
-			entries = append(entries, entry{key: string(key), title: name, summary: remaining, detail: detail, parentID: value.ProviderNodeID, payload: value})
+			entries = append(entries, item)
 		}
 		sort.Slice(entries, func(i, j int) bool { return entries[i].key < entries[j].key })
 		return entries, nil
@@ -412,70 +265,13 @@ func makeEntries(method string, raw json.RawMessage, knownProviders []providerNo
 		if err := decode(&values); err != nil {
 			return nil, err
 		}
-		entries := make([]entry, 0, len(values))
-		for _, value := range values {
-			session := value.SessionID
-			if session == "" {
-				session = "none"
-			}
-			detail := fmt.Sprintf("Usage event\n\nModel      %s\nProvider   %s\nExternal   %s\nConnection %s\nStatus     %s\nClass      %s\nSession    %s\nLatency    %s\nTTFT       %s\nThroughput %s\nTokens     %s in / %s out\nCached     %s read / %s write\nReasoning  %s\nCost       %s\nTimestamp  %s", value.LogicalModel, providerLabel(value.ProviderNodeID, knownProviders), value.ExternalModel, value.ConnectionID, value.Status, requestClassLabel(value.RequestClass), session, formatInt64(value.LatencyMS, " ms"), formatInt64(value.TTFTMS, " ms"), formatFloat64(value.OutputTokensPerSecond, " tok/s", 2), formatInt64(value.InputTokens, ""), formatInt64(value.OutputTokens, ""), formatInt64(value.CachedReadTokens, ""), formatInt64(value.CachedWriteTokens, ""), formatInt64(value.ReasoningTokens, ""), formatFloat64(value.EstimatedCost, "", 6), localTime(value.Timestamp))
-			if len(value.AccountingIssues) > 0 {
-				detail += "\n\nAccounting incomplete"
-				for _, issue := range value.AccountingIssues {
-					detail += fmt.Sprintf("\n  %q", issue.Code)
-				}
-			}
-			if value.CompatibilityPlan != nil {
-				detail += "\n\nCompatibility  " + string(value.CompatibilityPlan.Fidelity)
-				for _, mapping := range value.CompatibilityPlan.Mappings {
-					detail += fmt.Sprintf("\n  %-24s %s", mapping.Facet, mapping.Disposition)
-				}
-				for _, step := range value.CompatibilityPlan.RequestTransformSteps {
-					detail += fmt.Sprintf("\n  request transform  %s@%d (%s)", step.TransformRef.ID, step.TransformRef.ContractVersion, step.Scope.Kind)
-				}
-				for _, step := range value.CompatibilityPlan.ResponseTransformSteps {
-					detail += fmt.Sprintf("\n  response transform %s@%d (%s)", step.TransformRef.ID, step.TransformRef.ContractVersion, step.Scope.Kind)
-				}
-				for _, transfer := range value.CompatibilityPlan.ArtifactTransfers {
-					detail += fmt.Sprintf("\n  artifact transfer  %s → %s", transfer.TypeRef.ID, transfer.TargetProvider.ID)
-				}
-				for _, output := range value.CompatibilityPlan.ArtifactOutputs {
-					detail += fmt.Sprintf("\n  artifact output    %s · %s · %d–%d", output.Role, output.TypeRef.ID, output.MinCount, output.MaxCount)
-				}
-				for _, failure := range value.CompatibilityPlan.TransformFailures {
-					detail += fmt.Sprintf("\n  transform failure  %s · %s · %s", failure.BindingID, failure.Mode, failure.Reason)
-				}
-			}
-			entries = append(entries, entry{key: fmt.Sprintf("%d", value.ID), title: value.LogicalModel, summary: fmt.Sprintf("%s · %s", value.Status, formatInt64(value.LatencyMS, " ms")), detail: detail, payload: value})
-		}
-		return entries, nil
+		return usageEntries(values, knownProviders), nil
 	case control.LogsList.Name():
 		var values []logRecord
 		if err := decode(&values); err != nil {
 			return nil, err
 		}
-		entries := make([]entry, 0, len(values))
-		for index, value := range values {
-			detail := fmt.Sprintf("%s [%s]\n\n%s", value.At.Format(time.RFC3339), value.Level, value.Message)
-			title, summary := value.Level, value.Message
-			if value.Error != "" {
-				detail += "\n\n" + value.Error
-			}
-			if value.Route != "" {
-				detail += fmt.Sprintf("\n\nRequest    %s\nModel      %s\nRoute      %s\nConnection %s\nUpstream   %d\nCause      %s\nEffect     %s\nNext       %s\nDuration   %d ms", value.RequestID, value.Model, value.Route, value.Connection, value.UpstreamStatus, value.Cause, value.Effect, value.Next, value.DurationMS)
-				title = "route failed · " + value.Route
-				summary = value.Error
-			} else if value.RequestID != "" {
-				detail += fmt.Sprintf("\n\nRequest    %s\nMethod     %s\nPath       %s\nStatus     %d\nDuration   %d ms\nBytes      %d\nModel      %s\nOperation  %s", value.RequestID, value.Method, value.Path, value.Status, value.DurationMS, value.Bytes, value.Model, value.Operation)
-				title = fmt.Sprintf("%d %s %s", value.Status, value.Method, value.Path)
-				summary = fmt.Sprintf("%s · %d ms · %s", value.Model, value.DurationMS, value.RequestID)
-				if value.Error != "" {
-					summary = value.Model + " · " + value.Error
-				}
-			}
-			entries = append(entries, entry{key: fmt.Sprintf("%d", index), title: title, summary: summary, detail: detail, payload: value})
-		}
-		return entries, nil
+		return logEntries(values), nil
 	case control.TransformBindingsList.Name():
 		var values []control.TransformBinding
 		if err := decode(&values); err != nil {
@@ -483,23 +279,7 @@ func makeEntries(method string, raw json.RawMessage, knownProviders []providerNo
 		}
 		entries := make([]entry, 0, len(values))
 		for _, value := range values {
-			scope := string(value.Scope.Kind)
-			if value.Scope.ID != "" {
-				scope += ":" + value.Scope.ID
-			}
-			state := "enabled"
-			if !value.Enabled {
-				state = "disabled"
-			}
-			options := "{}"
-			if len(value.Options) > 0 {
-				var formatted any
-				if json.Unmarshal(value.Options, &formatted) == nil {
-					options = indentedJSON(formatted)
-				}
-			}
-			detail := fmt.Sprintf("Transform binding\n\nID          %s\nTransform   %s\nScope       %s\nOrder       %d\nState       %s\nFailure     %s\nOptions\n%s", value.ID, value.TransformRef.Key(), scope, value.Order, state, value.FailureMode, options)
-			entries = append(entries, entry{key: value.ID, title: value.ID, summary: fmt.Sprintf("%s · %s · %s", value.TransformRef.ID, scope, state), detail: detail, payload: value})
+			entries = append(entries, transformBindingEntry(value))
 		}
 		return entries, nil
 	case control.ExtensionsCatalog.Name():
@@ -516,73 +296,12 @@ func makeEntries(method string, raw json.RawMessage, knownProviders []providerNo
 			if descriptor.Ref.Kind != control.RequestTransformKind && descriptor.Ref.Kind != control.ResponseTransformKind {
 				continue
 			}
-			options := "none"
-			if descriptor.OptionsSchemaRef != nil {
-				options = descriptor.OptionsSchemaRef.Key()
-				if schema, ok := schemas[*descriptor.OptionsSchemaRef]; ok {
-					var document struct {
-						Properties map[string]json.RawMessage `json:"properties"`
-						Required   []string                   `json:"required"`
-					}
-					if json.Unmarshal(schema.Document, &document) == nil && len(document.Properties) > 0 {
-						names := make([]string, 0, len(document.Properties))
-						for name := range document.Properties {
-							names = append(names, name)
-						}
-						sort.Strings(names)
-						options += "\nOptions:"
-						for _, name := range names {
-							var field struct {
-								Type        string `json:"type"`
-								Description string `json:"description"`
-							}
-							_ = json.Unmarshal(document.Properties[name], &field)
-							marker := ""
-							if slices.Contains(document.Required, name) {
-								marker = " required"
-							}
-							options += fmt.Sprintf("\n  %s · %s%s", name, field.Type, marker)
-							if field.Description != "" {
-								options += " — " + field.Description
-							}
-						}
-					}
-				}
-			}
-			failureModes := "fail_closed"
-			if len(descriptor.FailureModes) > 0 {
-				failureModes += " | " + strings.Join(descriptor.FailureModes, " | ")
-			}
-			detail := fmt.Sprintf("%s\n\n%s\n\nContract    %s\nVersion     %s\nEffects     %s\nFailure mode %s\nOptions     %s\nResource    input %d · output %d · buffer %d · deadline %d ms", descriptor.DisplayName, descriptor.Description, descriptor.Ref.Key(), descriptor.ImplementationVersion, strings.Join(descriptor.LifecycleCapabilities, ", "), failureModes, options, descriptor.ResourceBounds.MaxInputBytes, descriptor.ResourceBounds.MaxOutputBytes, descriptor.ResourceBounds.MaxBufferedBytes, descriptor.ResourceBounds.DeadlineMillis)
-			entries = append(entries, entry{key: descriptor.Ref.Key(), title: descriptor.DisplayName, summary: fmt.Sprintf("%s · v%d", descriptor.Ref.Kind, descriptor.Ref.ContractVersion), detail: detail, filterValue: descriptor.DisplayName + " " + descriptor.Ref.Key() + " " + descriptor.Description, payload: descriptor})
+			entries = append(entries, transformEntry(descriptor, schemas))
 		}
 		return entries, nil
 	default:
 		return nil, fmt.Errorf("unsupported TUI resource %q", method)
 	}
-}
-
-func formatInt64(value *int64, suffix string) string {
-	if value == nil {
-		return "unknown"
-	}
-	return fmt.Sprintf("%d%s", *value, suffix)
-}
-
-func formatFloat64(value *float64, suffix string, precision int) string {
-	if value == nil {
-		return "unknown"
-	}
-	return fmt.Sprintf("%.*f%s", precision, *value, suffix)
-}
-
-// indentedJSON shows options in the form their editor accepts.
-func indentedJSON(value any) string {
-	data, err := json.MarshalIndent(value, "", "  ")
-	if err != nil {
-		return fmt.Sprint(value)
-	}
-	return string(data)
 }
 
 func findTransformDescriptor(raw json.RawMessage, ref extensions.Ref) (extensions.Descriptor, bool) {
@@ -650,7 +369,6 @@ func makeDiscoveredEntries(raw json.RawMessage, knownProviders []providerNode, c
 	}
 	items := make([]entry, 0, len(values))
 	for _, value := range values {
-		name := value.ProviderPrefix + "/" + value.ExternalID
 		provider := providerNames[value.ProviderNodeID]
 		if provider == "" {
 			provider = value.ProviderPrefix
@@ -658,57 +376,7 @@ func makeDiscoveredEntries(raw json.RawMessage, knownProviders []providerNode, c
 		if provider == "" {
 			provider = "unknown provider"
 		}
-		availability := "unknown (not yet checked per connection)"
-		var accounts []string
-		if value.Kind == "custom" {
-			availability = "unassigned to connections"
-		}
-		if len(value.ConnectionAvailability) > 0 {
-			states := make([]string, 0, len(value.ConnectionAvailability))
-			for _, evidence := range value.ConnectionAvailability {
-				label := evidence.ConnectionName
-				if label == "" {
-					label = evidence.ConnectionID
-				}
-				if label == "" {
-					label = "unknown account"
-				}
-				if priority, ok := priorities[evidence.ConnectionID]; ok {
-					label += fmt.Sprintf(" (priority %d)", priority)
-				}
-				status := evidence.Status
-				if status == "" {
-					status = "unknown"
-				}
-				state := label + "=" + status
-				if !evidence.Enabled {
-					state += " (disabled)"
-				}
-				accounts = append(accounts, state)
-				if evidence.Source != "" {
-					state += " via " + evidence.Source
-				}
-				if evidence.ObservedAt != "" {
-					state += " @ " + evidence.ObservedAt
-				}
-				states = append(states, state)
-			}
-			availability = strings.Join(states, ", ")
-		}
-		accountSummary := strings.Join(accounts, ", ")
-		if accountSummary == "" {
-			accountSummary = availability
-		}
-		if !hasAvailableAccount(value) {
-			accountSummary = "unresolved · " + accountSummary
-		}
-		if !value.Enabled {
-			accountSummary = "disabled route · " + accountSummary
-		}
-		metadata := "efforts " + effortSummary(value.Profile) + " · " + tokenSummary(value.Limits)
-		summary := provider + " · " + accountSummary + " · " + metadata
-		detail := fmt.Sprintf("Discovered provider route\n\nProvider     %s\nPrefix       %s\nUpstream ID  %s\nKind         %s\nEnabled      %t\nRoute ID     %s\nConnection entitlement %s\n%s\nCapabilities %s", provider, value.ProviderPrefix, value.ExternalID, value.Kind, value.Enabled, value.ID, availability, metadata, capabilitySummary(value.Profile))
-		items = append(items, entry{key: value.ID, title: name, summary: summary, detail: detail, parentID: value.ProviderNodeID, routeRef: name, modelRef: "", kind: "source", payload: value})
+		items = append(items, discoveredEntry(value, provider, priorities))
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].title < items[j].title })
 	return items, nil

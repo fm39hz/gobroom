@@ -27,21 +27,21 @@ import (
 
 func TestHealthEntryDistinguishesPermanentInvalidationFromCooldown(t *testing.T) {
 	entries, err := makeEntries("health.list", json.RawMessage(`{"route-a":{"state":"invalid","Invalid":true,"LastCause":"auth","LastScope":"connection"}}`), nil)
-	if err != nil || len(entries) != 1 || entries[0].summary != "invalid · auth" || !strings.Contains(entries[0].detail, "State      invalid") {
+	if err != nil || len(entries) != 1 || entries[0].summary != "invalid · sign-in refused" || !strings.Contains(entries[0].detail, "invalid · not tried until its configuration changes") {
 		t.Fatalf("permanent invalidation entry=%#v err=%v", entries, err)
 	}
 }
 
 func TestQuotaEntryShowsEvidenceAuthorityAndObservationTime(t *testing.T) {
 	entries, err := makeEntries("quota.list", json.RawMessage(`[{"ProviderNodeID":"provider","ConnectionID":"connection","ModelRef":"model","WindowName":"daily","Source":"openrouter-quota","Authority":"quota_api","ObservedAt":"2026-10-13T10:00:00Z","Remaining":0}]`), nil)
-	if err != nil || len(entries) != 1 || !strings.Contains(entries[0].detail, "Authority  quota_api") || !strings.Contains(entries[0].detail, "Observed   2026-10-13T10:00:00Z") {
+	if err != nil || len(entries) != 1 || !strings.Contains(entries[0].detail, "openrouter-quota · quota api") || !strings.Contains(entries[0].detail, "Observed   2026-10-13") {
 		t.Fatalf("quota evidence inspector=%#v err=%v", entries, err)
 	}
 }
 
 func TestQuotaEntryLabelsObservationalBalanceAsNonEnforcing(t *testing.T) {
 	entries, err := makeEntries("quota.list", json.RawMessage(`[{"ProviderNodeID":"gateway","ConnectionID":"account","WindowName":"balance-usd","Remaining":0,"RoutingEffect":"observe"}]`), nil)
-	if err != nil || len(entries) != 1 || !strings.Contains(entries[0].summary, "observe only") || !strings.Contains(entries[0].detail, "Routing    observe") {
+	if err != nil || len(entries) != 1 || !strings.Contains(entries[0].summary, "observe only") || !strings.Contains(entries[0].detail, "never blocks a route") {
 		t.Fatalf("observational credit balance entry=%#v err=%v", entries, err)
 	}
 }
@@ -85,7 +85,7 @@ func TestUsageEntryShowsCompatibilityPlanSummary(t *testing.T) {
   "CompatibilityPlan": {
     "supported": true,
     "fidelity": "translated",
-    "mappings": [{"facet":"tool.calls","disposition":"preserved"}],
+    "mappings": [{"facet":"tool.calls","disposition":"preserved"},{"facet":"system.prompt","disposition":"translated"}],
     "requestTransformSteps": [{"transformRef":{"kind":"request_transform","id":"normalize-prompt","contractVersion":2},"scope":{"kind":"combo"}}],
     "artifactTransfers": [{"typeRef":{"kind":"artifact_type","id":"image","contractVersion":1},"targetProvider":{"kind":"provider-definition","id":"gemini","contractVersion":1}}],
     "artifactOutputs": [{"role":"generated-image","typeRef":{"kind":"artifact","id":"image.output","contractVersion":1},"minCount":0,"maxCount":1}],
@@ -99,10 +99,13 @@ func TestUsageEntryShowsCompatibilityPlanSummary(t *testing.T) {
 	if len(entries) != 1 {
 		t.Fatalf("got %d usage entries", len(entries))
 	}
-	for _, want := range []string{"Compatibility  translated", "tool.calls", "normalize-prompt@2", "image → gemini", "generated-image · image.output · 0–1", "model.compress · safe_fail_open · apply_failed"} {
+	for _, want := range []string{"nothing lost", "normalize-prompt", "image → gemini", "model.compress · apply failed · skipped"} {
 		if !strings.Contains(entries[0].detail, want) {
 			t.Errorf("usage inspector omitted %q: %s", want, entries[0].detail)
 		}
+	}
+	if strings.Contains(entries[0].detail, "tool.calls") {
+		t.Errorf("a preserved facet is not news: %s", entries[0].detail)
 	}
 }
 

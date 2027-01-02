@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -923,8 +924,11 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			items := make([]list.Item, 0, len(preview.Models))
 			for _, model := range preview.Models {
-				detail := fmt.Sprintf("Upstream model ID\n%s\n\nDisplay name\n%s\n\nCapabilities\n%s", model.ID, model.DisplayName, pretty(model.Profile))
-				item := entry{key: model.ID, title: model.ID, summary: model.DisplayName, detail: detail, payload: model}
+				review := newReport(cmp.Or(model.DisplayName, model.ID))
+				review.capabilities(model.Profile)
+				review.ids("Upstream", model.ID)
+				item := entry{key: model.ID, title: model.ID, summary: model.DisplayName, payload: model}
+				item.show(review)
 				if known[model.ID] {
 					m.importExisting[model.ID] = true
 					item.summary += " · already imported"
@@ -2004,13 +2008,15 @@ func (m *app) syncDetail() {
 }
 
 func (m *app) mainPreview(selected entry) string {
-	preview := selected.detail
+	preview := selected.styled
+	if preview == "" {
+		preview = selected.detail
+	}
 	if value, ok := selected.payload.(connection); ok && m.networkAssignments != nil {
-		profileID := m.networkAssignments[value.ID]
-		if profileID == "" {
-			profileID = "inherited (no assignment)"
+		if profileID := m.networkAssignments[value.ID]; profileID != "" {
+			_, styled := reportRow("Network", profileID)
+			preview += "\n" + styled
 		}
-		preview += "\n\nNetwork profile  " + profileID
 	}
 	if m.previewExtra != "" && (m.previewKey == "" || m.previewKey == selected.key) && (m.usageDetailPreview == nil || m.showsAcceptedUsageDetail(selected)) {
 		title := m.previewTitle
@@ -2026,11 +2032,11 @@ func (m *app) mainPreview(selected entry) string {
 	return preview
 }
 
-// headerRows and footerRows are fixed so that no status, hint or selection can
-// move the panes between them.
-const headerRows, footerRows = 2, 2
+// footerRows is fixed so that no status, hint or selection can move the panes
+// above it. There is no header: the focused frame already says where you are.
+const footerRows = 2
 
-func (m *app) bodyHeight() int { return max(5, m.height-headerRows-footerRows) }
+func (m *app) bodyHeight() int { return max(5, m.height-footerRows) }
 
 func (m *app) resize() {
 	if m.width <= 0 || m.height <= 0 {
@@ -2592,16 +2598,6 @@ func (m *app) render() string {
 	if layout != m.sized {
 		m.resize()
 	}
-	header := accentStyle.Render("GOBROOM") + "  " + muted.Render("daemon control") + strings.Repeat(" ", max(1, width-len("GOBROOM  daemon controlv"+version))) + muted.Render("v"+version)
-	location := "DASHBOARD  /  " + strings.ToUpper(m.active().definition.label)
-	if node, ok := m.openedProvider(); ok && m.insideProvider() {
-		location = "DASHBOARD  /  PROVIDERS  /  " + node.Name
-	}
-	contextLine := muted.Render(location)
-	if m.loading {
-		contextLine += muted.Render("   ·   loading…")
-	}
-	header = lipgloss.JoinVertical(lipgloss.Left, header, contextLine)
 	bodyHeight := m.bodyHeight()
 	var sides []string
 	if layout.left > 0 {
@@ -2617,15 +2613,16 @@ func (m *app) render() string {
 		sides = append(sides, frame(frameTitle(m.mainViewTitle(), focused), content, m.mainPosition(), layout.right, bodyHeight, focused))
 	}
 	body := lipgloss.JoinHorizontal(lipgloss.Top, sides...)
-	return strings.Join([]string{fitBlock(header, width, headerRows), fitBlock(body, width, bodyHeight), fitBlock(m.renderFooter(width), width, footerRows)}, "\n")
+	return strings.Join([]string{fitBlock(body, width, bodyHeight), fitBlock(m.renderFooter(width), width, footerRows)}, "\n")
 }
 
 func (m *app) renderBlock(index, width, height int) string {
 	item := &m.panels[m.contextIndex(index, m.activeTabs[index])]
 	focused := m.focus == focusDashboard && index == m.activePanel
-	item.list.SetDelegate(itemDelegate{selected: item.selected, checks: item.selectable(), summary: true, blurred: !focused})
+	rows := itemDelegate{selected: item.selected, checks: item.selectable(), summary: true, blurred: !focused}
+	item.list.SetDelegate(rows)
 	item.list.SetSize(max(1, width-4), max(1, height-2))
-	return frame(m.blockTitle(index, item, focused), m.panelContent(item, width), listPosition(&item.list), width, height, focused)
+	return frame(m.blockTitle(index, item, focused), m.panelContent(item, rows, width), listPosition(&item.list), width, height, focused)
 }
 
 // selectable reports whether an action of this pane works on marked rows.
@@ -2664,7 +2661,7 @@ func (m *app) blockTitle(index int, context *dashboardPanel, focused bool) strin
 	return title
 }
 
-func (m *app) panelContent(item *dashboardPanel, width int) string {
+func (m *app) panelContent(item *dashboardPanel, rows itemDelegate, width int) string {
 	switch {
 	case item.err != "":
 		return errorStyle.Render(ansi.Truncate(item.err, max(8, width-8), "…"))
@@ -2673,7 +2670,7 @@ func (m *app) panelContent(item *dashboardPanel, width int) string {
 	case len(item.items) == 0:
 		return muted.Render("(empty)")
 	default:
-		return item.list.View()
+		return listView(&item.list, rows)
 	}
 }
 
@@ -2785,7 +2782,7 @@ func (m *app) renderMainView() string {
 	case modeConfirm:
 		return lipgloss.JoinVertical(lipgloss.Left, errorStyle.Bold(true).Render(m.confirmTitle), "", "This change is applied to the daemon immediately.", "", keyLine("y / enter", "confirm"), keyLine("n / esc", "cancel"))
 	case modeHelp:
-		return lipgloss.JoinVertical(lipgloss.Left, boldStyle.Render("Keyboard map"), "", "h / l  previous / next block", "j / k  move inside active context", "[ / ]  previous / next tab", "enter  open the row · a provider opens its connections", "esc    return to parent view", "space  mark a model for the next action", "1–6    focus a block · 0 main view", "J / K  scroll the main view from a left block (also PgUp/PgDn, ctrl+u/d)", ", / .  previous / next page of the left block", "mouse  wheel scrolls the pane under the pointer · click focuses", "/      filter this context · n/N next match", "f      create Physical from discovered routes / cycle fidelity in picker", "m      edit Physical sources or Combo members", "x      explain effective route order", "c      compose selected Physical models", "p      toggle exposure inline", "n/e/d  new / edit / delete", "t      test provider /models and import", "r      refresh current tab", "R      reconcile catalog into private Physical models", "+ / _  cycle screen layout · H/L horizontal scroll", ":      command palette", "q      quit", "", muted.Render("Each tab retains its cursor, filter and selection."))
+		return lipgloss.JoinVertical(lipgloss.Left, boldStyle.Render("Keyboard map · GoBroom "+version), "", "h / l  previous / next block", "j / k  move inside active context", "[ / ]  previous / next tab", "enter  open the row · a provider opens its connections", "esc    return to parent view", "space  mark a model for the next action", "1–6    focus a block · 0 main view", "J / K  scroll the main view from a left block (also PgUp/PgDn, ctrl+u/d)", ", / .  previous / next page of the left block", "mouse  wheel scrolls the pane under the pointer · click focuses", "/      filter this context · n/N next match", "f      create Physical from discovered routes / cycle fidelity in picker", "m      edit Physical sources or Combo members", "x      explain effective route order", "c      compose selected Physical models", "p      toggle exposure inline", "n/e/d  new / edit / delete", "t      test provider /models and import", "r      refresh current tab", "R      reconcile catalog into private Physical models", "+ / _  cycle screen layout · H/L horizontal scroll", ":      command palette", "q      quit", "", muted.Render("Each tab retains its cursor, filter and selection."))
 	default:
 		if m.mode == modeCommand {
 			message := m.command.View()

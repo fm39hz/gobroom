@@ -97,6 +97,30 @@ func keyLine(keyName, description string) string {
 	return boldStyle.Render(keyName) + "  " + muted.Render(description)
 }
 
+// listTop is the first row on screen. Lists move by pages, but the last page is
+// filled up from the one before instead of leaving the pane half empty.
+func listTop(view *list.Model) int {
+	page := max(1, view.Paginator.PerPage)
+	return max(0, min(view.Paginator.Page*page, len(view.VisibleItems())-page))
+}
+
+// listView draws a list with its last page filled up. Whatever the list shows
+// above its rows, such as the filter box, stays.
+func listView(view *list.Model, delegate itemDelegate) string {
+	items, top, page := view.VisibleItems(), listTop(view), max(1, view.Paginator.PerPage)
+	lines := strings.Split(view.View(), "\n")
+	if top == view.Paginator.Page*page || len(lines) < page {
+		return strings.Join(lines, "\n")
+	}
+	lines = lines[:len(lines)-page]
+	for index := top; index < top+page; index++ {
+		var row strings.Builder
+		delegate.Render(&row, *view, index, items[index])
+		lines = append(lines, row.String())
+	}
+	return strings.Join(lines, "\n")
+}
+
 func listPosition(view *list.Model) string {
 	total := len(view.VisibleItems())
 	if total == 0 {

@@ -140,6 +140,9 @@ type lossCount struct {
 
 func savedSummary(persisted, received uint64, problems ...lossCount) string {
 	text := fmt.Sprintf("%d of %d saved", persisted, received)
+	if received == 0 {
+		text = "nothing to save yet"
+	}
 	for _, problem := range problems {
 		if problem.count > 0 {
 			text += fmt.Sprintf(" · %d %s", problem.count, problem.label)
@@ -148,7 +151,7 @@ func savedSummary(persisted, received uint64, problems ...lossCount) string {
 	return text
 }
 
-func daemonStatusDetail(value daemonStatus) string {
+func daemonStatusReport(value daemonStatus) *report {
 	const mib = 1 << 20
 	reload := "applied"
 	if value.LastReload != nil && value.LastReload.FailureStage != "" {
@@ -161,66 +164,18 @@ func daemonStatusDetail(value daemonStatus) string {
 	if status := value.SessionPersistence; status != nil {
 		sessions = savedSummary(status.Persisted, status.Received, lossCount{status.Failed, "failed"}, lossCount{status.QueueDropped, "dropped"}, lossCount{status.Discarded, "discarded"}, lossCount{status.SaveErrors, "save errors"})
 	}
-	row := func(label, text string) string { return fmt.Sprintf("%-14s%s", label, text) }
-	return strings.Join([]string{
-		row("State", value.Status),
-		row("Config", "version "+strconv.FormatUint(value.ServingSnapshotVersion, 10)+" · last reload "+reload),
-		row("Memory", fmt.Sprintf("%.1f MiB · %.1f MiB in use", float64(value.Runtime.MemoryTotalBytes)/mib, float64(value.Runtime.HeapObjectsBytes)/mib)),
-		row("Goroutines", strconv.FormatUint(value.Runtime.Goroutines, 10)),
-		"",
-		"Since the daemon started",
-		row("Usage", usage),
-		row("Sessions", sessions),
-		"",
-		"Run `gobroom status` for every counter as JSON.",
-	}, "\n")
-}
-
-// requestClassLabel condenses the recorded routing class of a request.
-func requestClassLabel(raw string) string {
-	var class struct {
-		Operation struct {
-			ID string `json:"id"`
-		} `json:"operation"`
-		Format                                                       string `json:"format"`
-		Stream, Vision, Audio, Video, PDF, Tools, RequireExactEffort bool
-		Thinking, Context                                            string
-		MinimumContextTokens                                         int64
+	verdict := "Running"
+	if value.Status != "ok" {
+		verdict = "Running with problems · " + value.Status
 	}
-	if json.Unmarshal([]byte(raw), &class) != nil {
-		return raw
-	}
-	var parts []string
-	for _, part := range []string{class.Operation.ID, class.Format} {
-		if part != "" {
-			parts = append(parts, part)
-		}
-	}
-	if class.Context != "" {
-		parts = append(parts, class.Context+" context")
-	}
-	if class.MinimumContextTokens > 0 {
-		parts = append(parts, fmt.Sprintf("at least %d tokens", class.MinimumContextTokens))
-	}
-	if class.Thinking != "" {
-		effort := "thinking " + class.Thinking
-		if class.RequireExactEffort {
-			effort += " (exact)"
-		}
-		parts = append(parts, effort)
-	}
-	for _, flag := range []struct {
-		on    bool
-		label string
-	}{{class.Stream, "stream"}, {class.Tools, "tools"}, {class.Vision, "vision"}, {class.Audio, "audio"}, {class.Video, "video"}, {class.PDF, "PDF"}} {
-		if flag.on {
-			parts = append(parts, flag.label)
-		}
-	}
-	if len(parts) == 0 {
-		return raw
-	}
-	return strings.Join(parts, " · ")
+	r := newReport(verdict)
+	r.row("Config", "version "+strconv.FormatUint(value.ServingSnapshotVersion, 10)+" · last reload "+reload)
+	r.row("Memory", fmt.Sprintf("%.1f MiB", float64(value.Runtime.MemoryTotalBytes)/mib))
+	r.section("Since the daemon started")
+	r.row("Usage", usage)
+	r.row("Sessions", sessions)
+	r.ids("All counters", "gobroom status")
+	return r
 }
 
 func providerLabel(id string, providers []providerNode) string {

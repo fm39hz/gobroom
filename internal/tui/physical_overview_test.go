@@ -16,7 +16,7 @@ func TestPhysicalOverviewShowsSourcesAndProjectedLimits(t *testing.T) {
 			"connectionAvailability":[{"connectionId":"a","connectionName":"Work","enabled":true,"status":"available"}],
 			"limits":{"maxTotalTokens":64000,"maxOutputTokens":8000},
 			"profile":{"reasoning":{"state":"native","constraints":{"supported":true,"effort":["low","high"]}}}}]`),
-		json.RawMessage(`[{"name":"model","sources":[{"routeId":"r"},{"routeId":"missing"}],
+		json.RawMessage(`[{"name":"model","enabled":true,"sources":[{"routeId":"r"},{"routeId":"missing"}],
 			"projection":{"guaranteedLimits":{"maxTotalTokens":32000},"availableLimits":{"maxTotalTokens":64000}}}]`),
 		json.RawMessage(`[]`),
 	)
@@ -24,12 +24,22 @@ func TestPhysicalOverviewShowsSourcesAndProjectedLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 	row := models.Physical[0]
-	for _, view := range []string{row.summary, row.detail} {
-		for _, want := range []string{"Provider A", "Work (priority 3)=available", "output 8000", "efforts low, high", "Guaranteed · context 32000", "Available · context 64000", "output unknown", "1 unresolved"} {
-			if !strings.Contains(view, want) {
-				t.Errorf("missing %q in %s", want, view)
-			}
+	if row.summary != "1/2 routes · 32K context" {
+		t.Errorf("summary = %q", row.summary)
+	}
+	for _, want := range []string{"1 of 2 routes usable", "Limits     32K context", "Up to      64K context", "Provider A · 64K context · 8K output", "no longer in any catalog"} {
+		if !strings.Contains(row.detail, want) {
+			t.Errorf("missing %q in\n%s", want, row.detail)
 		}
+	}
+	route := models.Discovered[0]
+	for _, want := range []string{"Usable through 1 account", "Work · available · priority 3", "Efforts    low, high", "Serves     model"} {
+		if !strings.Contains(route.detail, want) {
+			t.Errorf("missing %q in\n%s", want, route.detail)
+		}
+	}
+	if strings.Contains(row.detail+route.detail, "unknown") {
+		t.Errorf("unknown values are listed:\n%s\n%s", row.detail, route.detail)
 	}
 }
 

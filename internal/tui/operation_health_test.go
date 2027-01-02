@@ -33,7 +33,7 @@ func TestHealthRowsNameTheirRouteAndPutTroubleFirst(t *testing.T) {
 	if err != nil || len(entries) != 2 {
 		t.Fatalf("%d rows, err=%v", len(entries), err)
 	}
-	if entries[0].title != "acme/two" || entries[0].summary != "invalid · permission · main" || entries[1].title != "acme/one" || entries[1].summary != "healthy · main" {
+	if entries[0].title != "acme/two" || entries[0].summary != "invalid · account not permitted · main" || entries[1].title != "acme/one" || entries[1].summary != "healthy · main" {
 		t.Fatalf("rows: %q %q / %q %q", entries[0].title, entries[0].summary, entries[1].title, entries[1].summary)
 	}
 	if !strings.Contains(entries[0].detail, "deposit required") || strings.Contains(entries[1].detail, "0001-01-01") {

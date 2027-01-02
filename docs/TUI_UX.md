@@ -99,6 +99,22 @@ lists show a cursor only, bright in the focused pane and plain elsewhere. Mouse
 reporting is on, so the terminal's own text selection needs `Shift` + drag.
 Borders, colors and text styles are declared once, in `internal/tui/style.go`.
 
+### What a detail screen says
+
+A detail screen answers a question; it does not list the fields of a record.
+Every one is built with `report` in `internal/tui/report.go`:
+
+1. The first line is the verdict: answered by whom, usable or not, and why not.
+2. Then the facts that led to it, as label and value. A value nobody reported is
+   left out instead of shown as "unknown", "none" or zero.
+3. Identifiers come last and muted, for use with the CLI and the log.
+
+Usage has one row per client request. Its attempts share an invocation and are
+listed in order, each failed one with its normalized cause. Compatibility is
+mentioned only when a provider did not get the request as it was written; `d`
+opens the complete stored record. List rows carry only what tells them apart.
+The last page of a list is filled up from the page before.
+
 Selection remains attached to stable row identities across filtering and
 refresh. Filtering changes visibility only. `J/K` changes persisted order only
 inside a draft and the new order is committed with that draft. Text fields and

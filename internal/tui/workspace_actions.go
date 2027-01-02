@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 
@@ -224,7 +225,7 @@ func (m *app) updateWorkspaceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		m.detail.SetContent(m.mainPreview(*row))
 		m.detail.GotoTop()
-		w.details = true
+		w.details, w.subject = true, cmp.Or(row.publicName, row.routeRef, row.title)
 		return m, nil
 	case "enter":
 		if w.leaf {

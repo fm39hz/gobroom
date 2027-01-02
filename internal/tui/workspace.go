@@ -28,6 +28,7 @@ type mainWorkspace struct {
 	combo                                                *comboModel
 	base                                                 []byte
 	dirty, busy, conflict, unavailable, leaving, details bool
+	subject                                              string // what the open details are about
 	quitAfterLeave                                       bool
 	err                                                  string
 	epoch                                                uint64
@@ -143,7 +144,7 @@ func (m *app) buildWorkspace(w *mainWorkspace) {
 				weight := max(1, w.combo.Members[i].Weight)
 				share := 100 * float64(weight) / float64(totalWeight)
 				row.title += fmt.Sprintf(" [w=%d · %.1f%%]", weight, share)
-				row.detail += fmt.Sprintf("\nStarting share with all members eligible · %.1f%%", share)
+				row.note("Share", fmt.Sprintf("%.1f%% while every member is eligible", share))
 			}
 		}
 	}

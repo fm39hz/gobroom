@@ -33,7 +33,7 @@ func (m *app) renderWorkspace() string {
 	}
 	if w.details {
 		m.detail.SetHeight(inner - 1)
-		return lipgloss.JoinVertical(lipgloss.Left, "Details · Esc returns to workspace", m.detail.View())
+		return lipgloss.JoinVertical(lipgloss.Left, ansi.Truncate(boldStyle.Render(w.subject)+muted.Render(" · Esc back"), max(20, m.detail.Width()), "…"), m.detail.View())
 	}
 	label := w.owner.title
 	if label == "" {
@@ -91,36 +91,31 @@ func (m *app) renderWorkspace() string {
 				summary = row.title
 			}
 			if summary != "" {
-				if w.physical != nil {
-					summary = strings.Replace(summary, " · efforts ", "\nefforts ", 1)
-					summary = strings.Replace(summary, " · context ", "\ncontext ", 1)
-				}
-				for _, line := range strings.Split(summary, "\n") {
-					header += "\n" + muted.Render(ansi.Truncate(line, width, "…"))
-				}
+				header += "\n" + muted.Render(ansi.Truncate(summary, width, "…"))
 			}
 		}
 	}
 	// Rows that depend on the cursor get a fixed space, so moving through a
 	// list never moves the list itself.
 	help = ansi.Wrap(help, width, "")
-	if w.physical != nil {
-		header = fitBlock(header, width, 5)
-		help = fitBlock(help, width, max(3, lipgloss.Height(help)))
-	} else if w.combo != nil {
+	if w.physical != nil || w.combo != nil {
 		header = fitBlock(header, width, 3)
 		help = fitBlock(help, width, max(3, lipgloss.Height(help)))
 	}
 	footer := strings.Join(append(notes, muted.Render(help)), "\n")
 	height := max(3, inner-lipgloss.Height(header)-lipgloss.Height(footer))
 	inMain := m.focus == focusMain
-	w.rows.SetDelegate(itemDelegate{selected: w.selected, checks: w.selectable(), summary: w.physical == nil && w.combo == nil, blurred: !inMain || w.column != 0})
-	w.candidates.SetDelegate(itemDelegate{selected: w.included, checks: true, blurred: !inMain || w.column != 1})
+	rowStyle := itemDelegate{selected: w.selected, checks: w.selectable(), summary: w.physical == nil && w.combo == nil, blurred: !inMain || w.column != 0}
+	candidateStyle := itemDelegate{selected: w.included, checks: true, blurred: !inMain || w.column != 1}
+	w.rows.SetDelegate(rowStyle)
+	w.candidates.SetDelegate(candidateStyle)
 	var body string
 	if w.leaf {
+		// The frame already carries the name; a header would only repeat it.
+		height = max(3, inner-lipgloss.Height(footer))
 		m.detail.SetHeight(height)
 		m.detail.SetContent(m.mainPreview(w.owner))
-		body = m.detail.View()
+		return strings.Join([]string{fitBlock(m.detail.View(), width, height), footer}, "\n")
 	} else if w.physical != nil || w.combo != nil {
 		left := max(12, width/2)
 		right := max(12, width-left)
@@ -138,62 +133,38 @@ func (m *app) renderWorkspace() string {
 		if width < splitColumnsWidth {
 			view := w.focusedList()
 			view.SetSize(max(6, width-4), max(2, height-2))
-			title := w.title
+			title, style := w.title, rowStyle
 			if w.column == 1 {
-				title = candidateTitle
+				title, style = candidateTitle, candidateStyle
 			}
-			body = frame(frameTitle(title+" · h/l switch", inMain), view.View(), listPosition(view), max(12, width-2), height, inMain)
+			body = frame(frameTitle(title+" · h/l switch", inMain), listView(view, style), listPosition(view), max(12, width-2), height, inMain)
 		} else {
 			body = lipgloss.JoinHorizontal(lipgloss.Top,
-				frame(frameTitle(w.title, inMain && w.column == 0), w.rows.View(), listPosition(&w.rows), left, height, inMain && w.column == 0),
-				frame(frameTitle(candidateTitle, inMain && w.column == 1), w.candidates.View(), listPosition(&w.candidates), right, height, inMain && w.column == 1),
+				frame(frameTitle(w.title, inMain && w.column == 0), listView(&w.rows, rowStyle), listPosition(&w.rows), left, height, inMain && w.column == 0),
+				frame(frameTitle(candidateTitle, inMain && w.column == 1), listView(&w.candidates, candidateStyle), listPosition(&w.candidates), right, height, inMain && w.column == 1),
 			)
 		}
 	} else if panel := m.signInPanel(width); panel != "" {
 		body = panel
 	} else {
 		w.rows.SetSize(max(10, width), max(1, height-1))
-		body = lipgloss.JoinVertical(lipgloss.Left, muted.Render(w.title), w.rows.View())
+		body = lipgloss.JoinVertical(lipgloss.Left, muted.Render(w.title), listView(&w.rows, rowStyle))
 	}
 	return strings.Join([]string{header, fitBlock(body, width, height), footer}, "\n")
 }
 
 func workspaceModelStatus(w *mainWorkspace) string {
-	if w.physical != nil {
-		visibility := "private"
-		if w.physical.Discoverable {
-			visibility = "exposed"
-		}
-		strategy := w.physical.Policy.Ref.ID
+	status := func(kind string, exposed bool, strategy string) string {
 		if strategy == "" {
-			strategy = "unspecified policy"
+			strategy = "no strategy set"
 		}
-		meaning := strategy
-		if strategy == "priority-fallback" {
-			meaning = "Account priority · lower first"
-		}
-		if strategy == "ordered-fallback" {
-			meaning += " (listed order)"
-		}
-		return "Physical · API: " + visibility + " · " + meaning
+		return join(kind, exposureText(exposed), strategyMeaning(strategy))
 	}
-	if w.combo != nil {
-		visibility := "private"
-		if w.combo.Discoverable {
-			visibility = "exposed"
-		}
-		strategy := w.combo.Strategy.Ref.ID
-		if strategy == "" {
-			strategy = "unspecified strategy"
-		}
-		meaning := strategy
-		switch strategy {
-		case "ordered-fallback":
-			meaning += " (listed order)"
-		case "weighted-fallback":
-			meaning += " (weights set relative share)"
-		}
-		return "Combo · API: " + visibility + " · " + meaning
+	switch {
+	case w.physical != nil:
+		return status("Physical", w.physical.Discoverable, w.physical.Policy.Ref.ID)
+	case w.combo != nil:
+		return status("Combo", w.combo.Discoverable, w.combo.Strategy.Ref.ID)
 	}
 	return ""
 }

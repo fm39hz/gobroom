@@ -196,7 +196,7 @@ func buildWorkspaceCatalog(owner entry, raw map[sectionID]json.RawMessage, provi
 			}
 			if member.Weight > 0 {
 				row.summary += fmt.Sprintf(" · weight %d", member.Weight)
-				row.detail += fmt.Sprintf("\nMember weight %d", member.Weight)
+				row.note("Weight", fmt.Sprint(member.Weight))
 			}
 			catalog.Rows = append(catalog.Rows, row)
 		}

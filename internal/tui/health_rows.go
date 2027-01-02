@@ -63,52 +63,51 @@ func healthEntry(id string, value control.RouteHealthView, providers []providerN
 	summary := string(value.State)
 	switch value.State {
 	case control.RouteCooldown:
-		summary += " until " + shortTime(reason.CooldownUntil) + " · " + string(reason.LastCause)
+		summary += " until " + shortTime(reason.CooldownUntil) + " · " + causeText(string(reason.LastCause))
 	case control.RouteInvalid, control.RouteRecovering:
-		summary += " · " + string(reason.LastCause)
+		summary += " · " + causeText(string(reason.LastCause))
 	}
 	if account != "" {
 		summary += " · " + account
 	}
 
-	var detail strings.Builder
-	line := func(label, text string) {
-		if text != "" {
-			fmt.Fprintf(&detail, "\n%-10s %s", label, text)
-		}
-	}
-	detail.WriteString("Route health\n")
-	line("Route", title)
-	line("Provider", providerLabel(value.ProviderNodeID, providers))
-	line("Account", account)
-	line("State", string(value.State)+" · "+routeStateMeaning(value.State))
+	r := newReport(string(value.State) + " · " + routeStateMeaning(value.State))
+	r.row("Provider", providerLabel(value.ProviderNodeID, providers))
+	r.row("Account", account)
 	if value.State == control.RouteCooldown {
-		line("Until", fullTime(reason.CooldownUntil))
+		r.row("Until", fullTime(reason.CooldownUntil))
 	}
-	line("Cause", string(reason.LastCause))
-	line("Applies to", string(reason.LastScope))
-	line("Failures", fmt.Sprintf("%d in a row · %d successes", reason.Failures, reason.Successes))
-	line("Attempt", fullTime(reason.LastAttempt))
-	line("Success", fullTime(reason.LastSuccess))
-	if reason.LastEvidence != "" {
-		line("Evidence", fmt.Sprintf("%s · confidence %.2f", reason.LastEvidence, reason.Confidence))
+	if value.State != control.RouteHealthy && value.State != control.RouteUntested {
+		r.row("Cause", causeText(string(reason.LastCause)))
+		r.row("Blocks", when(reason.LastScope != "", "the whole "+string(reason.LastScope)))
 	}
+	r.row("Failures", when(reason.Failures > 0, fmt.Sprintf("%d in a row", reason.Failures)))
+	r.row("Last tried", fullTime(reason.LastAttempt))
+	r.row("Last ok", when(!reason.LastSuccess.Equal(reason.LastAttempt), fullTime(reason.LastSuccess)))
 	if reason.LastError != "" {
-		detail.WriteString("\n\nLast error\n" + reason.LastError)
+		r.section("The provider said")
+		r.line(reason.LastError)
 	}
 	evidence := func(heading string, states []control.RouteHealth, name func(control.RouteHealth) string) {
-		if len(states) == 0 {
+		// One healthy lane says no more than the verdict above.
+		if len(states) == 0 || len(states) == 1 && evidenceStatus(states[0]) == "healthy" {
 			return
 		}
-		detail.WriteString("\n\n" + heading)
+		r.section(heading)
 		for _, state := range states {
-			fmt.Fprintf(&detail, "\n%s · %s · %s · %d failures", name(state), evidenceStatus(state), state.LastCause, state.Failures)
+			cause := ""
+			if status := evidenceStatus(state); status != "healthy" {
+				cause = causeText(string(state.LastCause))
+			}
+			r.line(join(name(state), evidenceStatus(state), cause))
 		}
 	}
-	evidence("Operation health", value.Operations, func(state control.RouteHealth) string { return state.OperationRef.Key() })
-	evidence("Authentication health (credential epoch)", value.Authentication, func(state control.RouteHealth) string { return string(state.LastScope) })
-	detail.WriteString("\n\nInternal route ID\n" + id)
-	return entry{key: id, title: title, summary: summary, detail: detail.String(), filterValue: title + " " + account + " " + string(value.State), payload: value}
+	evidence("Each operation", value.Operations, func(state control.RouteHealth) string { return state.OperationRef.Key() })
+	evidence("Sign-in", value.Authentication, func(state control.RouteHealth) string { return string(state.LastScope) })
+	r.ids("Route ID", id)
+	item := entry{key: id, title: title, summary: summary, filterValue: title + " " + account + " " + string(value.State), payload: value}
+	item.show(r)
+	return item
 }
 
 func evidenceStatus(state control.RouteHealth) string {

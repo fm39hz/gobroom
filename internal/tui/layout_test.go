@@ -91,7 +91,7 @@ func TestReadingScreensContainNoJSON(t *testing.T) {
 			t.Errorf("JSON on a reading screen:\n%s", detail)
 		}
 	}
-	if !strings.Contains(usage[0].detail, "chat.generate · openai · small context · tools") || !strings.Contains(usage[0].detail, "OpenRouter") {
+	if !strings.Contains(usage[0].detail, "intern · openai client · tools") || !strings.Contains(usage[0].detail, "OpenRouter") {
 		t.Errorf("usage detail lost information:\n%s", usage[0].detail)
 	}
 }

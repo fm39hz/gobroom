@@ -16,10 +16,10 @@ func TestLogRowsShowTheReason(t *testing.T) {
 	if err != nil || len(rows) != 2 {
 		t.Fatalf("rows=%+v err=%v", rows, err)
 	}
-	if rows[0].title != "route failed · orca/glm" || rows[0].summary != "prompt is too long" || !strings.Contains(rows[0].detail, "Upstream   400") {
+	if rows[0].title != "✗ orca/glm" || rows[0].summary != "request refused as invalid · prompt is too long" || !strings.Contains(rows[0].detail, "HTTP 400") {
 		t.Errorf("route row=%+v", rows[0])
 	}
-	if rows[1].title != "502 POST /v1/chat/completions" || rows[1].summary != "junior · orca/glm: prompt is too long" || !strings.Contains(rows[1].detail, "too long") {
+	if rows[1].title != "✗ junior" || rows[1].summary != "HTTP 502 · orca/glm: prompt is too long" || !strings.Contains(rows[1].detail, "too long") {
 		t.Errorf("request row=%+v", rows[1])
 	}
 }

@@ -86,13 +86,13 @@ func (m *app) showWorkspaceRoutes(result actionMsg) {
 			}
 		}
 		if item.Health.LastCause != "" {
-			lines = append(lines, fmt.Sprintf("Last failure · %s", item.Health.LastCause))
+			lines = append(lines, "Last outcome · "+causeText(string(item.Health.LastCause)))
 		}
 		if !item.Usable && !item.Health.CooldownUntil.IsZero() {
 			lines = append(lines, "Cooldown until "+item.Health.CooldownUntil.Local().Format("2006-01-02 15:04:05 MST"))
 		}
 	}
-	w.details = true
+	w.details, w.subject = true, "Live routes"
 	m.detail.SetContent(strings.Join(lines, "\n"))
 	m.detail.GotoTop()
 	m.status = "Live routes · Esc returns to the editor"

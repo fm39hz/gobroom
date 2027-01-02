@@ -86,6 +86,7 @@ type (
 	UsageDetailRecord        = store.UsageDetailRecord
 	UsageIssue               = kernel.UsageIssue
 	CompatibilityPlanSummary = kernel.CompatibilityPlanSummary
+	LossRecord               = kernel.LossRecord
 
 	NetworkConfig      = netpolicy.Config
 	NetworkProfile     = netpolicy.Profile
