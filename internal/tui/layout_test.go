@@ -32,8 +32,8 @@ func TestNavigationNeverMovesThePanes(t *testing.T) {
 		for index := range long {
 			long[index] = entry{key: fmt.Sprint(index), title: fmt.Sprintf("row-%d", index), detail: strings.Repeat("a long detail line that wraps\n", index)}
 		}
-		model.setPaneItems(model.contextIndex(3, 0), long)
-		model.setPaneItems(model.contextIndex(2, 0), []entry{{key: "p", title: "p", modelKind: "physical", payload: physicalModel{Name: "p", Enabled: true}}})
+		model.setPaneItems(model.contextIndex(2, 0), long)
+		model.setPaneItems(model.contextIndex(1, 0), []entry{{key: "p", title: "p", modelKind: "physical", payload: physicalModel{Name: "p", Enabled: true}}})
 		want := ""
 		for _, key := range "123456345" {
 			model.Update(tea.KeyPressMsg{Code: key, Text: string(key)})
@@ -99,7 +99,7 @@ func TestReadingScreensContainNoJSON(t *testing.T) {
 func TestReadingScreenScrollsToItsEnd(t *testing.T) {
 	model := newApp("/tmp/gobroom.sock")
 	model.Update(tea.WindowSizeMsg{Width: 120, Height: 24})
-	model.Update(tea.KeyPressMsg{Code: '4', Text: "4"})
+	model.Update(tea.KeyPressMsg{Code: '3', Text: "3"})
 	model.setPaneItems(model.activeContextIndex(), []entry{{key: "1", title: "usage", detail: strings.Repeat("line\n", 60) + "the end", payload: usageRecord{ID: 1}}})
 	model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	for range 80 {

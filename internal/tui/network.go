@@ -41,20 +41,6 @@ type networkResultMsg struct {
 	err          error
 }
 
-func (m *app) openNetworkPicker() tea.Cmd {
-	selected := m.selectedEntry()
-	if selected == nil {
-		m.status = "select a connection to assign a network profile"
-		return nil
-	}
-	value, ok := selected.payload.(connection)
-	if !ok || value.ID == "" {
-		m.status = "select a connection to assign a network profile"
-		return nil
-	}
-	return m.openNetworkPickerFor(value)
-}
-
 func (m *app) openNetworkPickerFor(value connection) tea.Cmd {
 	m.networkEpoch++
 	m.network = &networkPickerState{
@@ -162,7 +148,7 @@ func (m *app) handleNetworkResult(message networkResultMsg) tea.Cmd {
 	}
 	state.pending = false
 	if message.err != nil {
-		m.status = "safe network views unavailable · Esc returns; N retries"
+		m.status = "safe network views unavailable · Esc returns"
 		return nil
 	}
 	if message.assignments == nil {
@@ -342,7 +328,7 @@ func (m *app) renderNetworkPicker() string {
 	lines := []string{
 		boldStyle.Render("Network profile · " + state.connectionName + " (" + state.connectionID + ")"),
 		"Current assignment: " + current,
-		muted.Render("j/k navigate · / filter · Enter apply · d clear with confirmation · g quota groups · Esc return"),
+		"",
 		m.picker.View(),
 	}
 	if selected, ok := m.picker.SelectedItem().(entry); ok {

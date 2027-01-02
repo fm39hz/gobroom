@@ -63,7 +63,7 @@ func TestProvidersBlockOpensOneProviderAndReturns(t *testing.T) {
 	if model.focus != focusDashboard || len(model.active().items) != 1 || model.selectedEntry().key != "c2" {
 		t.Fatalf("Enter on Beta shows %#v", model.active().items)
 	}
-	if view := ansi.Strip(model.render()); !strings.Contains(view, "[2] Providers › Beta") || strings.Contains(view, "alpha-account") {
+	if view := ansi.Strip(model.render()); !strings.Contains(view, "[1] Providers › Beta") || strings.Contains(view, "alpha-account") {
 		t.Fatalf("opened provider is not shown:\n%s", view)
 	}
 	// A background refresh must not bring other providers' accounts in.
@@ -71,7 +71,7 @@ func TestProvidersBlockOpensOneProviderAndReturns(t *testing.T) {
 	if len(model.active().items) != 2 {
 		t.Fatalf("refresh shows %#v", model.active().items)
 	}
-	press(model, "c")
+	press(model, "a")
 	if model.form == nil || model.form.method != "connections.create" || model.form.inputs[formFieldIndex(model.form, "providerNodeId")].Value() != "p2" {
 		t.Fatal("c does not add a connection to the open provider")
 	}
@@ -109,7 +109,7 @@ func TestFailedRefreshNeverLeavesAnotherProvidersConnectionSelected(t *testing.T
 
 func TestMainPaneScrollsWithoutMovingTheLeft(t *testing.T) {
 	model := newPaneTestApp(t)
-	press(model, "4")
+	press(model, "3")
 	if model.View().MouseMode != tea.MouseModeCellMotion {
 		t.Fatal("the wheel is left to the terminal")
 	}
@@ -128,7 +128,7 @@ func TestMainPaneScrollsWithoutMovingTheLeft(t *testing.T) {
 	}
 	// Line 10 on the left is another block: that one scrolls, not the active.
 	wheel(5)
-	if model.selectedEntry().key != before || model.activePanel != 3 {
+	if model.selectedEntry().key != before || model.activePanel != int(dashboardRequests) {
 		t.Fatal("wheel over another block moved the active one")
 	}
 	press(model, "j")
@@ -140,7 +140,7 @@ func TestMainPaneScrollsWithoutMovingTheLeft(t *testing.T) {
 
 func TestClickFocusesTheRowUnderThePointer(t *testing.T) {
 	model := newPaneTestApp(t)
-	press(model, "4")
+	press(model, "3")
 	for y, row := range strings.Split(ansi.Strip(model.render()), "\n") {
 		if strings.Contains(row, "  Gamma") {
 			model.Update(tea.MouseClickMsg{X: 5, Y: y, Button: tea.MouseLeft})
@@ -171,7 +171,7 @@ func TestOnlyMarkableListsDrawBoxes(t *testing.T) {
 		}
 	}
 	model.setPaneItems(model.contextIndex(int(dashboardModels), physicalTab), []entry{{key: "glm", title: "glm", modelKind: "physical", payload: physicalModel{Name: "glm"}}})
-	press(model, "3")
+	press(model, "2")
 	press(model, "space")
 	if view := ansi.Strip(model.render()); !strings.Contains(view, "[x] glm") {
 		t.Fatalf("models cannot be marked:\n%s", view)

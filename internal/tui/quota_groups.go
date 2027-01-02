@@ -241,7 +241,7 @@ func (m *app) updateQuotaGroupKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	switch msg.String() {
-	case "n":
+	case "a":
 		m.beginQuotaGroupForm(nil)
 		return nil
 	case "e":
@@ -365,7 +365,7 @@ func (m *app) quotaGroupView() string {
 	}
 	if s.form != nil {
 		f := s.form
-		lines := []string{boldStyle.Render("Quota group · explicit shared budget assertion"), ""}
+		lines := []string{muted.Render("Accounts that share one budget at the provider."), ""}
 		for i, label := range []string{"ID", "Generation", "Budget window"} {
 			lines = append(lines, label+"  "+f.inputs[i].View())
 		}
@@ -393,13 +393,12 @@ func (m *app) quotaGroupView() string {
 			members.SetYOffset(max(0, len(f.preservedMembers)+f.memberCursor-members.Height()+1))
 		}
 		lines = append(lines, members.View())
-		lines = append(lines, "", muted.Render("Tab fields/members · Ctrl-S save · Esc cancel"))
 		return lipgloss.JoinVertical(lipgloss.Left, lines...)
 	}
 	if s.pending {
 		return "Loading contextual quota groups…"
 	}
-	return lipgloss.JoinVertical(lipgloss.Left, boldStyle.Render("Quota groups · "+m.network.connectionName), muted.Render("j/k move · / search · n create · e edit all members · d delete with confirmation · Esc back"), m.picker.View())
+	return m.picker.View()
 }
 
 func (m *app) confirmQuotaGroupDelete() tea.Cmd {

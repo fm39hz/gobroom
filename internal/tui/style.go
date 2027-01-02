@@ -100,10 +100,6 @@ func fitLine(row string, width int) string {
 	return row + strings.Repeat(" ", max(0, width-lipgloss.Width(row)))
 }
 
-func keyLine(keyName, description string) string {
-	return boldStyle.Render(keyName) + "  " + muted.Render(description)
-}
-
 // listTop is the first row on screen. Lists move by pages, but the last page is
 // filled up from the one before instead of leaving the pane half empty.
 func listTop(view *list.Model) int {

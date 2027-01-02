@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/fm39hz/gobroom/internal/control"
 	"github.com/fm39hz/gobroom/internal/store"
 )
 
@@ -110,6 +111,7 @@ func (d *Daemon) activateCredentialLocked(ctx context.Context, key store.Credent
 	if err != nil {
 		return activationView(a), err
 	}
+	d.events.publish(control.TopicSetup)
 	if !accepted {
 		return d.credentialActivationView(ctx, key), nil
 	}

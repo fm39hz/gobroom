@@ -66,10 +66,15 @@ func (m *app) handleEvent(message eventMsg) tea.Cmd {
 		m.status = "connected to the daemon · changes appear by themselves"
 	}
 	m.started, m.live = true, true
-	if len(message.event.Topics) == len(control.Topics) {
-		return tea.Batch(m.fetchAll(), m.listen(message.stream))
-	}
 	commands := []tea.Cmd{m.listen(message.stream)}
+	if slices.Contains(message.event.Topics, control.TopicSetup) {
+		// Kept for later when the sign-in is still being started or submitted.
+		m.setupChanged = true
+		commands = append(commands, m.setupPoll())
+	}
+	if len(message.event.Topics) == len(control.Topics) {
+		return tea.Batch(append(commands, m.fetchAll())...)
+	}
 	for _, item := range sections {
 		if item.topic == "" || !slices.Contains(message.event.Topics, item.topic) {
 			continue

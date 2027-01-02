@@ -62,8 +62,7 @@ func (m *app) beginPhysicalSplit() tea.Cmd {
 	form := buildForm("Split Physical · target identity", "physical_models.split.input", []fieldSpec{{key: "targetName", label: "Target Physical name", placeholder: "new-model-name"}, {key: "canonicalName", label: "Canonical name (optional)", placeholder: "leave blank to preserve identity"}}, nil)
 	form.extra["source"] = w.physical.Name
 	form.extra["routeIds"] = selected
-	m.form, m.mode = form, modeForm
+	m.openForm(form)
 	m.status = fmt.Sprintf("previewing a split of %s with %d selected source(s)", w.physical.Name, len(selected))
-	m.resize()
 	return nil
 }

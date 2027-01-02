@@ -194,8 +194,8 @@ func TestAcceptedUsageDetailDoesNotRenderInAnotherResourceWithSameKey(t *testing
 		keys    []rune
 		payload any
 	}{
-		{view: "quota", keys: []rune{']'}, payload: quotaSnapshot{}},
-		{view: "logs", keys: []rune{'5', ']'}, payload: logRecord{Message: "Public log entry"}},
+		{view: "quota", keys: []rune{'4', ']'}, payload: quotaSnapshot{}},
+		{view: "logs", keys: []rune{']'}, payload: logRecord{Message: "Public log entry"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.view, func(t *testing.T) {
@@ -253,10 +253,10 @@ func TestUsageDetailReplyIsRejectedAfterSelectionOrPaneChange(t *testing.T) {
 				}
 			} else {
 				_, _ = model.Update(tea.KeyPressMsg{Code: ']', Text: "]"})
-				if model.active().definition.view != "quota" {
+				if model.active().definition.view != "logs" {
 					t.Fatal("test did not leave the usage pane")
 				}
-				_ = model.setPaneItems(model.activeContextIndex(), []entry{{key: "17", title: "quota", detail: "Quota detail", payload: quotaSnapshot{}}})
+				_ = model.setPaneItems(model.activeContextIndex(), []entry{{key: "17", title: "log", detail: "Log detail", payload: logRecord{}}})
 			}
 			beforeView, beforePreview, beforeStatus := model.detail.View(), model.previewExtra, model.status
 			replyUsageCodec(t, pending, results, model, false, "WRONG_CONTEXT_PRIVATE_MARKER")
@@ -319,7 +319,7 @@ func beginUsageCodecRequest(t *testing.T, model *app, id string) tea.Cmd {
 	if selected := model.selectedEntry(); selected == nil || selected.key != id {
 		t.Fatalf("keyboard did not select usage row %s: %#v", id, selected)
 	}
-	_, command := model.Update(tea.KeyPressMsg{Code: 'd', Text: "d"})
+	_, command := model.Update(tea.KeyPressMsg{Code: 'v', Text: "v"})
 	if command != nil || model.mode != modeForm || model.form == nil {
 		t.Fatalf("d did not open usage detail options: mode=%v form=%#v", model.mode, model.form)
 	}

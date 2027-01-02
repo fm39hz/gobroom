@@ -1,7 +1,8 @@
 # TUI interaction and physical-first management
 
-Status: target interaction contract. This document describes the intended
-physical-first TUI, not a claim that every interaction is implemented today.
+Status: the layout, the keys, the popups and the draft rules below are
+implemented. The task chapters further down also describe intended behavior;
+the last section says what is still missing.
 For current implementation coverage and the disposition of earlier controls,
 see [TUI operations](TUI_OPERATIONS.md). Source-control mapping is recorded in
 the [UI task audit](reviews/2026-11-16-source-ui-task-mapping.md).
@@ -37,61 +38,80 @@ Requests ← effective Physical/Combo routing and constraints
 - **Request** is the evidence view for what was selected, attempted, constrained,
   and returned, including the relevant account/source and policy context.
 
-There is no root Discovered screen and no global Connections CRUD layer.
-Account management belongs to its Provider. Endpoint/access, Network, System,
-and Transforms remain available as contextual tasks or through the command
-palette; they do not consume permanent root frames.
+There is no global Connections layer: accounts belong to their Provider.
+Transforms and the extension catalog are tabs of System, and the network profile
+of an account is in the command menu; none of them has a block of its own.
 
-## Root workspaces and layout
-
-The left rail is compact and the main area is wide. The main area always owns
-the selected workspace's useful work surface, not a generic detail dump.
+## Blocks and layout
 
 ```text
-┌─ Workspaces ───────┐ ┌─ Main work area ─────────────────────────────────┐
-│ Status             │ │ Providers: account table / reconcile task         │
-│ Providers          │ │ Physical: source table / effective settings       │
-│ Physical           │ │ Combos: ordered members / policy / exposure       │
-│ Combos             │ │ Requests: request evidence / attempts / causes    │
-└────────────────────┘ └──────────────────────────────────────────────────┘
+╭─ [1] Providers ───────────╮ ╭─ [0] Main · model-a · ● unsaved draft ──────╮
+│ accounts of one provider  │ │ what the selected row is, and its editor    │
+╭─ [2] Models ──────────────╮ │                                             │
+│ Physical Combos Discovered│ │      ╭─ popup ─────────────────────╮        │
+╭─ [3] Requests ────────────╮ │      │ menu, form, picker, question│        │
+│ Requests Logs             │ │      ╰───────────────── its keys ──╯        │
+╭─ [4] System ──────────────╮ │                                             │
+│ Health Quota Daemon …     │ │                                             │
+╰───────────────────────────╯ ╰─────────────────────────────────────────────╯
+ what happened last
+ what can be done here · : menu · ? keys
 ```
 
-The five root workspaces are **Status** (compact daemon state), **Providers**,
-**Physical**, **Combos**, and **Requests**. Status stays compact and does not
-compete with the active task. Optional inspectors supplement the main work
-area. A Combo member picker appears only while adding members; it does not
-permanently split the ordered member table.
+Selecting a row on the left shows it in the main view. `Enter` goes in, `Esc`
+goes back. In Providers, `Enter` replaces the list with the accounts of that
+provider.
 
-Selecting an item in the left rail previews the corresponding real workspace
-rows in the main area. `Enter` focuses or drills into the selected work;
-`Esc` returns to the parent workspace/context. The Providers block opens on the
-provider list; `Enter` on a provider replaces that list with the provider's own
-connections, and `Esc` brings the providers back. Provider work opens its account
-table and task results; Physical work opens the source table; Combo work opens
-the ordered member table; Requests opens request evidence. Empty and loading
-states explain the next available action.
+Three rules carry the whole interface:
 
-## Navigation and editing grammar
+1. **One key, one meaning.** `internal/tui/actions.go` lists every action once.
+   The key handler, the footer, `?` and `:` are all made from that list, and a
+   test fails when a key gets a second meaning.
+2. **The left acts at once, the main view is a draft.** Everything changed in an
+   open model waits for `Ctrl+S`. The frame shows `● unsaved draft`, and leaving
+   asks first.
+3. **Questions are popups.** Menu, help, forms, pickers and confirmations open
+   above the panes, which stay where they are. A form the daemon refuses comes
+   back with the reason and everything that was typed.
 
-Bindings are focus-aware and visible in contextual help/footer text.
+## Keys
 
-| Key | Target behavior |
+| Key | Meaning |
 |---|---|
-| `Tab` / `Shift+Tab` | Move focus between left rail and main work area |
-| `h` / `l`, `1..5` | Choose root blocks only while navigation is focused |
-| `j` / `k` | Move rows in the focused list |
-| `[` / `]` | Move between named subviews inside the same workspace |
-| `Space` | Toggle stable multiselection in a supported list |
-| `Enter` | Focus or drill into the selected row/task |
-| `Esc` | Return one context; for dirty drafts, ask before discarding |
-| `/` | Search/filter the focused view |
-| `?` | Show actions and bindings for the focused context |
-| `:` | Open the command palette, including System tasks |
-| `v` | Open an optional inspector for the focused item |
-| `J` / `K`, `PgDn` / `PgUp`, `Ctrl+D` / `Ctrl+U` | While a left block has the focus: scroll the main area; the left cursor stays |
-| `,` / `.` | Previous / next page of the focused left block |
-| Mouse wheel / click | Scroll the pane under the pointer without moving focus / focus that pane and row |
-| `J` / `K` (main area) | Change explicit source/member order in an editable ordered table |
+| `Enter` / `Esc` | Open / back |
+| `1`–`4`, `0` | Go to a block / to the main view |
+| `h` / `l`, `Tab` | Previous / next block; columns of an open model |
+| `[` / `]` | Previous / next tab |
+| `j` / `k`, `gg` / `G`, `,` / `.` | Move / first and last row / page |
+| `J` / `K`, `PgDn` / `PgUp`, `Ctrl+D` / `Ctrl+U` | Scroll the main view; the left cursor stays |
+| `/`, then `n` / `N` | Search, then next / previous match |
+| `Space` | Mark a row; add or remove a candidate |
+| `a` | Add what this list holds |
+| `e` / `E` | Edit the row / the settings of what is open |
+| `d` | Delete or remove, always with a question when it is not a draft |
+| `c` | Create a model from the marked rows: routes → Physical, models → Combo |
+| `p` | Expose or hide a model |
+| `b` | Turn an account on or off |
+| `s` | Choose which models are shown, by task and cost |
+| `*` | Pin a model to the top |
+| `v` | Details; the full record of a request |
+| `x` | Explain the routes of a model |
+| `t` | Test an account, a route or a model |
+| `i` | Import models |
+| `D` / `O` | Sign in / cancel the sign-in |
+| `f`, `+` / `-`, `Ctrl+J` / `Ctrl+K` | In an open model: fidelity, weight, order |
+| `A`, `C` | Candidates: add all shown, matching or all |
+| `Ctrl+S` | Save the draft or the form |
+| `r` / `R` | Read this view again / update models and leaderboards from outside |
+| `z` | Zoom: normal, half, full |
+| `:` / `?` / `q` | Command menu / keys / quit |
+
+`:` lists what applies to the selected row and runs it by name. Rare actions are
+only there: split a Physical model, network profile, try a model or an
+operation, and a custom model ID from the account list. A key that does nothing
+here says so in the status line.
+
+Mouse wheel and click act on the pane under the pointer.
 
 A `[ ]` box is drawn only in lists whose rows `Space` can mark: models, model
 members and candidates, an account's routes, and the multi-choice pickers. Other
@@ -111,12 +131,12 @@ Every one is built with `report` in `internal/tui/report.go`:
 
 Usage has one row per client request. Its attempts share an invocation and are
 listed in order, each failed one with its normalized cause. Compatibility is
-mentioned only when a provider did not get the request as it was written; `d`
+mentioned only when a provider did not get the request as it was written; `v`
 opens the complete stored record. List rows carry only what tells them apart.
 The last page of a list is filled up from the page before.
 
 Selection remains attached to stable row identities across filtering and
-refresh. Filtering changes visibility only. `J/K` changes persisted order only
+refresh. Filtering changes visibility only. `Ctrl+J`/`Ctrl+K` change the order only
 inside a draft and the new order is committed with that draft. Text fields and
 forms own their input: while editing, ordinary text and navigation characters
 are not interpreted as workspace shortcuts.
@@ -201,6 +221,9 @@ is on screen. Requests, health, quota, logs and models therefore update without
 a key. An update keeps the cursor, the filter and the status line. When the
 daemon goes away the rows stay and the TUI reconnects by itself.
 
+A sign-in works the same way: the daemon announces each step, and the TUI reads
+it then instead of asking every second.
+
 ## Physical workspace
 
 Physical is a first-class root workspace. Its main table shows model identity,
@@ -227,8 +250,8 @@ Combos are named manual role configurations. The main work area shows the
 ordered member table, policy, and exposure state together. The member table
 uses the available width. `a` opens a candidate picker only when adding a
 member; candidates are canonical Physical/Combo identities, with source names
-available as search context. `Space` selects supported rows, `J/K` changes
-member order, and `e` edits Combo metadata. Policy, membership, ordering, and
+available as search context. `Space` selects supported rows, `Ctrl+J`/`Ctrl+K`
+change member order, and `e` edits Combo metadata. Policy, membership, ordering, and
 exposure edits are a draft committed by `Ctrl+S`; dirty `Esc` prompts before
 discard. Reconciliation leaves all Combo fields untouched.
 
@@ -262,18 +285,12 @@ Transforms remain optional typed configuration under System or selected scope;
 they are not a permanent root panel. System includes daemon configuration,
 backup/lifecycle, logging, and local TUI preferences as supported.
 
-## Current behavior versus target
+## Still missing
 
-The existing implementation has provider, connection, Discovered, Physical,
-and Combo navigation concepts, model forms, task handlers, and historical
-acceptance coverage. Those facts do not establish that the new task-oriented
-interaction is implemented or usable. In particular, the current root tabs,
-per-model catalog import/grouping flow, permanently split candidate editor,
-and key semantics are not this target contract. Read
-[TUI_OPERATIONS.md](TUI_OPERATIONS.md) for the operation-by-operation status
-and historical test boundaries.
+- Candidates stay beside the members of an open model instead of appearing only
+  while adding.
+- Discovered is still a tab of Models, because routes without a Physical model
+  have no other place yet.
+- Endpoint access, client keys, backup and daemon settings are CLI only.
 
-Historical accepted tests remain evidence for the behavior they tested at the
-time, such as setup, discovery/import, Physical/Combo editing, exposure, or
-request serving. They are historical evidence, not normative requirements to
-retain old tabs, user-mediated catalog curation, or old keybindings.
+[TUI_OPERATIONS.md](TUI_OPERATIONS.md) has the status operation by operation.

@@ -19,8 +19,6 @@ func (m *app) layout() frameLayout {
 	width := max(1, m.width)
 	half := m.screenMode == 1 && width >= 70
 	switch {
-	case m.mode != modeBrowse && m.mode != modeModelChoice && m.network == nil:
-		return frameLayout{right: width}
 	case m.screenMode == 2 || width < 90 && !half:
 		if m.focus == focusMain {
 			return frameLayout{right: width}
@@ -88,7 +86,7 @@ func (m *app) scrollMainKey(name string) bool {
 }
 
 func (m *app) mainPosition() string {
-	if m.mode != modeBrowse || m.lastError != "" {
+	if m.lastError != "" {
 		return ""
 	}
 	if m.mainIsText() {
@@ -134,9 +132,6 @@ func (m *app) overMain(mouse tea.Mouse) bool {
 
 // mouseWheel scrolls the pane under the pointer. Focus never moves.
 func (m *app) mouseWheel(mouse tea.Mouse) {
-	if m.mode == modeModelChoice {
-		return
-	}
 	lines := wheelStep
 	switch mouse.Button {
 	case tea.MouseWheelDown:
@@ -145,11 +140,12 @@ func (m *app) mouseWheel(mouse tea.Mouse) {
 	default:
 		return
 	}
-	if m.overMain(mouse) {
-		m.wheelMain(mouse.X-m.layout().left-2, lines)
+	if m.mode != modeBrowse {
+		m.wheelPopup(lines)
 		return
 	}
-	if m.mode != modeBrowse {
+	if m.overMain(mouse) {
+		m.wheelMain(mouse.X-m.layout().left-2, lines)
 		return
 	}
 	block, _ := m.dashboardHit(mouse.Y)
@@ -163,18 +159,22 @@ func (m *app) mouseWheel(mouse tea.Mouse) {
 }
 
 func (m *app) wheelMain(column, lines int) {
-	switch m.mode {
-	case modeBrowse:
-		w, inner := m.workspace, m.detail.Width()
-		if !m.mainIsText() && (w.physical != nil || w.combo != nil) && inner >= splitColumnsWidth {
-			view := &w.rows
-			if column >= inner/2 {
-				view = &w.candidates
-			}
-			scrollList(view, lines)
-			return
+	w, inner := m.workspace, m.detail.Width()
+	if !m.mainIsText() && (w.physical != nil || w.combo != nil) && inner >= splitColumnsWidth {
+		view := &w.rows
+		if column >= inner/2 {
+			view = &w.candidates
 		}
-		m.scrollMain(lines)
+		scrollList(view, lines)
+		return
+	}
+	m.scrollMain(lines)
+}
+
+func (m *app) wheelPopup(lines int) {
+	switch m.mode {
+	case modeHelp:
+		m.scrollHelp(lines)
 	case modeSourcePicker:
 		scrollList(&m.picker, lines)
 	case modeStrategyPicker:
@@ -205,13 +205,9 @@ func (m *app) mouseClick(mouse tea.Mouse) {
 		return
 	}
 	if m.focus == focusMain {
-		for w := m.workspace; w != nil; w = w.parent {
-			if w.dirty || w.busy || w.splitDraft != nil {
-				m.status = "unsaved changes in the main pane · Ctrl+S saves · Esc discards"
-				return
-			}
+		if !m.leaveForBlock(block) {
+			return
 		}
-		m.fenceWorkspaceInput()
 	} else {
 		settleFilter(&m.active().list)
 	}

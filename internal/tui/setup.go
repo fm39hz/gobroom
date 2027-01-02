@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
@@ -72,13 +73,25 @@ func (m *app) invokeSetup(method string, params map[string]any) tea.Cmd {
 	}
 }
 
+const setupCheckPause = 15 * time.Second
+
+// setupPoll reads the open sign-in again when there may be news.
 func (m *app) setupPoll() tea.Cmd {
 	if m.setupSessionID == "" || m.setupSubmitting || m.setupCancelPending {
 		return nil
 	}
 	m.setupPollID++
 	epoch, id, pollID := m.setupEpoch, m.setupSessionID, m.setupPollID
-	return tea.Tick(time.Second, func(time.Time) tea.Msg { return setupPollTick{epoch: epoch, sessionID: id, pollID: pollID} })
+	// The daemon announces progress. Reading now and then covers a lost event;
+	// without the stream it is the only way to notice.
+	pause := time.Second
+	if m.live {
+		pause = setupCheckPause
+	}
+	if m.setupChanged {
+		m.setupChanged, pause = false, 0
+	}
+	return tea.Tick(pause, func(time.Time) tea.Msg { return setupPollTick{epoch: epoch, sessionID: id, pollID: pollID} })
 }
 
 func (m *app) setupBindingCurrent(binding *setupFormBinding) bool {
@@ -178,9 +191,8 @@ func (m *app) handleSetupForm(message setupFormMsg) tea.Cmd {
 		m.status = "registered setup schema cannot be edited; D retries"
 		return m.setupPoll()
 	}
-	m.form, m.mode = message.form, modeForm
+	m.openForm(message.form)
 	m.status = fmt.Sprintf("connection setup input · revision %d · values hidden", message.revision)
-	m.resize()
 	return m.setupPoll()
 }
 
@@ -242,6 +254,10 @@ func (m *app) handleSetupResult(message setupResultMsg) tea.Cmd {
 		m.syncDetail()
 		if message.method == control.AuthSetupAdvance.Name() || message.method == control.AuthSetupCancel.Name() {
 			return m.invokeSetup(control.AuthSetupGet.Name(), map[string]any{"sessionId": m.setupSessionID})
+		}
+		var failure *control.Error
+		if message.method == control.AuthSetupGet.Name() && !(errors.As(message.err, &failure) && failure.Code == control.CodeNotFound) {
+			return m.setupPoll() // the sign-in goes on without this answer
 		}
 		return nil
 	}

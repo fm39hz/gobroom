@@ -28,12 +28,13 @@ const (
 	TopicQuota      Topic = "quota"
 	TopicUsage      Topic = "usage"
 	TopicLogs       Topic = "logs"
+	TopicSetup      Topic = "setup" // a sign-in or its activation moved on
 )
 
 // Topics lists every topic.
 var Topics = []Topic{
 	TopicStatus, TopicProviders, TopicModels, TopicPhysical, TopicCombos, TopicStandings,
-	TopicTransforms, TopicHealth, TopicQuota, TopicUsage, TopicLogs,
+	TopicTransforms, TopicHealth, TopicQuota, TopicUsage, TopicLogs, TopicSetup,
 }
 
 // Event says which parts of the state changed since the previous event of the

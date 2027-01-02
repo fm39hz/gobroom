@@ -168,6 +168,9 @@ func (m *app) updateModelChoiceKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "tab", "shift+tab", "[", "]", "h", "l", "left", "right":
 		m.choosing.cost = !m.choosing.cost
 		return nil
+	case "R":
+		m.status = "downloading leaderboards…"
+		return m.refreshStandings()
 	case "j", "down":
 		step = 1
 	case "k", "up":
@@ -231,7 +234,7 @@ func choiceRow(text string, current bool, width int) string {
 func (m *app) taskChoices(width int) []string {
 	s := m.standings
 	if !s.ranked() {
-		return []string{"No scores yet. Close this and press R to download the", "public leaderboards."}
+		return []string{"No scores yet. Press R to download the public leaderboards."}
 	}
 	chosen := s.need()
 	rows := []string{muted.Render(fitLine(fmt.Sprintf("  %-26s %5s   %s", "What are they for?", "rated", "best shown"), width))}

@@ -45,7 +45,7 @@ func TestTaskAndCostAreChosenSeparatelyInOnePopup(t *testing.T) {
 
 	pressKeys(m, "s")
 	plain := ansi.Strip(m.View().Content)
-	if !strings.Contains(plain, "› Code") || !strings.Contains(plain, "Writing") || !strings.Contains(plain, "[2] Providers") {
+	if !strings.Contains(plain, "› Code") || !strings.Contains(plain, "Writing") || !strings.Contains(plain, "[1] Providers") {
 		t.Errorf("the popup does not lie over the lists:\n%s", plain)
 	}
 	pressKeys(m, "j")

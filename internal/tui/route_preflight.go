@@ -37,14 +37,13 @@ func (m *app) openWorkspacePreflight() tea.Cmd {
 	if w == nil {
 		return nil
 	}
-	m.form = buildForm("Route preflight · "+w.owner.publicName, "routes.preflight.input", []fieldSpec{
+	form := buildForm("Route preflight · "+w.owner.publicName, "routes.preflight.input", []fieldSpec{
 		{key: "minimumContextTokens", label: "Minimum context tokens", placeholder: "optional"},
 		{key: "effort", label: "Exact reasoning effort", placeholder: "optional, e.g. high"},
 		{key: "outputTokens", label: "Reserved output tokens", placeholder: "optional"},
 	}, nil)
-	m.form.extra["preflightBinding"] = preflightBinding{workspace: w, base: string(w.base), epoch: w.epoch}
-	m.mode = modeForm
-	m.resize()
+	form.extra["preflightBinding"] = preflightBinding{workspace: w, base: string(w.base), epoch: w.epoch}
+	m.openForm(form)
 	m.status = "Check a sample chat request against live routes"
 	return nil
 }

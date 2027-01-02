@@ -58,7 +58,7 @@ gobroom connections update --id CONNECTION_ID --billing free_models
 ## Signing in and adding sources in the TUI
 
 Accounts that still need a first sign-in are marked `not signed in`. Select one
-under Connections and press `D`: the panel shows the sign-in page, `o` opens it
+inside its provider and press `D`: the panel shows the sign-in page, `o` opens it
 in a browser and `y` copies its address. With a loopback callback GoBroom
 finishes by itself after approval; press `D` again only to paste the callback
 address by hand, for example when the browser runs on another machine.
@@ -269,7 +269,8 @@ and optional `--artifacts-file files.json`. The latter is a strict JSON array:
 ```
 
 Use the exact roles from the registered operation's artifact ports. In the
-Connections TUI, `P` exposes the same manifest as the `artifactFiles` field.
+TUI, "try an operation" in the `:` menu of an account has the same manifest as
+the `artifactFiles` field.
 Paths belong to the frontend machine: the daemon receives streamed bytes,
 not local paths or base64. MIME can be inferred from the filename; specify it
 explicitly when inference would be ambiguous. Either input may use stdin (`-`),
@@ -361,7 +362,7 @@ gobroom usage detail 123
 gobroom usage detail 123 --include-private --include-raw
 ```
 
-In the TUI Usage view, `d` opens disclosure options; selecting an event alone
+In the TUI Requests list, `v` opens disclosure options; selecting an event alone
 does not fetch details. Both frontends escape terminal controls and omit detail
 output exceeding their 64 KiB display budget rather than truncating JSON.
 

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/fm39hz/gobroom/internal/control"
 	"github.com/fm39hz/gobroom/internal/netpolicy"
 	"github.com/fm39hz/gobroom/internal/provider"
 	"github.com/fm39hz/gobroom/internal/store"
@@ -400,6 +401,7 @@ func (d *Daemon) releaseSetupCall(id string) {
 		sessions.byID[id] = current
 	}
 	sessions.mu.Unlock()
+	d.events.publish(control.TopicSetup)
 	d.authWG.Done()
 }
 
@@ -465,6 +467,7 @@ func (d *Daemon) finishSetupAuthorization(id, status, message string) bool {
 	}
 	sessions.mu.Unlock()
 	d.releaseAuthorizationCallbacks(callbackOwner)
+	d.events.publish(control.TopicSetup)
 	return true
 }
 

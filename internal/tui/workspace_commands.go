@@ -5,10 +5,9 @@ import (
 	"fmt"
 	"strings"
 
-	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
 	"github.com/fm39hz/gobroom/internal/control"
-	"github.com/fm39hz/gobroom/internal/extensions"
 )
 
 func (w *mainWorkspace) modelID() string {
@@ -102,8 +101,6 @@ type workspaceCommandMsg struct {
 	base      string
 	epoch     uint64
 	workspace *mainWorkspace
-	mode      appMode
-	form      *formState
 	result    actionMsg
 }
 
@@ -114,44 +111,65 @@ func (m *app) scopeWorkspaceCommand(cmd tea.Cmd, w *mainWorkspace) tea.Cmd {
 	if cmd == nil || m.focus != focusMain || w == nil {
 		return cmd
 	}
-	mode, form := m.mode, m.form
 	base, epoch := string(w.base), w.epoch
 	return func() tea.Msg {
 		message := cmd()
 		if result, ok := message.(actionMsg); ok {
-			return workspaceCommandMsg{workspace: w, mode: mode, form: form, result: result, base: base, epoch: epoch}
+			return workspaceCommandMsg{workspace: w, result: result, base: base, epoch: epoch}
 		}
 		return message
 	}
 }
 
-func (m *app) workspaceHelp() []key.Binding {
-	w := m.workspace
-	bindings := []key.Binding{
-		key.NewBinding(key.WithKeys("j/k"), key.WithHelp("j/k", "rows")),
-		key.NewBinding(key.WithKeys("enter/esc"), key.WithHelp("enter/esc", "drill/back")),
-		key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "filter focused list")),
+// formResultMsg is the daemon's answer to a submitted form. It carries the form,
+// so an answer never touches another one that was opened meanwhile.
+type formResultMsg struct {
+	form      *formState
+	workspace *mainWorkspace // where it was sent from; nil for the left lists
+	result    actionMsg
+}
+
+func (m *app) submitForm(params map[string]any) tea.Cmd {
+	message := formResultMsg{form: m.form}
+	if m.focus == focusMain {
+		message.workspace = m.workspace
 	}
-	if w.physical != nil || w.combo != nil {
-		bindings = append(bindings, key.NewBinding(key.WithKeys("x", "X"), key.WithHelp("x/X", "routes/check request")))
-		bindings = append(bindings, key.NewBinding(key.WithKeys("h/l"), key.WithHelp("h/l", "members/candidates")), key.NewBinding(key.WithKeys("space/d/J/K"), key.WithHelp("space/d/J/K", "select/add/remove/order")), key.NewBinding(key.WithKeys("ctrl+s"), key.WithHelp("ctrl+s", "save draft")))
+	send := m.invoke(m.form.method, params)
+	m.form, m.mode = nil, modeBrowse
+	m.pendingStrategyPicker, m.loading, m.status = false, true, "saving…"
+	return func() tea.Msg {
+		message.result, _ = send().(actionMsg)
+		return message
 	}
-	switch w.owner.payload.(type) {
-	case providerNode:
-		bindings = append(bindings, key.NewBinding(key.WithKeys("n/e/t/N/b"), key.WithHelp("n/e/t/N/b", "new/edit/test/network/enable account")))
-	case connection:
-		bindings = append(bindings, key.NewBinding(key.WithKeys("D"), key.WithHelp("D", "sign in")), key.NewBinding(key.WithKeys("i"), key.WithHelp("i", "import models")), key.NewBinding(key.WithKeys("t"), key.WithHelp("t", "test")), key.NewBinding(key.WithKeys("m/T/O/N/f/b"), key.WithHelp("m/T/O/N/f/b", "custom/probe/cancel/network/Physical/enable")))
-	case discoveredRoute:
-		bindings = append(bindings, key.NewBinding(key.WithKeys("T/f"), key.WithHelp("T/f", "probe account/create Physical")))
-	case physicalModel:
-		bindings = append(bindings, key.NewBinding(key.WithKeys("C"), key.WithHelp("C", "matching/all routes")))
-		bindings = append(bindings, key.NewBinding(key.WithKeys("f/p/s"), key.WithHelp("f/p/s", "fidelity/exposure/split selected sources")))
-	case comboModel:
-		bindings = append(bindings, key.NewBinding(key.WithKeys("+/-/p"), key.WithHelp("+/-/p", "weight/exposure")))
-	case usageRecord:
-		bindings = append(bindings, key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "usage detail options")))
-	case extensions.Descriptor:
-		bindings = append(bindings, key.NewBinding(key.WithKeys("n"), key.WithHelp("n", "create binding")))
+}
+
+func (m *app) handleFormResult(message formResultMsg) tea.Cmd {
+	m.loading = false
+	if err := message.result.err; err != nil {
+		// Nothing typed is lost: the form comes back with the reason.
+		message.form.problem = err.Error()
+		m.refusedForms = append(m.refusedForms, message.form)
+		m.status = "not accepted: " + err.Error()
+		m.reopenRefusedForm()
+		return nil
 	}
-	return append(bindings, key.NewBinding(key.WithKeys("e/E/v"), key.WithHelp("e/E/v", "row/owner metadata/details")))
+	if message.workspace != nil && message.workspace != m.workspace {
+		m.status = doneText(message.result.method)
+		return m.refreshAfter(message.result.method)
+	}
+	_, cmd := m.Update(message.result)
+	return cmd
+}
+
+// reopenRefusedForm waits until nothing else is being typed or answered.
+func (m *app) reopenRefusedForm() {
+	if len(m.refusedForms) == 0 || m.mode != modeBrowse || m.network != nil || m.active().list.FilterState() == list.Filtering {
+		return
+	}
+	if w := m.workspace; m.focus == focusMain && w != nil && (w.leaving || w.focusedList().FilterState() == list.Filtering) {
+		return
+	}
+	form := m.refusedForms[0]
+	m.refusedForms = m.refusedForms[1:]
+	m.openForm(form)
 }

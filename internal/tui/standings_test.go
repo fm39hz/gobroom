@@ -28,7 +28,7 @@ func rankedApp(t *testing.T) *app {
 		m.Update(fetchMsg{section: section, result: json.RawMessage(`[]`)})
 	}
 	m.Update(fetchMsg{section: sectionPhysical, result: json.RawMessage(physicalFixture)})
-	m.Update(tea.KeyPressMsg{Code: '3', Text: "3"})
+	m.Update(tea.KeyPressMsg{Code: '2', Text: "2"})
 	return m
 }
 
@@ -63,7 +63,7 @@ func TestPhysicalListFollowsTheRankingOfTheChosenNeed(t *testing.T) {
 		t.Fatalf("unranked list: %s", got)
 	}
 	pressKeys(m, "s", "tab")
-	if view := m.View().Content; !strings.Contains(view, "press R to download") {
+	if view := m.View().Content; !strings.Contains(view, "Press R to download") {
 		t.Errorf("the popup does not say how to get scores:\n%s", view)
 	}
 	pressKeys(m, "esc")

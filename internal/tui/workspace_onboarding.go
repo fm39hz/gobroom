@@ -33,9 +33,7 @@ func (m *app) groupWorkspaceRoutes() {
 			return
 		}
 	}
-	m.form = m.physicalGroupingForm(routes, refs)
-	m.mode = modeForm
-	m.resize()
+	m.openForm(m.physicalGroupingForm(routes, refs))
 }
 
 // GUI navigation revokes only auto-open/input authority. The daemon's auth
@@ -46,21 +44,6 @@ func (m *app) fenceWorkspaceInput() {
 	m.setupAutoOpenRevoked = true
 	m.pendingSetupInput = false
 	m.setupInputNonce++
-}
-
-func (m *app) cancelWorkspaceSetup() tea.Cmd {
-	w := m.workspace
-	account, ok := w.owner.payload.(connection)
-	if !ok {
-		if row := w.selectedEntry(); row != nil {
-			account, ok = row.payload.(connection)
-		}
-	}
-	if !ok {
-		w.err = "select an account before cancelling setup"
-		return nil
-	}
-	return m.cancelSetupForAccount(account)
 }
 
 func (m *app) cancelSetupForAccount(account connection) tea.Cmd {
@@ -77,32 +60,20 @@ func (m *app) cancelSetupForAccount(account connection) tea.Cmd {
 
 func (m *app) probeWorkspaceRoute() {
 	w := m.workspace
-	var account connection
-	var model string
-	switch owner := w.owner.payload.(type) {
-	case connection:
-		account = owner
-		if row := w.selectedEntry(); row != nil {
-			if route, ok := row.payload.(discoveredRoute); ok {
-				model = route.ExternalID
-			}
-		}
-	case discoveredRoute:
-		model = owner.ExternalID
-		if row := w.selectedEntry(); row != nil {
-			account, _ = row.payload.(connection)
-		}
+	route, ok := w.owner.payload.(discoveredRoute)
+	if row := w.selectedEntry(); !ok && row != nil {
+		route, _ = row.payload.(discoveredRoute)
 	}
-	if account.ID == "" {
-		w.err = "enter a source and select an exact account before probing"
+	account, ok := w.account()
+	if !ok {
+		w.err = "select an account first"
 		return
 	}
-	m.form = newInferenceTestForm(account.ID)
-	if index := formFieldIndex(m.form, "modelId"); index >= 0 {
-		m.form.inputs[index].SetValue(model)
+	form := newInferenceTestForm(account.ID)
+	if index := formFieldIndex(form, "modelId"); index >= 0 {
+		form.inputs[index].SetValue(route.ExternalID)
 	}
-	m.mode = modeForm
-	m.resize()
+	m.openForm(form)
 }
 
 func (m *app) startWorkspaceSetup() tea.Cmd {

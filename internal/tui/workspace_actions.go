@@ -8,7 +8,6 @@ import (
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
 	"github.com/fm39hz/gobroom/internal/control"
-	"github.com/fm39hz/gobroom/internal/extensions"
 )
 
 func (m *app) saveWorkspace() tea.Cmd {
@@ -137,7 +136,7 @@ func (m *app) showListDetails() {
 
 func (m *app) leaveWorkspace() tea.Cmd {
 	w := m.workspace
-	if w != nil && w.dirty {
+	if w != nil && (w.dirty || w.splitDraft != nil) {
 		w.leaving = true
 		return nil
 	}
@@ -165,19 +164,31 @@ func (m *app) updateWorkspaceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if w.leaving {
 		switch k {
 		case "n", "esc":
-			w.leaving = false
-			w.quitAfterLeave = false
+			w.leaving, w.quitAfterLeave = false, false
+		case "ctrl+s":
+			w.leaving, w.quitAfterLeave = false, false
+			return m, m.saveWorkspace()
 		case "y", "Y":
 			quit := w.quitAfterLeave
-			parent := w.parent
-			owner := w.owner
-			m.workspace = m.newWorkspace(owner, parent)
+			if w.splitDraft != nil {
+				m.workspace = w.parent
+				m.status = "split draft discarded; source unchanged"
+				m.resize()
+			} else {
+				m.workspace = m.newWorkspace(w.owner, w.parent)
+			}
 			if quit {
-				return m, tea.Quit
+				return m, m.quit() // a parent can hold a draft too
+			}
+			if w.splitDraft != nil {
+				return m, nil
 			}
 			return m, m.leaveWorkspace()
 		}
 		return m, nil
+	}
+	if k == "ctrl+c" {
+		return m, tea.Quit
 	}
 	if w.details {
 		if k == "esc" || k == "v" {
@@ -188,23 +199,16 @@ func (m *app) updateWorkspaceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
+		if cmd, ok := m.runKey(k); ok {
+			return m, cmd
+		}
+		if keyMeanings[k] != "" {
+			m.unknownKey(k)
+			return m, nil
+		}
 		updated, cmd := m.detail.Update(msg)
 		m.detail = updated
 		return m, cmd
-	}
-	if w.leaf {
-		switch k {
-		case "j", "k", "up", "down", "pgup", "pgdown", "ctrl+d", "ctrl+u":
-			updated, cmd := m.detail.Update(msg)
-			m.detail = updated
-			return m, cmd
-		case "g", "home":
-			m.detail.GotoTop()
-			return m, nil
-		case "G", "end":
-			m.detail.GotoBottom()
-			return m, nil
-		}
 	}
 	view := w.focusedList()
 	if view.FilterState() == list.Filtering {
@@ -213,236 +217,116 @@ func (m *app) updateWorkspaceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	switch k {
 	case "esc":
-		if w.splitDraft != nil {
-			m.workspace = w.parent
-			m.status = "split draft discarded; source unchanged"
-			m.resize()
-			return m, nil
-		}
 		return m, m.leaveWorkspace()
-	case "q":
-		for current := w; current != nil; current = current.parent {
-			if current.busy {
-				w.err = "a save is still pending; wait before quitting"
-				return m, nil
-			}
-			if current.dirty {
-				w.leaving = true
-				w.quitAfterLeave = true
-				return m, nil
-			}
-		}
-		return m, tea.Quit
-	case "ctrl+c":
-		return m, tea.Quit
-	case "h", "left":
+	case "h", "left", "shift+tab":
 		w.column = 0
 		return m, nil
-	case "l", "right":
+	case "l", "right", "tab":
 		if w.physical != nil || w.combo != nil {
 			w.column = 1
 		}
 		return m, nil
-	case "v":
-		row := w.selectedEntry()
-		if row == nil {
-			row = &w.owner
+	case "n", "N":
+		if !nextMatch(view, k == "N") {
+			m.status = "n and N walk through the matches of / · a adds"
 		}
-		m.showDetails(*row)
 		return m, nil
-	case "enter":
-		if w.leaf {
-			return m, nil
-		}
-		row := w.selectedEntry()
-		if row == nil {
-			return m, nil
-		}
-		if _, missing := row.payload.(workspaceMissingReference); missing {
-			w.err = "reference unavailable; cannot navigate"
-			return m, nil
-		}
-		depth := 0
-		for current := w; current != nil; current = current.parent {
-			depth++
-		}
-		if depth >= 16 {
-			w.err = "maximum context depth reached"
-			return m, nil
-		}
-		m.fenceWorkspaceInput()
-		m.workspace = m.newWorkspace(*row, w)
-		m.resize()
-		return m, nil
-	case "E":
-		return m, m.editWorkspaceOwner()
-	case "ctrl+s":
-		return m, m.saveWorkspace()
-	case "s":
-		if w.physical != nil {
-			return m, m.beginPhysicalSplit()
-		}
-	case "p":
-		if w.busy || w.conflict || w.unavailable {
-			w.err = "workspace is saving, changed or unavailable; reload/discard before editing"
-			return m, nil
-		}
-		if w.physical != nil {
-			w.physical.Discoverable = !w.physical.Discoverable
-			w.dirty = true
-			m.status = "exposure staged with workspace edits; Ctrl-S commits, Esc discards"
-			return m, nil
-		}
-		if w.combo != nil {
-			w.combo.Discoverable = !w.combo.Discoverable
-			w.dirty = true
-			m.status = "exposure staged with workspace edits; Ctrl-S commits, Esc discards"
-			return m, nil
-		}
 	case "o", "y":
 		if cmd := m.signInKey(k); cmd != nil {
 			return m, cmd
 		}
-	case "C":
-		if w.physical != nil {
-			w.showAllCandidates = !w.showAllCandidates
-			m.buildWorkspace(w)
-			return m, nil
-		}
-	case "X":
-		if w.physical != nil || w.combo != nil {
-			return m, m.openWorkspacePreflight()
-		}
-	case "x":
-		if w.physical != nil || w.combo != nil {
-			return m, m.explainWorkspaceRoutes()
-		}
-	case "r":
-		return m, m.refreshWorkspace()
-	case "?":
-		m.mode = modeHelp
+	}
+	if block := dashboardPaneForKey(k); block >= 0 {
+		m.leaveForBlock(block)
 		return m, nil
 	}
-	if w.busy || w.conflict || w.unavailable {
-		w.err = "workspace is saving, changed or unavailable; reload/discard before editing"
+	if m.scrollMainKey(k) {
 		return m, nil
-	}
-	if k == "a" && (w.physical != nil || w.combo != nil) {
-		return m, m.searchWorkspaceCandidates()
-	}
-	if k == "A" && w.column == 1 && w.combo != nil {
-		m.addVisibleWorkspaceCandidates()
-		return m, nil
-	}
-	if w.leaf {
-		switch value := w.owner.payload.(type) {
-		case usageRecord:
-			if k == "d" {
-				m.form = newUsageDetailForm(value.ID)
-				m.mode = modeForm
-				m.resize()
-				return m, nil
-			}
-		case extensions.Descriptor:
-			if k == "n" {
-				m.form = newTransformBindingForm(value, m.raw[sectionExtensionCatalog], nil)
-				m.mode = modeForm
-				m.resize()
-				return m, nil
-			}
-		}
 	}
 	if msg.Key().Code == tea.KeySpace {
-		row := w.selectedEntry()
-		if row == nil || !w.selectable() {
-			return m, nil
-		}
-		if w.column == 1 && (w.physical != nil || w.combo != nil) {
-			m.toggleWorkspaceMember(*row)
-			return m, nil
-		}
-		if w.selected[row.key] {
-			delete(w.selected, row.key)
-		} else {
-			w.selected[row.key] = true
+		return m, m.runAction(action{draft: true, run: do((*app).markWorkspaceRow)})
+	}
+	if cmd, ok := m.runKey(k); ok {
+		return m, cmd
+	}
+	if w.leaf {
+		switch k {
+		case "j", "k", "up", "down":
+			updated, cmd := m.detail.Update(msg)
+			m.detail = updated
+			return m, cmd
+		case "g", "home":
+			m.detail.GotoTop()
+		case "G", "end":
+			m.detail.GotoBottom()
+		default:
+			m.unknownKey(k)
 		}
 		return m, nil
 	}
-	switch k {
-	case "J", "K":
-		m.moveWorkspaceMember(k == "J")
+	if !listKey(k) {
+		m.unknownKey(k)
 		return m, nil
-	case "d":
-		if w.column == 0 && (w.physical != nil || w.combo != nil) {
-			m.removeWorkspaceMembers()
-			return m, nil
-		}
-	case "+", "=", "-":
-		m.weightWorkspaceMember(k != "-")
-		return m, nil
-	case "f":
-		if w.physical != nil && w.column == 0 {
-			m.cycleWorkspaceFidelity()
-			return m, nil
-		}
-		m.groupWorkspaceRoutes()
-		return m, nil
-	case "e":
-		return m, m.editWorkspaceEntry()
-	case "b":
-		account, ok := w.owner.payload.(connection)
-		if !ok {
-			if row := w.selectedEntry(); row != nil {
-				account, ok = row.payload.(connection)
-			}
-		}
-		if ok {
-			return m, m.beginWorkspaceMutation(w, control.ConnectionsUpdate.Name(), map[string]any{"id": account.ID, "enabled": !account.Enabled})
-		}
-	case "n", "c":
-		if _, ok := w.owner.payload.(providerNode); ok {
-			return m, m.createWorkspaceConnection()
-		}
-	case "i":
-		if owner, ok := w.owner.payload.(connection); ok {
-			return m, m.previewConnectionModels(owner)
-		}
-	case "N":
-		if owner, ok := w.owner.payload.(connection); ok {
-			return m, m.openNetworkPickerFor(owner)
-		}
-		if row := w.selectedEntry(); row != nil {
-			if owner, ok := row.payload.(connection); ok {
-				return m, m.openNetworkPickerFor(owner)
-			}
-		}
-	case "T":
-		m.probeWorkspaceRoute()
-		return m, nil
-	case "D":
-		return m, m.startWorkspaceSetup()
-	case "O":
-		return m, m.cancelWorkspaceSetup()
-	case "m":
-		if owner, ok := w.owner.payload.(connection); ok {
-			m.form = newCustomModelForm(owner.ProviderNodeID, []string{owner.ID}, nil)
-			m.mode = modeForm
-			m.resize()
-			return m, nil
-		}
-	case "t":
-		if value, ok := w.owner.payload.(connection); ok {
-			return m, m.testConnection(value)
-		}
-		if row := w.selectedEntry(); row != nil {
-			if value, ok := row.payload.(connection); ok {
-				return m, m.testConnection(value)
-			}
-		}
 	}
 	updated, cmd := updateSearchList(*view, msg)
 	*view = updated
 	return m, cmd
+}
+
+// markWorkspaceRow marks a row for an action, or adds and removes a candidate.
+func (m *app) markWorkspaceRow() {
+	w := m.workspace
+	row := w.selectedEntry()
+	switch {
+	case row == nil || !w.selectable():
+	case w.column == 1:
+		m.toggleWorkspaceMember(*row)
+	case w.selected[row.key]:
+		delete(w.selected, row.key)
+	default:
+		w.selected[row.key] = true
+	}
+}
+
+// leaveForBlock goes from the main view to a left block, unless that would lose
+// a draft.
+func (m *app) leaveForBlock(block int) bool {
+	for w := m.workspace; w != nil; w = w.parent {
+		if w.dirty || w.busy || w.splitDraft != nil {
+			m.status = "unsaved changes in the main pane · Ctrl+S saves · Esc discards"
+			return false
+		}
+	}
+	m.fenceWorkspaceInput()
+	m.focusPanel(block)
+	return true
+}
+
+// drill opens the selected row inside the current one.
+func (m *app) drill() {
+	w := m.workspace
+	if w.leaf {
+		return
+	}
+	row := w.selectedEntry()
+	if row == nil {
+		return
+	}
+	if _, missing := row.payload.(workspaceMissingReference); missing {
+		w.err = "reference unavailable; cannot navigate"
+		return
+	}
+	depth := 0
+	for current := w; current != nil; current = current.parent {
+		depth++
+	}
+	if depth >= 16 {
+		w.err = "maximum context depth reached"
+		return
+	}
+	m.fenceWorkspaceInput()
+	m.workspace = m.newWorkspace(*row, w)
+	m.resize()
 }
 
 func (m *app) editWorkspaceOwner() tea.Cmd {
@@ -486,16 +370,27 @@ func (m *app) editWorkspaceEntry() tea.Cmd {
 
 func (m *app) openEntryForm(row entry) tea.Cmd {
 	section := sectionID(-1)
-	switch row.payload.(type) {
+	switch value := row.payload.(type) {
 	case control.TransformBinding:
-		value := row.payload.(control.TransformBinding)
 		descriptor, ok := findTransformDescriptor(m.raw[sectionExtensionCatalog], value.TransformRef)
 		if !ok {
+			m.status = "transform descriptor unavailable; refresh catalog"
 			return nil
 		}
-		m.form = newTransformBindingForm(descriptor, m.raw[sectionExtensionCatalog], &value)
-		m.mode = modeForm
-		m.resize()
+		m.openForm(newTransformBindingForm(descriptor, m.raw[sectionExtensionCatalog], &value))
+		return nil
+	case discoveredRoute:
+		if value.Kind != "custom" {
+			m.status = "the provider lists this model; only IDs you added can be edited"
+			return nil
+		}
+		assigned := make([]string, 0)
+		for _, item := range value.ConnectionAvailability {
+			if item.Status == "assigned" {
+				assigned = append(assigned, item.ConnectionID)
+			}
+		}
+		m.openForm(newCustomModelForm(value.ProviderNodeID, assigned, &catalogModel{ID: value.ID, NodeID: value.ProviderNodeID, Kind: value.Kind, ExternalID: value.ExternalID, DisplayName: value.DisplayName, Profile: value.Profile, Limits: value.Limits, ConnectionIDs: assigned}))
 		return nil
 	case connection:
 		section = sectionConnections
@@ -505,15 +400,12 @@ func (m *app) openEntryForm(row entry) tea.Cmd {
 		section = sectionPhysical
 	case comboModel:
 		section = sectionComboModels
-	default:
-		m.status = "this row has no metadata editor"
+	}
+	if section < 0 {
+		m.openForm(nil)
 		return nil
 	}
-	m.form = newResourceForm(int(section), &row, "")
-	if m.form != nil {
-		m.mode = modeForm
-		m.resize()
-	}
+	m.openForm(newResourceForm(int(section), &row, ""))
 	return nil
 }
 
@@ -522,9 +414,7 @@ func (m *app) createWorkspaceConnection() tea.Cmd {
 	if !ok {
 		return nil
 	}
-	m.form = newConnectionFormWithMetadata(owner, m.providerCatalog)
-	m.mode = modeForm
-	m.resize()
+	m.openForm(newConnectionFormWithMetadata(owner, m.providerCatalog))
 	return nil
 }
 

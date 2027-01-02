@@ -15,6 +15,7 @@ import (
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/fm39hz/gobroom/internal/api"
 	"github.com/fm39hz/gobroom/internal/daemon"
 	"github.com/fm39hz/gobroom/internal/discovery"
@@ -137,10 +138,10 @@ func TestTransformCatalogDrivesTypedBindingForm(t *testing.T) {
 	model := newApp("/tmp/gobroom.sock")
 	model.width, model.height = 120, 35
 	model.activePanel = len(dashboardPanes) - 1
-	model.activeTabs[model.activePanel] = 1
+	model.activeTabs[model.activePanel] = len(dashboardPanes[model.activePanel].tabs) - 1
 	model.raw[sectionExtensionCatalog] = catalogJSON
 	model.setPaneItems(model.activeContextIndex(), entries)
-	_, _ = model.updateFocusedAction(tea.KeyPressMsg{Code: 'n', Text: "n"})
+	_, _ = model.updateFocusedAction(tea.KeyPressMsg{Code: 'a', Text: "a"})
 	if model.mode != modeForm || model.form == nil || model.form.method != "transform_bindings.upsert" {
 		t.Fatalf("catalog n did not open transform binding form: mode=%v form=%#v status=%q", model.mode, model.form, model.status)
 	}
@@ -163,7 +164,7 @@ func TestTransformCatalogDrivesTypedBindingForm(t *testing.T) {
 	model.mode = modeBrowse
 	model.form = nil
 	model.focus = focusMain
-	_, _ = model.updateKey(tea.KeyPressMsg{Code: 'n', Text: "n"})
+	_, _ = model.updateKey(tea.KeyPressMsg{Code: 'a', Text: "a"})
 	if model.mode != modeForm || model.form == nil || model.form.method != "transform_bindings.upsert" || model.focus != focusMain {
 		t.Fatalf("inspector n did not preserve focus while opening binding form: mode=%v focus=%v form=%#v", model.mode, model.focus, model.form)
 	}
@@ -264,6 +265,7 @@ func TestTUISetupCancellationUsesGenericSession(t *testing.T) {
 	model := newApp("/tmp/gobroom.sock")
 	model.setupSessionID = "setup-session"
 	model.setupView.ConnectionID = "account-a"
+	model.activeTabs[dashboardConnections] = connectionsTab
 	model.setPaneItems(model.activeContextIndex(), []entry{{key: "account-a", payload: connection{ID: "account-a", Enabled: true}}})
 	updated, command := model.updateKey(tea.KeyPressMsg{Code: 'O', Text: "O"})
 	model = updated.(*app)
@@ -455,14 +457,15 @@ func TestDashboardRendersDistinctLazyGitStyleFramesAndAltScreen(t *testing.T) {
 	for _, width := range []int{140, 100, 70} {
 		model := newApp("/tmp/gobroom.sock")
 		model.width, model.height = width, 40
-		model.activePanel = int(dashboardStatus)
+		model.activePanel = int(dashboardSystem)
 		model.status = "ready"
 		model.resize()
 		view := model.View()
 		if !view.AltScreen {
 			t.Fatalf("width %d: view did not request the alternate screen", width)
 		}
-		if !strings.Contains(view.Content, "[1] Status") || !strings.Contains(view.Content, "[2] Providers") || !strings.Contains(view.Content, "[3] Models") {
+		content := ansi.Strip(view.Content)
+		if !strings.Contains(content, "[1] Providers") || !strings.Contains(content, "[2] Models") || !strings.Contains(content, "[3] Requests") || !strings.Contains(content, "[4] System") {
 			t.Fatalf("width %d: dashboard panes are not independently titled:\n%s", width, view.Content)
 		}
 		if width == 140 && (!strings.Contains(view.Content, "Discovered") || !strings.Contains(view.Content, "Physical") || !strings.Contains(view.Content, "Combos")) {
@@ -545,12 +548,12 @@ func TestScreenModesFollowNormalHalfFullProgression(t *testing.T) {
 	model.resize()
 	model.screenMode = 1
 	half := model.View().Content
-	if !strings.Contains(half, "[2] Providers") || !strings.Contains(half, "[0] Main") {
+	if !strings.Contains(half, "[1] Providers") || !strings.Contains(half, "[0] Main") {
 		t.Fatalf("half mode must retain active side and main contexts:\n%s", half)
 	}
 	model.screenMode = 2
 	fullSide := model.View().Content
-	if !strings.Contains(fullSide, "[2] Providers") || strings.Contains(fullSide, "[1] Status") {
+	if !strings.Contains(fullSide, "[1] Providers") || strings.Contains(fullSide, "[2] Models") {
 		t.Fatalf("full side mode must show only the active block:\n%s", fullSide)
 	}
 	model.focus = focusMain
@@ -699,7 +702,7 @@ func TestComboWorkspacePreservesOrderAndSupportsExplicitMemberReorder(t *testing
 	// execution order. Explicit J moves alpha after tau.
 	w.column = 0
 	w.rows.Select(1)
-	_, _ = model.Update(tea.KeyPressMsg{Code: 'J', Text: "J"})
+	_, _ = model.Update(tea.KeyPressMsg{Code: 'j', Mod: tea.ModCtrl})
 	want = []modelReference{{Kind: "physical", ID: "omega", Weight: 4}, {Kind: "physical", ID: "tau", Weight: 1}, {Kind: "physical", ID: "alpha", Weight: 1}}
 	if got := w.combo.Members; !equalModelReferences(got, want) {
 		t.Fatalf("explicit member reorder got %#v want %#v", got, want)
@@ -924,11 +927,12 @@ func TestComboEditorSaveAndExposureReachOpenAIModelsProjection(t *testing.T) {
 		sectionComboModels: json.RawMessage(`[{"name":"junior","members":[{"kind":"physical","id":"qwen-3.7-max","weight":3}],"strategy":{"ref":{"kind":"strategy","id":"weighted-fallback","contractVersion":1}},"enabled":true}]`),
 	}
 	model.setPaneItems(model.activeContextIndex(), []entry{{key: "junior", title: "junior", modelRef: "junior", modelKind: "combo", payload: comboModel{Name: "junior", Members: []modelReference{{Kind: "physical", ID: "qwen-3.7-max", Weight: 3}}, Strategy: strategySpec{Ref: kernel.StrategyRef("weighted-fallback", 1)}, Enabled: true}}})
-	updated, cmd := model.Update(tea.KeyPressMsg{Code: 'm', Text: "m"})
+	updated, cmd := model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	model = updated.(*app)
 	if cmd != nil || model.mode != modeBrowse || model.workspace == nil {
 		t.Fatal("opening Combo editor unexpectedly called daemon")
 	}
+	model.Update(tea.KeyPressMsg{Code: 'l', Text: "l"})
 	model.workspace.candidates.Select(0) // glm-5.3, displayed once as a canonical candidate
 	_, _ = model.Update(tea.KeyPressMsg{Code: tea.KeySpace})
 	_, save := model.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
@@ -1057,7 +1061,7 @@ func TestDiscoveredPhysicalComboOnboardingPublishesThroughModelsAPI(t *testing.T
 	}
 	model.raw = map[sectionID]json.RawMessage{sectionDiscovered: rawRoutes, sectionPhysical: json.RawMessage(`[]`), sectionComboModels: json.RawMessage(`[]`)}
 	model.setPaneItems(model.activeContextIndex(), []entry{{key: routes[0].ID, title: "xkiro/" + routes[0].ExternalID, payload: routes[0]}})
-	_, _ = model.Update(tea.KeyPressMsg{Code: 'f', Text: "f"})
+	_, _ = model.Update(tea.KeyPressMsg{Code: 'c', Text: "c"})
 	if model.form == nil || model.form.method != "physical_models.upsert" || len(model.form.typedSources) != 2 {
 		t.Fatalf("Discovered→Physical review did not preload equivalent routes: %#v", model.form)
 	}
@@ -1440,7 +1444,7 @@ func TestConnectionModelListToPublicComboOnboardingEndToEnd(t *testing.T) {
 		{"OCG", "ocg", "ocg-test-key"},
 	} {
 		model.activeTabs[dashboardConnections] = 0
-		_, createProvider := model.Update(tea.KeyPressMsg{Code: 'n', Text: "n"})
+		_, createProvider := model.Update(tea.KeyPressMsg{Code: 'a', Text: "a"})
 		if createProvider != nil || model.form == nil || model.form.method != "providers.create" {
 			t.Fatalf("new-provider action did not open editor: mode=%v form=%#v", model.mode, model.form)
 		}
@@ -1463,7 +1467,8 @@ func TestConnectionModelListToPublicComboOnboardingEndToEnd(t *testing.T) {
 			t.Fatalf("created provider %q missing from Providers pane: %#v", item.prefix, model.active().items)
 		}
 		model.active().list.Select(providerIndex)
-		_, createConnection := model.Update(tea.KeyPressMsg{Code: 'c', Text: "c"})
+		_, _ = model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+		_, createConnection := model.Update(tea.KeyPressMsg{Code: 'a', Text: "a"})
 		if createConnection != nil || model.form == nil || model.form.method != "connections.create" {
 			t.Fatalf("selected provider did not open connection form: mode=%v form=%#v", model.mode, model.form)
 		}
@@ -1474,6 +1479,8 @@ func TestConnectionModelListToPublicComboOnboardingEndToEnd(t *testing.T) {
 		run(item.prefix+" connection creation", saveConnection)
 	}
 	model.activeTabs[dashboardConnections] = 1
+	model.openProvider = providerNode{} // the accounts of every provider
+	model.rebuildDashboardPane(model.activeContextIndex())
 	selectConnection := func(prefix string) connection {
 		t.Helper()
 		var nodeID string
@@ -1515,7 +1522,7 @@ func TestConnectionModelListToPublicComboOnboardingEndToEnd(t *testing.T) {
 	model.activePanel = int(dashboardModels)
 	model.activeTabs[dashboardModels] = discoveredTab
 	model.active().list.Select(0)
-	_, group := model.Update(tea.KeyPressMsg{Code: 'f', Text: "f"})
+	_, group := model.Update(tea.KeyPressMsg{Code: 'c', Text: "c"})
 	if group != nil || model.form == nil || model.form.method != "physical_models.upsert" || len(model.form.typedSources) != 2 {
 		method, sourceCount := "", 0
 		if model.form != nil {
@@ -1892,11 +1899,11 @@ func TestComboFormOpensSearchableStrategyCatalogAndAppliesSchemaDefaults(t *test
 	for _, width := range []int{140, 88, 60} {
 		model.width = width
 		model.resize()
-		view := model.render()
+		view := ansi.Strip(model.render())
 		if got := lipgloss.Width(view); got > width {
 			t.Fatalf("strategy picker width %d rendered %d cells", width, got)
 		}
-		if !strings.Contains(view, "Strategy catalog") || !strings.Contains(view, "Primitive contract") {
+		if !strings.Contains(view, "╭─ Strategy ─") || !strings.Contains(view, "enter select") {
 			t.Fatalf("strategy picker omitted catalog/contract panes at width %d:\n%s", width, view)
 		}
 	}
@@ -2026,7 +2033,7 @@ func TestDiscoveredGroupingSuggestsEquivalentRoutesFromWholeCatalog(t *testing.T
 	}
 	model.raw = map[sectionID]json.RawMessage{sectionDiscovered: rawRoutes}
 	model.setPaneItems(model.activeContextIndex(), []entry{{key: routes[0].ID, title: "xkiro/qwen/qwen3.7-max:free", payload: routes[0]}})
-	_, _ = model.Update(tea.KeyPressMsg{Code: 'f', Text: "f"})
+	_, _ = model.Update(tea.KeyPressMsg{Code: 'c', Text: "c"})
 	if model.mode != modeForm || model.form == nil {
 		t.Fatalf("f should open a reviewed Physical draft, mode=%v form=%#v", model.mode, model.form)
 	}
@@ -2059,7 +2066,7 @@ func TestDiscoveredBulkGroupingMergesMatchingPhysicalSourcesForReview(t *testing
 	_, _ = model.Update(tea.KeyPressMsg{Code: tea.KeySpace})
 	_, _ = model.Update(tea.KeyPressMsg{Code: 'j', Text: "j"})
 	_, _ = model.Update(tea.KeyPressMsg{Code: tea.KeySpace})
-	_, _ = model.Update(tea.KeyPressMsg{Code: 'f', Text: "f"})
+	_, _ = model.Update(tea.KeyPressMsg{Code: 'c', Text: "c"})
 	if model.mode != modeForm || model.form == nil {
 		t.Fatalf("bulk grouping did not open review form: mode=%v form=%#v status=%s", model.mode, model.form, model.status)
 	}
@@ -2101,8 +2108,9 @@ func TestConnectionCustomModelAssignmentPickerScopesAndSerializesConnections(t *
 		t.Fatal(err)
 	}
 	model.raw = map[sectionID]json.RawMessage{sectionConnections: encodedConnections}
+	model.activeTabs[dashboardConnections] = connectionsTab
 	model.setPaneItems(model.activeContextIndex(), []entry{{key: "conn-a", title: "Account A", payload: connections[0]}})
-	_, _ = model.updateFocusedAction(tea.KeyPressMsg{Code: 'm', Text: "m"})
+	runMenu(model, "new custom model")
 	if model.form == nil || model.form.method != "custom_models.upsert" || !reflect.DeepEqual(model.form.typedConnectionIDs, []string{"conn-a"}) {
 		t.Fatalf("connection action did not scope custom model to selected account: %#v", model.form)
 	}
@@ -2138,9 +2146,10 @@ func TestConnectionInferenceProbeFormPinsExactConnectionAndModel(t *testing.T) {
 	model := newApp("/tmp/gobroom.sock")
 	model.width, model.height = 120, 32
 	model.activePanel = int(dashboardConnections)
+	model.activeTabs[dashboardConnections] = connectionsTab
 	selected := connection{ID: "conn-probe", ProviderNodeID: "node", Name: "probe account", CredentialType: "api_key", Enabled: true}
 	model.setPaneItems(model.activeContextIndex(), []entry{{key: selected.ID, title: selected.Name, payload: selected}})
-	_, _ = model.updateFocusedAction(tea.KeyPressMsg{Code: 'T', Text: "T"})
+	runMenu(model, "try a model")
 	if model.form == nil || model.form.method != "connections.test_inference" {
 		t.Fatalf("T did not open the inference probe form: %#v", model.form)
 	}
@@ -2176,7 +2185,7 @@ func TestOperationProbeFormBindsOnlyDeclaredNonChatOperations(t *testing.T) {
 	model.activePanel = int(dashboardConnections)
 	model.activeTabs[dashboardConnections] = 1
 	model.setPaneItems(model.activeContextIndex(), []entry{{key: "conn-a", title: "account", payload: connection{ID: "conn-a", ProviderNodeID: "node-a", Enabled: true}}})
-	updated, command := model.Update(tea.KeyPressMsg{Code: 'P', Text: "P"})
+	updated, command := tea.Model(model), runMenu(model, "try an operation")
 	model = updated.(*app)
 	if command != nil || model.form == nil || model.form.method != "connections.test_operation" {
 		t.Fatalf("P did not open operation probe form: command=%v form=%#v", command, model.form)

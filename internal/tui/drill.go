@@ -59,8 +59,6 @@ func (m *app) addConnectionHere() bool {
 	if !ok || !m.insideProvider() {
 		return false
 	}
-	m.form = newConnectionFormWithMetadata(node, m.providerCatalog)
-	m.mode = modeForm
-	m.resize()
+	m.openForm(newConnectionFormWithMetadata(node, m.providerCatalog))
 	return true
 }

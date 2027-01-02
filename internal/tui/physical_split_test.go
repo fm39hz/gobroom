@@ -51,7 +51,7 @@ func TestPhysicalSplitKeyPreviewCommitAndCancel(t *testing.T) {
 	}
 	defer server.Close()
 	m.ipcPath = socket
-	m.Update(tea.KeyPressMsg{Code: 's', Text: "s"})
+	runMenu(m, "split")
 	if m.form == nil || m.form.method != "physical_models.split.input" {
 		t.Fatal("s did not open split identity form")
 	}
@@ -73,10 +73,14 @@ func TestPhysicalSplitKeyPreviewCommitAndCancel(t *testing.T) {
 		t.Fatal("target draft lost source evidence")
 	}
 	m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
-	if m.workspace.physical.Name != "source" {
-		t.Fatal("Esc did not discard split and return to source")
+	if !m.workspace.leaving || m.workspace.physical.Name != "target" {
+		t.Fatal("Esc dropped the split without asking")
 	}
-	m.Update(tea.KeyPressMsg{Code: 's', Text: "s"})
+	press(m, "y")
+	if m.workspace.physical.Name != "source" {
+		t.Fatal("y did not discard split and return to source")
+	}
+	runMenu(m, "split")
 	m.form.inputs[0].SetValue("target")
 	_, cmd = m.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 	message = cmd()
@@ -100,12 +104,12 @@ func TestPhysicalSplitKeyPreviewCommitAndCancel(t *testing.T) {
 func TestPhysicalSplitRejectsDirtySourceAndDetachedReplies(t *testing.T) {
 	m := splitFixture(t)
 	m.workspace.dirty = true
-	m.Update(tea.KeyPressMsg{Code: 's', Text: "s"})
+	runMenu(m, "split")
 	if m.form != nil || m.workspace.err == "" {
 		t.Fatal("dirty source was not rejected")
 	}
 	m.workspace.dirty = false
-	m.Update(tea.KeyPressMsg{Code: 's', Text: "s"})
+	runMenu(m, "split")
 	form, owner := m.form, m.workspace
 	preview := physicalSplitPreviewMsg{workspace: owner, form: form, source: *owner.physical, result: json.RawMessage(`{}`)}
 	other := m.newWorkspace(entry{key: "other", title: "other", payload: physicalModel{Name: "other"}}, nil)
@@ -153,7 +157,7 @@ func TestPhysicalSplitFilteredSelectionKeepsExactReviewedSources(t *testing.T) {
 	if len(w.rows.VisibleItems()) != 1 {
 		t.Fatalf("test did not filter: query=%q state=%v visible=%d rows=%d all=%d", w.rows.FilterValue(), w.rows.FilterState(), len(w.rows.VisibleItems()), len(w.rows.Items()), len(w.items))
 	}
-	_, _ = m.Update(tea.KeyPressMsg{Code: 's', Text: "s"})
+	runMenu(m, "split")
 	if m.form == nil {
 		t.Fatal("filtered split did not open preview form")
 	}
@@ -176,7 +180,7 @@ func TestPhysicalSplitFilteredSelectionKeepsExactReviewedSources(t *testing.T) {
 func splitReviewFixture(t *testing.T) *app {
 	t.Helper()
 	m := splitFixture(t)
-	_, _ = m.Update(tea.KeyPressMsg{Code: 's', Text: "s"})
+	runMenu(m, "split")
 	w, form := m.workspace, m.form
 	target := *w.physical
 	target.Name = "target"

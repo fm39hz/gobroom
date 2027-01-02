@@ -24,6 +24,7 @@ type fieldSpec struct {
 
 type formState struct {
 	title, method      string
+	problem            string // why it was not accepted
 	fields             []fieldSpec
 	inputs             []textinput.Model
 	active             int
@@ -568,10 +569,10 @@ func (f *formState) Update(msg tea.Msg) (*formState, tea.Cmd, bool, map[string]a
 				case "d", "x":
 					f.removeMember()
 					return f, nil, false, nil, nil
-				case "K", "shift+k":
+				case "ctrl+k":
 					f.moveMember(-1)
 					return f, nil, false, nil, nil
-				case "J", "shift+j":
+				case "ctrl+j":
 					f.moveMember(1)
 					return f, nil, false, nil, nil
 				case "j", "down":

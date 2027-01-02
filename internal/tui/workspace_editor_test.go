@@ -12,7 +12,7 @@ import (
 func TestWorkspaceSettingsJoinMemberDraft(t *testing.T) {
 	m := workspaceFixture(t)
 	m.focusWorkspace()
-	m.Update(tea.KeyPressMsg{Code: 'J', Text: "J"})
+	m.Update(tea.KeyPressMsg{Code: 'j', Mod: tea.ModCtrl})
 	m.Update(tea.KeyPressMsg{Code: 'E', Text: "E"})
 	if m.form == nil {
 		t.Fatal("settings unavailable with pending member edits")
@@ -39,7 +39,7 @@ func TestWorkspaceRouteExplanationIsScopedAndReadable(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("exposed model must allow route inspection")
 	}
-	reply := workspaceCommandMsg{workspace: w, mode: m.mode, result: actionMsg{method: "routes.explain", result: json.RawMessage(`[{"rank":1,"route":{"DisplayPrefix":"vendor","ExternalModel":"model-a"},"usable":false,"reason":"blocked by health/quota"}]`)}}
+	reply := workspaceCommandMsg{workspace: w, result: actionMsg{method: "routes.explain", result: json.RawMessage(`[{"rank":1,"route":{"DisplayPrefix":"vendor","ExternalModel":"model-a"},"usable":false,"reason":"blocked by health/quota"}]`)}}
 	w.dirty = true
 	m.Update(reply)
 	if w.details {

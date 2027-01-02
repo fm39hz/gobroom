@@ -82,7 +82,7 @@ func TestWorkspaceLateAuthorizationAdvanceCannotReopenRevokedInput(t *testing.T)
 func TestWorkspaceQuitChecksUnsavedParents(t *testing.T) {
 	m := workspaceFixture(t)
 	m.focusWorkspace()
-	m.Update(tea.KeyPressMsg{Code: 'J', Text: "J"})
+	m.Update(tea.KeyPressMsg{Code: 'j', Mod: tea.ModCtrl})
 	m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if m.workspace.dirty || m.workspace.parent == nil || !m.workspace.parent.dirty {
 		t.Fatal("bad dirty parent fixture")
@@ -92,7 +92,7 @@ func TestWorkspaceQuitChecksUnsavedParents(t *testing.T) {
 		t.Fatal("quit discarded a dirty parent without confirmation")
 	}
 	m.Update(tea.KeyPressMsg{Code: 'n', Text: "n"})
-	if m.workspace.quitAfterLeave || !m.workspace.parent.dirty {
+	if m.workspace.quitAfterLeave || !m.workspace.dirty {
 		t.Fatal("declining quit retained exit authority or discarded parent")
 	}
 }
@@ -101,6 +101,7 @@ func TestSidebarAuthorizationAlsoRespectsSelectedAccount(t *testing.T) {
 	for _, action := range []rune{'D', 'O'} {
 		t.Run(string(action), func(t *testing.T) {
 			m := newApp("/tmp/auth-scope.sock")
+			m.activeTabs[dashboardConnections] = connectionsTab
 			m.setPaneItems(m.activeContextIndex(), []entry{{key: "account-b", payload: connection{ID: "account-b", Enabled: true}}})
 			m.setupSessionID = "session-a"
 			m.setupView = daemon.AuthorizationSetupView{SessionID: "session-a", ConnectionID: "account-a", Status: "awaiting_user", Revision: 1}

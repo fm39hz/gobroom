@@ -25,7 +25,7 @@ owns delivery order and executable acceptance gates.
 | Discovered root/tab and grouping suggestion; current UI has these concepts | No root task; evidence is shown inside Provider reconcile results and Physical source views | Remove routine raw-catalog curation and manual grouping suggestions from the target. Retain source evidence and unresolved state. |
 | Physical list/source editor; handlers and historical workflow tests exist | **Physical** root, wide source table, effective settings, metadata | Make the real source table the main work area; use action-scoped picker only for adding. Keep missing/unavailable sources visible. |
 | Physical grouping, split, merge, fidelity controls; partial/currently user-mediated | Physical identity/source management | Reconciliation owns ordinary catalog-to-Physical assignment. Any exceptional identity correction is explicit and persists. Do not imply a routine grouping form. |
-| Combo list/editor, ordered members and policy; handlers and historical tests exist | **Combos** root with ordered member table, policy and exposure | Member picker opens only on `a`; `J/K` reorders draft. Discovery never changes Combo membership/order/policy/exposure. |
+| Combo list/editor, ordered members and policy; handlers and historical tests exist | **Combos** root with ordered member table, policy and exposure | Member picker opens only on `a`; `Ctrl+J`/`Ctrl+K` reorder the draft. Discovery never changes Combo membership/order/policy/exposure. |
 | Model exposure; model handlers exist | Staged model edit via `p`, saved with `Ctrl+S` | Exposure is a model property, not a separate published-model catalog. |
 | Request log, usage summary/detail, translator trace; useful handlers exist | **Requests** root plus contextual Usage and diagnostic log/trace views | Preserve request drilldown and distinguish request history from translator/debug output. |
 | Quota/account limits, refresh, reset/credit/history; source controls exist, gobroom UI coverage partial | Provider/account quota task, reachable in context or palette | Retain account context, limits, reset provenance and history. Explicit provider quota refresh is a network task, distinct from local `r`. |
@@ -38,19 +38,15 @@ owns delivery order and executable acceptance gates.
 
 ## Target key/action distinctions
 
-| Action | Meaning | Network or mutation |
-|---|---|---|
-| `:` | Open command palette, including contextual/System tasks | No action until a command is selected |
-| `?` / `v` | Show focused-context actions / open optional inspector | Read only |
-| `r` | Refresh the current local view/data | Local read only; no provider call or probe |
-| `R` | Explicit upstream Discover/Reconcile for selected provider/account | Network task; catalog evidence is reconciled automatically to Physical |
-| `e` | Edit metadata for focused object | Opens staged form |
-| `a` | Add source/account-context item or Combo member, according to focused task | Opens scoped candidate picker; no permanent picker pane |
-| `b` | Explicit provider/account activation action | Mutation with visible outcome |
-| `p` | Edit model exposure | Staged in model draft |
-| `J` / `K` | Change explicit source/member order | Draft-only until save |
-| `Ctrl+S` | Save the active model draft | Persists staged metadata, order, membership, and exposure together |
-| `Esc` | Return/back | Dirty draft asks before discard |
+The keys are listed in [TUI_UX.md](TUI_UX.md#keys). What they touch:
+
+| Keys | Effect |
+|---|---|
+| `r`, `v`, `x`, `/`, `?`, `:`, `s` | Read only; no provider is called |
+| `R` | Contacts providers and leaderboards |
+| `t`, `i`, `D` | Contact the provider of the selected account |
+| `b`, `d`, `p` in a left list | Change the daemon at once; `d` asks first |
+| Everything in an open model | A draft until `Ctrl+S`; `Esc` asks before it is lost |
 
 Focused context and form mode govern bindings. Forms own typed text; letters in
 credentials, IDs, and search terms cannot invoke workspace actions. Navigation,
@@ -77,9 +73,7 @@ catalog IDs, manually create Physical/Combo models, expose a Combo, or verify
 `/v1/models` do not define the new target interaction and must not be used to
 restore old tabs or routine user-mediated catalog curation as requirements.
 
-The source audit identifies the principal implementation gaps: root navigation
-still centers Discovered and model layers; the main area does not consistently
-present the task table as its work surface; the Combo editor keeps candidates
-permanently visible; key meanings are overloaded; and discovery does not yet
-own the complete automatic catalog-to-Physical lifecycle. The operation matrix
-above is a target mapping, not a claim these gaps have been implemented.
+Open gaps: the Combo editor keeps candidates permanently visible, and discovery
+does not yet own the complete automatic catalog-to-Physical lifecycle. The
+operation matrix above is a target mapping, not a claim these gaps have been
+implemented.

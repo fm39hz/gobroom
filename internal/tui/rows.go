@@ -365,27 +365,6 @@ func findTransformDescriptor(raw json.RawMessage, ref extensions.Ref) (extension
 	return extensions.Descriptor{}, false
 }
 
-func makeConnectionEntries(providerJSON, connectionJSON json.RawMessage, knownProviders []providerNode) ([]entry, error) {
-	providers, err := makeEntries(control.ProvidersList.Name(), providerJSON, knownProviders)
-	if err != nil {
-		return nil, err
-	}
-	connections, err := makeEntries(control.ConnectionsList.Name(), connectionJSON, knownProviders)
-	if err != nil {
-		return nil, err
-	}
-	for index := range providers {
-		providers[index].kind = "provider"
-		providers[index].title = "Provider · " + providers[index].title
-	}
-	for index := range connections {
-		connections[index].kind = "connection"
-		connections[index].title = "Key · " + connections[index].title
-	}
-	result := append(providers, connections...)
-	return result, nil
-}
-
 func makeSourceEntries(catalogJSON json.RawMessage, knownProviders []providerNode) ([]entry, error) {
 	items, err := makeEntries(control.ModelsList.Name(), catalogJSON, knownProviders)
 	if err != nil {
@@ -428,25 +407,4 @@ func makeDiscoveredEntries(raw json.RawMessage, knownProviders []providerNode, c
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].title < items[j].title })
 	return items, nil
-}
-
-func makeRuntimeEntries(healthJSON, quotaJSON json.RawMessage, providers []providerNode) ([]entry, error) {
-	health, err := makeEntries(control.HealthList.Name(), healthJSON, providers)
-	if err != nil {
-		return nil, err
-	}
-	quotaItems, err := makeEntries(control.QuotaList.Name(), quotaJSON, providers)
-	if err != nil {
-		return nil, err
-	}
-	for index := range health {
-		health[index].kind = "health"
-		health[index].title = "Health · " + health[index].title
-	}
-	for index := range quotaItems {
-		quotaItems[index].kind = "quota"
-		quotaItems[index].title = "Quota · " + quotaItems[index].title
-	}
-	result := append(health, quotaItems...)
-	return result, nil
 }

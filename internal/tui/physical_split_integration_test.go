@@ -66,7 +66,7 @@ func TestPhysicalSplitKeyboardUsesRealDaemonContract(t *testing.T) {
 		networkTestRun(t, m, cmd)
 	}
 	preview := func() {
-		key('s', 0)
+		networkTestRun(t, m, runMenu(m, "split"))
 		if m.form == nil {
 			t.Fatal("split form missing")
 		}
@@ -85,6 +85,7 @@ func TestPhysicalSplitKeyboardUsesRealDaemonContract(t *testing.T) {
 		t.Fatal("preview mutated real daemon")
 	}
 	key(tea.KeyEscape, 0)
+	key('y', 0)
 	if m.workspace == nil || m.workspace.physical.Name != "source" {
 		t.Fatal("cancel did not restore source workspace")
 	}

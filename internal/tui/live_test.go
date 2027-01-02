@@ -9,17 +9,18 @@ import (
 )
 
 func TestEventsReadOnlyWhatIsShown(t *testing.T) {
-	m := rankedApp(t) // the Usage and Health tabs are open, Quota and Logs are not
+	m := rankedApp(t) // the Requests and Health tabs are open, Logs and Quota are not
 	reading := func(id sectionID) bool { _, ok := m.fetching[id]; return ok }
 	m.started, m.live = true, true
 	m.handleEvent(eventMsg{event: control.Event{Topics: []control.Topic{control.TopicUsage, control.TopicLogs}}})
 	if !reading(sectionUsage) || reading(sectionLogs) || reading(sectionPhysical) {
 		t.Errorf("reads in flight: %v", m.fetching)
 	}
-	pressKeys(m, "5", "]")
+	pressKeys(m, "3", "]")
 	if !reading(sectionLogs) {
 		t.Error("the opened Logs tab kept its old rows")
 	}
+	pressKeys(m, "[")
 
 	// Changes during a read cause one more read, not one each.
 	for range 5 {

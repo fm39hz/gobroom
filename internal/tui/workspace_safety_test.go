@@ -14,7 +14,7 @@ import (
 func TestWorkspaceRefreshFencesDirtyOwnerAndRetainsDraft(t *testing.T) {
 	m := workspaceFixture(t)
 	m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	m.Update(tea.KeyPressMsg{Code: 'J', Text: "J"})
+	m.Update(tea.KeyPressMsg{Code: 'j', Mod: tea.ModCtrl})
 	draft := m.workspace.combo.Members[0].ID
 	changed := strings.Replace(string(m.raw[sectionComboModels]), `"enabled":true`, `"enabled":false`, 1)
 	m.Update(fetchMsg{section: sectionComboModels, result: json.RawMessage(changed)})
@@ -43,7 +43,7 @@ func TestWorkspaceDeletedOwnerDoesNotRetargetSidebar(t *testing.T) {
 func TestWorkspaceSaveErrorKeepsDraftAndLateProbeKeepsNewForm(t *testing.T) {
 	m := workspaceFixture(t)
 	m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	m.Update(tea.KeyPressMsg{Code: 'J', Text: "J"})
+	m.Update(tea.KeyPressMsg{Code: 'j', Mod: tea.ModCtrl})
 	w := m.workspace
 	w.busy = true
 	w.epoch = 7
@@ -102,7 +102,7 @@ func TestWorkspaceConnectionActionsUseExactOwnerAndRoute(t *testing.T) {
 			m.focus = focusMain
 			switch action {
 			case "probe":
-				m.Update(tea.KeyPressMsg{Code: 'T', Text: "T"})
+				runMenu(m, "try a model")
 				if m.form == nil {
 					t.Fatal("probe form unavailable")
 				}
@@ -111,7 +111,7 @@ func TestWorkspaceConnectionActionsUseExactOwnerAndRoute(t *testing.T) {
 					t.Fatal("probe lost account/upstream scope")
 				}
 			case "group":
-				m.Update(tea.KeyPressMsg{Code: 'f', Text: "f"})
+				m.Update(tea.KeyPressMsg{Code: 'c', Text: "c"})
 				if m.form == nil || len(m.form.typedSources) != 1 || m.form.typedSources[0].RouteID != "route-b" {
 					t.Fatal("grouping used sidebar/global selection instead of main route")
 				}

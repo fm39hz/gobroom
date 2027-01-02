@@ -172,7 +172,7 @@ func runLiveProviderCase(t *testing.T, ipcPath, baseURL string, client *http.Cli
 	model := newApp(ipcPath)
 	model.width, model.height = 140, 45
 	model.resize()
-	model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: '2', Text: "2"})
+	model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: '1', Text: "1"})
 	for _, section := range []sectionID{sectionProviders, sectionConnections, sectionModels, sectionDiscovered, sectionPhysical, sectionComboModels} {
 		message := model.fetch(section)()
 		updated, _ := model.Update(message)
@@ -220,7 +220,7 @@ func runLiveProviderCase(t *testing.T, ipcPath, baseURL string, client *http.Cli
 	model = liveTUICommand(t, model, command)
 	t.Logf("%s: selected model imported through TUI", item.Label)
 
-	model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: '3', Text: "3"})
+	model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: '2', Text: "2"})
 	model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: '[', Text: "["})
 	routeIndex := -1
 	for index, row := range model.active().items {
@@ -238,7 +238,7 @@ func runLiveProviderCase(t *testing.T, ipcPath, baseURL string, client *http.Cli
 		route, ok := row.payload.(discoveredRoute)
 		return ok && route.ID == model.active().items[routeIndex].key && route.ExternalID == item.UpstreamID && route.ProviderNodeID == item.NodeID
 	})
-	model, command = liveTUIKey(t, model, tea.KeyPressMsg{Code: 'f', Text: "f"})
+	model, command = liveTUIKey(t, model, tea.KeyPressMsg{Code: 'c', Text: "c"})
 	if command != nil || model.form == nil || model.form.method != "physical_models.upsert" {
 		t.Fatal("TUI did not open the Physical source review")
 	}
@@ -269,7 +269,7 @@ func runLiveProviderCase(t *testing.T, ipcPath, baseURL string, client *http.Cli
 	// Identity suggestions intentionally include equivalent catalog sources.
 	// A per-provider acceptance must explicitly review that set and retain only
 	// its chosen upstream, so paid/free aliases cannot mask each other's result.
-	model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: 'm', Text: "m"})
+	model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: tea.KeyEnter})
 	if model.mode != modeBrowse || model.workspace == nil || model.workspace.physical == nil {
 		t.Fatal("TUI did not open Physical source editing")
 	}

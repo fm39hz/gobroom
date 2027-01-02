@@ -89,7 +89,7 @@ func TestQuotaGroupManagerAddEditRemoveSaveCancelSearchAndStaleReply(t *testing.
 		model, rpc := newNetworkTestApp(t)
 		networkTestOpen(t, model, rpc)
 		networkTestRun(t, model, networkTestKey(t, model, 'g'))
-		networkTestRun(t, model, networkTestKey(t, model, 'n'))
+		networkTestRun(t, model, networkTestKey(t, model, 'a'))
 		for _, key := range []rune{'g', tea.KeyTab, 'v', tea.KeyTab, 'd', tea.KeyTab, tea.KeySpace, tea.KeySpace} {
 			networkTestRun(t, model, networkTestKey(t, model, key))
 		}
@@ -110,7 +110,7 @@ func TestQuotaGroupManagerAddEditRemoveSaveCancelSearchAndStaleReply(t *testing.
 		if model.network == nil || model.network.groups == nil || !model.network.groups.ready {
 			t.Fatal("g did not open the contextual quota-group list")
 		}
-		networkTestRun(t, model, networkTestKey(t, model, 'n'))
+		networkTestRun(t, model, networkTestKey(t, model, 'a'))
 		for _, key := range []rune{'s', 'h', 'a', 'r', 'e', 'd', '-', 'n', 'e', 'w', tea.KeyTab, 'g', 'e', 'n', '-', '1', tea.KeyTab, 't', 'o', 'k', 'e', 'n', 's', tea.KeyTab} {
 			networkTestRun(t, model, networkTestKey(t, model, key))
 		}
@@ -379,7 +379,7 @@ func networkTestRun(t *testing.T, model *app, command tea.Cmd) {
 func networkTestOpen(t *testing.T, model *app, rpc *networkTestRPC) {
 	t.Helper()
 	before := len(rpc.calls())
-	command := networkTestKey(t, model, 'N')
+	command := runMenu(model, "network profile")
 	if command == nil {
 		t.Fatal("selected Connection N did not request safe network profiles and assignments")
 	}
@@ -503,7 +503,7 @@ func TestNetworkPickerClearRequiresConfirmation(t *testing.T) {
 
 func TestNetworkPickerLateReplyCannotRetargetAnotherConnection(t *testing.T) {
 	model, rpc := newNetworkTestApp(t)
-	command := networkTestKey(t, model, 'N')
+	command := runMenu(model, "network profile")
 	if command == nil {
 		t.Fatal("N did not start asynchronous picker fetch")
 	}
@@ -526,7 +526,7 @@ func TestNetworkPickerLateReplyCannotRetargetAnotherConnection(t *testing.T) {
 
 func TestNetworkPickerLateReplyCannotReopenAfterEscape(t *testing.T) {
 	model, rpc := newNetworkTestApp(t)
-	command := networkTestKey(t, model, 'N')
+	command := runMenu(model, "network profile")
 	if command == nil {
 		t.Fatal("N did not start asynchronous picker fetch")
 	}
@@ -562,15 +562,19 @@ func TestNetworkActionRespectsContextAndFormPopupFocus(t *testing.T) {
 			}
 			// Execute the command so an accidentally scheduled RPC is observable,
 			// but do not feed cursor blink messages back into the input loop.
-			_ = networkTestMessages(t, networkTestKey(t, model, 'N'))
+			if context == "connection-filter" {
+				_ = networkTestMessages(t, networkTestKey(t, model, ':'))
+			} else {
+				_ = networkTestMessages(t, runMenu(model, "network profile"))
+			}
 			if len(rpc.calls()) != 0 || model.pickerTarget != "" {
 				t.Fatal("N escaped focused context and started network picker")
 			}
 			if context == "form" && (model.mode != modeForm || model.form == nil) {
 				t.Fatal("N replaced active connection editor")
 			}
-			if context == "connection-filter" && model.active().list.FilterInput.Value() != "N" {
-				t.Fatal("N was hijacked while entering a connection filter")
+			if context == "connection-filter" && model.active().list.FilterInput.Value() != ":" {
+				t.Fatal(": was hijacked while entering a connection filter")
 			}
 		})
 	}

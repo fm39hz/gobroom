@@ -281,7 +281,7 @@ func TestSetupAuthorizationE2EOverUnixIPC(t *testing.T) {
 
 	model := newApp(config.IPCPath)
 	model.width, model.height = 120, 40
-	model.activePanel, model.activeTabs[1] = 1, 1 // Providers block, Connections tab.
+	model.activePanel, model.activeTabs[0] = 0, 1 // Providers block, Connections tab.
 	model.resize()
 	model = setupIntegrationUpdate(t, model, model.fetch(sectionProviders))
 	model = setupIntegrationUpdate(t, model, model.fetch(sectionConnections))
@@ -363,7 +363,7 @@ func TestSetupAuthorizationE2EOverUnixIPC(t *testing.T) {
 	model.discardSetupInput()
 	model = newApp(config.IPCPath)
 	model.width, model.height = 120, 40
-	model.activePanel, model.activeTabs[1] = 1, 1
+	model.activePanel, model.activeTabs[0] = 0, 1
 	model.resize()
 	model = setupIntegrationUpdate(t, model, model.fetch(sectionProviders))
 	model = setupIntegrationUpdate(t, model, model.fetch(sectionConnections))
@@ -443,7 +443,7 @@ func TestSetupAuthorizationEscResumeAndCtrlXCancelOverUnixIPC(t *testing.T) {
 	}
 	model := newApp(config.IPCPath)
 	model.width, model.height = 100, 32
-	model.activePanel, model.activeTabs[1] = 1, 1
+	model.activePanel, model.activeTabs[0] = 0, 1
 	model.resize()
 	model = setupIntegrationUpdate(t, model, model.fetch(sectionProviders))
 	model = setupIntegrationUpdate(t, model, model.fetch(sectionConnections))

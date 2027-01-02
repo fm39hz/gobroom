@@ -59,7 +59,7 @@ func TestUsageDetailRequiresDAndSubmitsOnlyChosenClasses(t *testing.T) {
 		t.Fatal("Enter fetched usage detail without an explicit d action")
 	}
 
-	updated, command = model.Update(tea.KeyPressMsg{Code: 'd', Text: "d"})
+	updated, command = model.Update(tea.KeyPressMsg{Code: 'v', Text: "v"})
 	model = updated.(*app)
 	if command != nil || model.mode != modeForm || model.form == nil {
 		t.Fatalf("usage d should open the detail options form: mode=%v form=%#v command=%v", model.mode, model.form, command)
@@ -99,7 +99,7 @@ func TestUsageDetailRequiresDAndSubmitsOnlyChosenClasses(t *testing.T) {
 	}
 
 	denied = false
-	updated, command = model.Update(tea.KeyPressMsg{Code: 'd', Text: "d"})
+	updated, command = model.Update(tea.KeyPressMsg{Code: 'v', Text: "v"})
 	model = updated.(*app)
 	if model.mode != modeForm || command != nil {
 		t.Fatalf("second explicit d action did not reopen options: mode=%v command=%v", model.mode, command)
@@ -131,6 +131,7 @@ func TestUsageDetailRequiresDAndSubmitsOnlyChosenClasses(t *testing.T) {
 func TestUsageDetailKeyDoesNotReplaceConnectionDelete(t *testing.T) {
 	model := newApp(filepath.Join(t.TempDir(), "unused.sock"))
 	model.activePanel = int(dashboardConnections)
+	model.activeTabs[dashboardConnections] = connectionsTab
 	model.setPaneItems(model.activeContextIndex(), []entry{{key: "connection-1", title: "account", payload: connection{ID: "connection-1"}}})
 	updated, command := model.Update(tea.KeyPressMsg{Code: 'd', Text: "d"})
 	model = updated.(*app)
@@ -141,8 +142,8 @@ func TestUsageDetailKeyDoesNotReplaceConnectionDelete(t *testing.T) {
 
 func newUsageDetailTestApp(socket string) *app {
 	model := newApp(socket)
-	model.activePanel = int(dashboardRuntime)
-	model.activeTabs[dashboardRuntime] = 0
+	model.activePanel = int(dashboardRequests)
+	model.activeTabs[dashboardRequests] = 0
 	updated, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	model = updated.(*app)
 	_ = model.setPaneItems(model.activeContextIndex(), []entry{

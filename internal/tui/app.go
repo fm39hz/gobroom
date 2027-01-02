@@ -9,8 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"charm.land/bubbles/v2/help"
-	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/list"
 	"charm.land/bubbles/v2/textinput"
 	"charm.land/bubbles/v2/viewport"
@@ -71,11 +69,10 @@ var sections = []section{
 type dashboardPaneID int
 
 const (
-	dashboardStatus dashboardPaneID = iota
-	dashboardConnections
+	dashboardConnections dashboardPaneID = iota
 	dashboardModels
-	dashboardRuntime
-	dashboardTransforms
+	dashboardRequests
+	dashboardSystem
 )
 
 type dashboardPaneDef struct {
@@ -101,27 +98,25 @@ const (
 )
 
 var dashboardPanes = []dashboardBlockDef{
-	{key: "1", label: "Status", tabs: []dashboardPaneDef{{id: dashboardStatus, key: "status", label: "Status", sources: []sectionID{sectionStatus}, view: "status"}}},
-	{key: "2", label: "Providers", tabs: []dashboardPaneDef{
+	{key: "1", label: "Providers", tabs: []dashboardPaneDef{
 		{id: dashboardConnections, key: "providers", label: "Providers", sources: []sectionID{sectionProviders}, view: "providers"},
 		{id: dashboardConnections, key: "connections", label: "Connections", sources: []sectionID{sectionProviders, sectionConnections}, view: "connections", nested: true},
 	}},
-	{key: "3", label: "Models", tabs: []dashboardPaneDef{
+	{key: "2", label: "Models", tabs: []dashboardPaneDef{
 		{id: dashboardModels, key: "physical", label: "Physical", sources: []sectionID{sectionPhysical, sectionDiscovered, sectionComboModels, sectionConnections}, view: "physical"},
 		{id: dashboardModels, key: "combos", label: "Combos", sources: []sectionID{sectionPhysical, sectionDiscovered, sectionComboModels, sectionConnections}, view: "combos"},
 		{id: dashboardModels, key: "discovered", label: "Discovered", sources: []sectionID{sectionDiscovered}, view: "discovered"},
 	}},
-	{key: "4", label: "Usage", tabs: []dashboardPaneDef{
-		{id: dashboardRuntime, key: "usage", label: "Usage", sources: []sectionID{sectionUsage}, view: "usage"},
-		{id: dashboardRuntime, key: "quota", label: "Quota", sources: []sectionID{sectionQuota}, view: "quota"},
+	{key: "3", label: "Requests", tabs: []dashboardPaneDef{
+		{id: dashboardRequests, key: "usage", label: "Requests", sources: []sectionID{sectionUsage}, view: "usage"},
+		{id: dashboardRequests, key: "logs", label: "Logs", sources: []sectionID{sectionLogs}, view: "logs"},
 	}},
-	{key: "5", label: "Runtime", tabs: []dashboardPaneDef{
-		{id: dashboardRuntime, key: "health", label: "Health", sources: []sectionID{sectionHealth}, view: "health"},
-		{id: dashboardRuntime, key: "logs", label: "Logs", sources: []sectionID{sectionLogs}, view: "logs"},
-	}},
-	{key: "6", label: "Transforms", tabs: []dashboardPaneDef{
-		{id: dashboardTransforms, key: "bindings", label: "Bindings", sources: []sectionID{sectionTransformBindings}, view: "transform-bindings"},
-		{id: dashboardTransforms, key: "catalog", label: "Catalog", sources: []sectionID{sectionExtensionCatalog}, view: "transform-catalog"},
+	{key: "4", label: "System", tabs: []dashboardPaneDef{
+		{id: dashboardSystem, key: "health", label: "Health", sources: []sectionID{sectionHealth}, view: "health"},
+		{id: dashboardSystem, key: "quota", label: "Quota", sources: []sectionID{sectionQuota}, view: "quota"},
+		{id: dashboardSystem, key: "status", label: "Daemon", sources: []sectionID{sectionStatus}, view: "status"},
+		{id: dashboardSystem, key: "bindings", label: "Transforms", sources: []sectionID{sectionTransformBindings}, view: "transform-bindings"},
+		{id: dashboardSystem, key: "catalog", label: "Catalog", sources: []sectionID{sectionExtensionCatalog}, view: "transform-catalog"},
 	}},
 }
 
@@ -208,97 +203,6 @@ type setupPollTick struct {
 	epoch, pollID uint64
 }
 
-type keyHelp struct{ app *app }
-
-func (h keyHelp) shortHelp() []key.Binding {
-	if h.app != nil && h.app.focus == focusMain && h.app.workspace != nil {
-		return h.app.workspaceHelp()
-	}
-	bindings := []key.Binding{
-		key.NewBinding(key.WithKeys("h/l"), key.WithHelp("h/l", "previous/next block")),
-		key.NewBinding(key.WithKeys("j/k"), key.WithHelp("j/k", "move in pane")),
-		key.NewBinding(key.WithKeys("J/K"), key.WithHelp("J/K", "scroll main")),
-	}
-	if h.app == nil {
-		return bindings
-	}
-	if h.app.activePanel != int(dashboardConnections) && len(dashboardPanes[h.app.activePanel].tabs) > 1 {
-		bindings = append(bindings, key.NewBinding(key.WithKeys("[/]"), key.WithHelp("[/]", "previous/next tab")))
-	}
-	if h.app.focus == focusMain {
-		bindings := []key.Binding{
-			key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "return")),
-		}
-		switch h.app.active().definition.view {
-		case "providers":
-			bindings = append(bindings, key.NewBinding(key.WithKeys("e/t/c"), key.WithHelp("e/t/c", "edit/test/connect")))
-		case "connections":
-			bindings = append(bindings, key.NewBinding(key.WithKeys("e/t/T/P/i/m/a/D/O/d"), key.WithHelp("e/t/T/P/i/m/a/D/O/d", "edit/test/import/setup/delete")))
-			bindings = append(bindings, key.NewBinding(key.WithKeys("N"), key.WithHelp("N", "network profile")))
-		case "discovered":
-			bindings = append(bindings, key.NewBinding(key.WithKeys("e/f"), key.WithHelp("e/f", "edit custom assignment/create Physical")))
-		case "physical", "combos":
-			bindings = append(bindings, key.NewBinding(key.WithKeys("e/p/d"), key.WithHelp("e/p/d", "edit/expose/delete")))
-		case "transform-bindings":
-			bindings = append(bindings, key.NewBinding(key.WithKeys("e/d"), key.WithHelp("e/d", "edit/delete binding")))
-		case "transform-catalog":
-			bindings = append(bindings, key.NewBinding(key.WithKeys("n"), key.WithHelp("n", "bind selected transform")))
-		}
-		return append(bindings,
-			key.NewBinding(key.WithKeys("H/L"), key.WithHelp("H/L", "scroll horizontally")),
-			key.NewBinding(key.WithKeys("+/_"), key.WithHelp("+/_", "screen mode")),
-			key.NewBinding(key.WithKeys("?"), key.WithHelp("?", "keybindings")),
-		)
-	}
-	open := "open main"
-	switch h.app.active().definition.view {
-	case "providers":
-		open = "connections"
-	case "connections":
-		bindings = append(bindings, key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "providers")))
-	}
-	bindings = append(bindings, key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", open)))
-	switch h.app.active().definition.view {
-	case "providers":
-		bindings = append(bindings, key.NewBinding(key.WithKeys("n/t"), key.WithHelp("n/t", "new/test")))
-	case "connections":
-		bindings = append(bindings, key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "new connection")), key.NewBinding(key.WithKeys("t/T/P/i/m/a/D/O"), key.WithHelp("t/T/P/i/m/a/D/O", "test/import/setup")))
-		bindings = append(bindings, key.NewBinding(key.WithKeys("N"), key.WithHelp("N", "network profile")))
-	case "discovered":
-		bindings = append(bindings, key.NewBinding(key.WithKeys("e/f"), key.WithHelp("e/f", "edit custom assignment/create Physical")))
-	case "physical":
-		bindings = append(bindings, key.NewBinding(key.WithKeys("v/s/*/c/p"), key.WithHelp("v/s/*/c/p", "details/task+cost/pin/compose/expose")))
-	case "combos":
-		bindings = append(bindings, key.NewBinding(key.WithKeys("c/p"), key.WithHelp("c/p", "compose/expose")))
-	case "transform-bindings":
-		bindings = append(bindings, key.NewBinding(key.WithKeys("e/d"), key.WithHelp("e/d", "edit/delete binding")))
-	case "transform-catalog":
-		bindings = append(bindings, key.NewBinding(key.WithKeys("n"), key.WithHelp("n", "bind selected transform")))
-	}
-	bindings = append(bindings,
-		key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "filter")),
-		key.NewBinding(key.WithKeys("?"), key.WithHelp("?", "keybindings")),
-	)
-	return bindings
-}
-
-func (h keyHelp) ShortHelp() []key.Binding { return h.shortHelp() }
-
-func (keyHelp) FullHelp() [][]key.Binding {
-	return [][]key.Binding{
-		{key.NewBinding(key.WithKeys("h/l"), key.WithHelp("h/l", "previous/next block")), key.NewBinding(key.WithKeys("1-6"), key.WithHelp("1-6", "focus block"))},
-		{key.NewBinding(key.WithKeys("[/]"), key.WithHelp("[/]", "previous/next tab")), key.NewBinding(key.WithKeys("0"), key.WithHelp("0", "focus main view"))},
-		{key.NewBinding(key.WithKeys("j/k"), key.WithHelp("j/k", "move inside pane")), key.NewBinding(key.WithKeys("gg/G"), key.WithHelp("gg/G", "first/last item"))},
-		{key.NewBinding(key.WithKeys("J/K"), key.WithHelp("J/K", "scroll main view")), key.NewBinding(key.WithKeys(",/."), key.WithHelp(",/.", "page left block"))},
-		{key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "open row")), key.NewBinding(key.WithKeys("space"), key.WithHelp("space", "mark model"))},
-		{key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "fuzzy search")), key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "refresh pane"))},
-		{key.NewBinding(key.WithKeys("f"), key.WithHelp("f", "assign discovered routes to Physical")), key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "compose selected models"))},
-		{key.NewBinding(key.WithKeys("p"), key.WithHelp("p", "toggle model exposure")), key.NewBinding(key.WithKeys("t/i"), key.WithHelp("t/i", "test/preview · selectively import"))},
-		{key.NewBinding(key.WithKeys("m"), key.WithHelp("m", "connection-scoped custom ID / edit model members")), key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "select assigned connections in custom-model editor"))},
-		{key.NewBinding(key.WithKeys("D/O"), key.WithHelp("D/O", "start/resume setup input · cancel setup"))},
-	}
-}
-
 type app struct {
 	ipcPath string
 	width   int
@@ -314,14 +218,15 @@ type app struct {
 	mode                  appMode
 	dashboard             viewport.Model
 	detail                viewport.Model
-	help                  help.Model
 	picker                list.Model
 	strategyPicker        list.Model
 	importPicker          list.Model
 	pendingStrategyPicker bool
 	form                  *formState
 	command               textinput.Model
-	commandErr            string
+	menuRow               int // the row under the cursor of the command menu
+	helpTop               int
+	refusedForms          []*formState // submitted forms the daemon did not accept
 
 	standings           standings
 	started, live       bool // whether the first load ran and the event stream is open
@@ -357,7 +262,7 @@ type app struct {
 	confirmMethod        string
 	confirmParams        map[string]any
 	confirmAction        string
-	lastG                bool
+	setupChanged         bool // the daemon reported progress that was not read yet
 	setupSessionID       string
 	setupEpoch           uint64
 	setupView            control.AuthorizationSetupView
@@ -443,7 +348,6 @@ func newApp(ipcPath string) *app {
 		focus:          focusDashboard,
 		dashboard:      viewport.New(),
 		detail:         viewport.New(),
-		help:           help.New(),
 		picker:         picker,
 		strategyPicker: strategyPicker,
 		importPicker:   importPicker,
@@ -699,15 +603,17 @@ func (m *app) updateModelImportKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "ctrl+c":
 		return m, tea.Quit
-	case "a":
-		for _, raw := range m.importPicker.VisibleItems() {
-			if item, ok := raw.(entry); ok {
-				m.importSelected[item.key] = true
+	case "A":
+		// Marks every shown row, or clears them when all are marked already.
+		shown := m.importPicker.VisibleItems()
+		all := !slices.ContainsFunc(shown, func(raw list.Item) bool { return !m.importSelected[raw.(entry).key] })
+		for _, raw := range shown {
+			if all {
+				delete(m.importSelected, raw.(entry).key)
+			} else {
+				m.importSelected[raw.(entry).key] = true
 			}
 		}
-		return m, nil
-	case "A":
-		clear(m.importSelected)
 		return m, nil
 	case "enter":
 		selected := make([]string, 0, len(m.importSelected))
@@ -834,7 +740,7 @@ func (m *app) applyFetch(message fetchMsg) (tea.Model, tea.Cmd) {
 	if containsIndex(indices, m.activeContextIndex()) {
 		m.lastError = ""
 		if asked {
-			m.status = fmt.Sprintf("%d models/items · %s", len(m.active().items), time.Now().Format("15:04:05"))
+			m.status = fmt.Sprintf("%d %s", len(m.active().items), strings.ToLower(m.active().definition.label))
 		}
 		m.syncDetail()
 	}
@@ -846,9 +752,11 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case workspaceActionMsg:
 		return m, m.handleWorkspaceAction(message)
 	case workspaceCommandMsg:
-		if message.workspace != m.workspace || message.mode != m.mode || message.form != m.form {
-			if message.result.method == control.RoutesExplain.Name() {
-				return m, nil
+		if message.workspace != m.workspace {
+			m.loading = false
+			m.status = doneText(message.result.method)
+			if err := message.result.err; err != nil {
+				m.status = "action failed: " + err.Error()
 			}
 			return m, m.refreshAfter(message.result.method)
 		}
@@ -860,6 +768,8 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		return m.Update(message.result)
+	case formResultMsg:
+		return m, m.handleFormResult(message)
 	case physicalSplitPreviewMsg:
 		if message.workspace != m.workspace || message.form != m.form || m.mode != modeForm {
 			return m, nil
@@ -941,14 +851,14 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.lastError = message.err.Error()
 			m.status = "action failed"
 			m.pendingPreviewKey = ""
-			if m.mode != modeModelChoice { // it is not the action's own
-				m.mode = modeBrowse
-			}
-			m.form = nil
 			m.syncDetail()
 			return m, nil
 		}
 		if message.method == control.ConnectionsPreviewModels.Name() {
+			if m.mode != modeBrowse {
+				m.status = "the model list arrived · press i again to review it"
+				return m, nil
+			}
 			var preview control.ModelsPreview
 			if err := json.Unmarshal(message.result, &preview); err != nil {
 				m.status = "decode connection model preview: " + err.Error()
@@ -1016,12 +926,8 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.resize()
 			return m, nil
 		}
-		if m.mode != modeModelChoice { // it is not the action's own
-			m.mode = modeBrowse
-		}
-		m.form = nil
 		m.lastError = ""
-		m.status = message.method + " completed"
+		m.status = doneText(message.method)
 		m.previewExtra, m.previewTitle = "", ""
 		m.usageDetailPreview = nil
 		m.previewKey, m.pendingPreviewKey = m.pendingPreviewKey, ""
@@ -1103,7 +1009,9 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.mouseClick(message.Mouse())
 		return m, nil
 	case tea.KeyPressMsg:
-		return m.updateKey(message)
+		model, cmd := m.updateKey(message)
+		m.reopenRefusedForm()
+		return model, cmd
 	}
 
 	if m.mode == modeNetworkPicker {
@@ -1203,10 +1111,11 @@ func (m *app) updateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 		if resultErr != nil {
-			m.status = resultErr.Error()
+			m.form.problem, m.status = resultErr.Error(), resultErr.Error()
 			return m, nil
 		}
 		if save {
+			m.form.problem = ""
 			if m.form.method == "routes.preflight.input" {
 				return m, m.submitWorkspacePreflight(params)
 			}
@@ -1254,11 +1163,7 @@ func (m *app) updateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				}
 				return m, nil
 			}
-			m.pendingStrategyPicker = false
-			m.mode = modeBrowse
-			m.loading = true
-			m.status = "saving…"
-			return m, m.scopeWorkspaceCommand(m.invoke(m.form.method, params), m.workspace)
+			return m, m.submitForm(params)
 		}
 		return m, cmd
 	}
@@ -1275,19 +1180,7 @@ func (m *app) updateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.updateModelImportKey(msg)
 	}
 	if m.mode == modeCommand {
-		if keyText == "esc" {
-			m.mode = modeBrowse
-			m.command.Blur()
-			m.command.Reset()
-			m.commandErr = ""
-			return m, nil
-		}
-		if keyText == "enter" {
-			return m, m.runCommand()
-		}
-		input, cmd := m.command.Update(msg)
-		m.command = input
-		return m, cmd
+		return m, m.updateMenuKey(msg)
 	}
 	if m.mode == modeConfirm {
 		switch keyText {
@@ -1304,8 +1197,15 @@ func (m *app) updateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if m.mode == modeHelp {
-		if keyText == "?" || keyText == "esc" || keyText == "q" {
+		switch keyText {
+		case "?", "esc", "q", "enter":
 			m.mode = modeBrowse
+		case "j", "down":
+			m.scrollHelp(1)
+		case "k", "up":
+			m.scrollHelp(-1)
+		case "ctrl+c":
+			return m, tea.Quit
 		}
 		return m, nil
 	}
@@ -1321,33 +1221,13 @@ func (m *app) updateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.syncDetail()
 		return m, cmd
 	}
-	if keyText == "ctrl+c" || keyText == "q" {
+	switch keyText {
+	case "ctrl+c":
 		return m, tea.Quit
-	}
-	if keyText == "?" {
-		m.mode = modeHelp
-		return m, nil
-	}
-	if keyText == "0" {
+	case "0":
 		m.focusWorkspace()
 		return m, nil
-	}
-	if keyText == "+" || keyText == "_" {
-		delta := 1
-		if keyText == "_" {
-			delta = -1
-		}
-		m.screenMode = (m.screenMode + delta + 3) % 3
-		return m, nil
-	}
-	if keyText == ":" {
-		m.mode = modeCommand
-		m.command.Reset()
-		m.command.Focus()
-		m.commandErr = ""
-		return m, nil
-	}
-	if keyText == "esc" {
+	case "esc":
 		if m.focus == focusMain {
 			m.focus = focusDashboard
 			m.syncDetail()
@@ -1367,69 +1247,45 @@ func (m *app) updateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.focusPanel(index)
 		return m, nil
 	}
-	if keyText == "[" || keyText == "]" {
-		if m.focus == focusDashboard {
-			delta := -1
-			if keyText == "]" {
-				delta = 1
-			}
-			m.changeTab(delta)
-			return m, m.catchUp()
-		}
-		return m, nil
-	}
-	if keyText == "n" || keyText == "N" {
-		if m.focus == focusDashboard && current.list.FilterState() != list.Unfiltered {
-			filtered := current.list.VisibleItems()
-			if len(filtered) > 0 {
-				delta := 1
-				if keyText == "N" {
-					delta = -1
-				}
-				current.list.Select((current.list.Index() + delta + len(filtered)) % len(filtered))
-				m.syncDetail()
-			}
-			return m, nil
-		}
-	}
-	if keyText == "h" || keyText == "shift+tab" {
-		if m.focus == focusDashboard {
-			m.focusPanel((m.activePanel - 1 + len(dashboardPanes)) % len(dashboardPanes))
-		}
-		return m, nil
-	}
-	if keyText == "l" || keyText == "tab" {
-		if m.focus == focusDashboard {
-			m.focusPanel((m.activePanel + 1) % len(dashboardPanes))
-		}
-		return m, nil
-	}
-	if keyText == "N" && current.definition.view == "connections" {
-		return m, m.openNetworkPicker()
-	}
-	if m.focus == focusMain {
-		if keyText == "H" {
-			m.detail.ScrollLeft(6)
-			return m, nil
-		}
-		if keyText == "L" {
-			m.detail.ScrollRight(6)
-			return m, nil
+	if m.focus == focusMain { // an empty main view
+		if cmd, ok := m.runKey(keyText); ok {
+			return m, cmd
 		}
 		updated, cmd := m.detail.Update(msg)
 		m.detail = updated
 		return m, cmd
 	}
-	if m.scrollMainKey(keyText) {
+	switch keyText {
+	case "[", "]":
+		delta := -1
+		if keyText == "]" {
+			delta = 1
+		}
+		m.changeTab(delta)
+		return m, m.catchUp()
+	case "n", "N":
+		if nextMatch(&current.list, keyText == "N") {
+			m.syncDetail()
+		} else {
+			m.status = "n and N walk through the matches of / · a adds"
+		}
 		return m, nil
-	}
-	if keyText == "," || keyText == "." {
+	case "h", "shift+tab":
+		m.focusPanel((m.activePanel - 1 + len(dashboardPanes)) % len(dashboardPanes))
+		return m, nil
+	case "l", "tab":
+		m.focusPanel((m.activePanel + 1) % len(dashboardPanes))
+		return m, nil
+	case ",", ".":
 		if keyText == "," {
 			current.list.PrevPage()
 		} else {
 			current.list.NextPage()
 		}
 		m.syncDetail()
+		return m, nil
+	}
+	if m.scrollMainKey(keyText) {
 		return m, nil
 	}
 	if msg.Key().Code == tea.KeySpace {
@@ -1446,324 +1302,33 @@ func (m *app) updateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m.updateFocusedAction(msg)
 }
 
+// nextMatch moves to the next row of a searched list.
+func nextMatch(view *list.Model, back bool) bool {
+	count := len(view.VisibleItems())
+	if view.FilterState() == list.Unfiltered || count == 0 {
+		return false
+	}
+	delta := 1
+	if back {
+		delta = -1
+	}
+	view.Select((view.Index() + delta + count) % count)
+	return true
+}
+
+// updateFocusedAction runs the action of a key in the focused left list.
 func (m *app) updateFocusedAction(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	keyText := msg.String()
 	current := m.active()
-	switch keyText {
-	case "enter":
-		if selected := m.selectedEntry(); selected != nil {
-			if node, ok := selected.payload.(providerNode); ok {
-				m.enterProvider(node)
-				return m, nil
-			}
-		}
-		m.focusWorkspace()
-		return m, nil
-	case "R":
-		if current.definition.id == dashboardModels && !m.loading {
-			m.loading = true
-			m.status = "Reconciling catalog into private Physical models…"
-			return m, invoke(m, control.PhysicalModelsReconcile, control.None{})
-		}
-	case "r":
-		return m, m.refreshPane(m.activePanel)
-	case "m":
-		if current.definition.id == dashboardConnections {
-			selected := m.selectedEntry()
-			if selected == nil {
-				m.status = "select a connection to assign a custom model"
-				return m, nil
-			}
-			value, ok := selected.payload.(connection)
-			if !ok {
-				m.status = "select a connection, not a provider, to assign a custom model"
-				return m, nil
-			}
-			m.form = newCustomModelForm(value.ProviderNodeID, []string{value.ID}, nil)
-			m.mode = modeForm
-			m.resize()
-			return m, nil
-		}
-		return m, m.openModelWorkspace()
-	case "T":
-		if current.definition.id != dashboardConnections {
-			return m, nil
-		}
-		selected := m.selectedEntry()
-		if selected == nil {
-			m.status = "focus an enabled connection to run an inference dry-run"
-			return m, nil
-		}
-		value, ok := selected.payload.(connection)
-		if !ok {
-			m.status = "focus a connection to run an inference dry-run"
-			return m, nil
-		}
-		m.form = newInferenceTestForm(value.ID)
-		m.mode = modeForm
-		m.resize()
-		return m, nil
-	case "P":
-		if current.definition.id != dashboardConnections {
-			return m, nil
-		}
-		selected := m.selectedEntry()
-		if selected == nil {
-			m.status = "focus a connection with a registered non-chat operation"
-			return m, nil
-		}
-		value, ok := selected.payload.(connection)
-		if !ok {
-			m.status = "select a connection to probe a provider operation"
-			return m, nil
-		}
-		var definition *control.ProviderDefinition
-		for index := range m.providers {
-			if m.providers[index].ID != value.ProviderNodeID {
-				continue
-			}
-			for catalogIndex := range m.providerCatalog {
-				if m.providerCatalog[catalogIndex].ID == m.providers[index].DefinitionID && m.providerCatalog[catalogIndex].ContractVersion == m.providers[index].DefinitionContractVersion {
-					definition = &m.providerCatalog[catalogIndex]
-					break
-				}
-			}
-			break
-		}
-		m.form = newOperationTestForm(value.ID, definition)
-		if m.form == nil {
-			m.status = "selected provider has no registered non-chat operation probe"
-			return m, nil
-		}
-		m.mode = modeForm
-		m.resize()
-		return m, nil
-	case "x":
-		selected := m.selectedEntry()
-		if selected == nil || !selected.exposed || selected.publicName == "" {
-			m.status = "explain order only for an exposed model"
-			return m, nil
-		}
-		m.status = "loading effective route order…"
-		m.pendingPreviewKey = selected.key
-		return m, invoke(m, control.RoutesExplain, control.ExplainInput{Model: selected.publicName})
-	case "n":
-		if current.definition.view == "transform-catalog" {
-			selected := m.selectedEntry()
-			if selected == nil {
-				m.status = "select a transform descriptor first"
-				return m, nil
-			}
-			descriptor, ok := selected.payload.(extensions.Descriptor)
-			if !ok {
-				m.status = "selected catalog row is not a transform"
-				return m, nil
-			}
-			m.form = newTransformBindingForm(descriptor, m.raw[sectionExtensionCatalog], nil)
-			m.mode = modeForm
-			m.resize()
-			return m, nil
-		}
-		if m.addConnectionHere() {
-			return m, nil
-		}
-		m.form = m.newModelForm()
-		if m.form == nil {
-			m.status = "no create action in this pane"
-			return m, nil
-		}
-		m.mode = modeForm
-		m.resize()
-		return m, nil
-	case "e":
-		selected := m.selectedEntry()
-		if selected == nil {
-			m.status = "focus a row first"
-			return m, nil
-		}
-		switch value := selected.payload.(type) {
-		case providerNode, connection:
-			return m, m.openEntryForm(*selected)
-		case physicalModel, comboModel:
-			m.form = newResourceForm(0, selected, "")
-		case discoveredRoute:
-			if value.Kind != "custom" {
-				m.status = "discovered upstream models are imported from a selected connection"
-				return m, nil
-			}
-			assigned := make([]string, 0)
-			for _, item := range value.ConnectionAvailability {
-				if item.Status == "assigned" {
-					assigned = append(assigned, item.ConnectionID)
-				}
-			}
-			existing := &catalogModel{ID: value.ID, NodeID: value.ProviderNodeID, Kind: value.Kind, ExternalID: value.ExternalID, DisplayName: value.DisplayName, Profile: value.Profile, Limits: value.Limits, ConnectionIDs: assigned}
-			m.form = newCustomModelForm(value.ProviderNodeID, assigned, existing)
-		case control.TransformBinding:
-			descriptor, found := findTransformDescriptor(m.raw[sectionExtensionCatalog], value.TransformRef)
-			if !found {
-				m.status = "transform descriptor unavailable; refresh catalog"
-				return m, nil
-			}
-			m.form = newTransformBindingForm(descriptor, m.raw[sectionExtensionCatalog], &value)
-		default:
-			m.status = "this row is not an editable typed model"
-			return m, nil
-		}
-		if m.form == nil {
-			m.status = "this model definition is read-only"
-			return m, nil
-		}
-		m.mode = modeForm
-		m.resize()
-		return m, nil
-	case "d":
-		if current.definition.view == "usage" {
-			selected := m.selectedEntry()
-			if selected == nil {
-				m.status = "select a usage event first"
-				return m, nil
-			}
-			value, ok := selected.payload.(usageRecord)
-			if !ok || value.ID <= 0 {
-				m.status = "selected usage row has no valid event ID"
-				return m, nil
-			}
-			m.previewExtra, m.previewTitle, m.previewKey = "", "", ""
-			m.usageDetailPreview = nil
-			m.usageDetailEpoch++
-			m.form = newUsageDetailForm(value.ID)
-			m.mode = modeForm
-			m.resize()
-			return m, nil
-		}
-		return m, m.confirmDelete()
-	case "t":
-		if current.definition.id == dashboardConnections {
-			if selected := m.selectedEntry(); selected != nil {
-				switch value := selected.payload.(type) {
-				case providerNode:
-					return m, m.testAndDiscover()
-				case connection:
-					return m, m.testConnection(value)
-				}
-			}
-		}
-	case "i":
-		if current.definition.id == dashboardConnections {
-			if selected := m.selectedEntry(); selected != nil {
-				if value, ok := selected.payload.(connection); ok {
-					return m, m.previewConnectionModels(value)
-				}
-			}
-		}
-	case "o", "y":
-		if cmd := m.signInKey(keyText); cmd != nil {
-			return m, cmd
-		}
-	case "D":
-		if selected := m.selectedEntry(); selected != nil {
-			if account, ok := selected.payload.(connection); ok {
-				return m, m.startSetupForAccount(account)
-			}
-		}
-		m.status = "select an account before starting authorization"
-		return m, nil
-	case "O":
-		if selected := m.selectedEntry(); selected != nil {
-			if account, ok := selected.payload.(connection); ok {
-				return m, m.cancelSetupForAccount(account)
-			}
-		}
-		m.status = "select the account that owns the authorization"
-		return m, nil
-	case "a":
-		if current.definition.id == dashboardConnections {
-			if selected := m.selectedEntry(); selected != nil {
-				if _, ok := selected.payload.(providerNode); ok {
-					m.status = "select a connection and press m to assign a custom upstream model ID"
-				}
-			}
-		} else if current.definition.view == "discovered" {
-			selected := m.selectedEntry()
-			if selected == nil {
-				m.status = "select a discovered route before adding a custom upstream model"
-				return m, nil
-			}
-			route, ok := selected.payload.(discoveredRoute)
-			if !ok || route.ProviderNodeID == "" {
-				m.status = "select a discovered route before adding a custom upstream model"
-				return m, nil
-			}
-			m.form = newCustomModelForm(route.ProviderNodeID, nil, nil)
-			m.mode = modeForm
-			m.resize()
-		} else if current.definition.view == "physical" {
-			m.status = "select routes in the Discovered tab and press f"
-			return m, nil
-		}
-	case "c":
-		if m.addConnectionHere() {
-			return m, nil
-		}
-		if current.definition.id == dashboardConnections {
-			if selected := m.selectedEntry(); selected != nil {
-				if node, ok := selected.payload.(providerNode); ok {
-					m.form = newConnectionFormWithMetadata(node, m.providerCatalog)
-					m.mode = modeForm
-					m.resize()
-				} else {
-					m.status = "focus a provider row to add a connection"
-				}
-			}
-		} else if current.definition.id == dashboardModels && (current.definition.view == "physical" || current.definition.view == "combos") {
-			members := m.selectedTypedModelRefs()
-			m.form = newComboModelForm(members)
-			m.form.title = "Create combo from selected models"
-			m.mode = modeForm
-			m.resize()
-		}
-	case "f":
-		if current.definition.id == dashboardModels && current.definition.view == "discovered" {
-			sources := m.selectedRouteRefs()
-			m.form = m.physicalGroupingForm(m.selectedDiscoveredRoutes(), sources)
-			m.mode = modeForm
-			m.resize()
-			return m, nil
-		}
-	case "p":
-		if current.definition.id == dashboardModels && current.definition.view != "discovered" {
-			return m, m.toggleExposure()
-		}
-	case "v":
-		m.showListDetails()
-		return m, nil
-	case "s":
-		if current.definition.view == "physical" {
-			m.openModelChoice()
-			return m, nil
-		}
-	case "*":
-		if current.definition.view == "physical" {
-			return m, m.togglePin()
-		}
-	case "g":
-		if m.lastG {
-			current.list.GoToStart()
-			m.lastG = false
-			m.syncDetail()
-			return m, nil
-		}
-		m.lastG = true
-		return m, nil
-	case "G":
-		m.lastG = false
-		current.list.GoToEnd()
-		m.syncDetail()
-		return m, nil
+	if cmd := m.signInKey(keyText); cmd != nil {
+		return m, cmd
 	}
-	if m.lastG {
-		m.lastG = false
+	if cmd, ok := m.runKey(keyText); ok {
+		return m, cmd
+	}
+	if !listKey(keyText) {
+		m.unknownKey(keyText)
+		return m, nil
 	}
 	updated, cmd := updateSearchList(current.list, msg)
 	current.list = updated
@@ -1855,17 +1420,6 @@ func (m *app) selectedCount() int {
 		return len(m.workspace.selected)
 	}
 	return len(m.active().selected)
-}
-
-func (m *app) selectedModelRefs() []string {
-	selected := m.active().selected
-	refs := make([]string, 0, len(selected))
-	for _, item := range m.active().items {
-		if selected[item.key] && item.modelRef != "" {
-			refs = append(refs, item.modelRef)
-		}
-	}
-	return refs
 }
 
 func (m *app) selectedRouteRefs() []routeReference {
@@ -2051,7 +1605,7 @@ func (m *app) setPickerItems(items []entry) {
 	}
 	_ = setSearchItems(&m.picker, converted)
 	if m.width > 0 {
-		m.picker.SetSize(max(20, m.width*60/100), max(4, m.height-12))
+		m.sizePicker()
 	}
 }
 
@@ -2066,9 +1620,6 @@ func (m *app) buildPickerSources() {
 }
 
 func (m *app) syncDetail() {
-	if m.mode == modeForm || m.mode == modeConfirm || m.mode == modeHelp || m.mode == modeSourcePicker || m.mode == modeNetworkPicker {
-		return
-	}
 	m.syncWorkspace()
 	selected := m.selectedEntry()
 	if selected != nil {
@@ -2083,7 +1634,7 @@ func (m *app) syncDetail() {
 	} else {
 		message := "This pane is empty."
 		if m.insideProvider() {
-			message = "No connections yet.\n\nPress c to add one, or Esc to go back to the providers."
+			message = "No connections yet.\n\nPress a to add one, or Esc to go back to the providers."
 		}
 		m.detail.SetContent(message)
 	}
@@ -2139,40 +1690,25 @@ func (m *app) resize() {
 	m.detail.SetWidth(max(1, rightWidth-4))
 	m.detail.SetHeight(bodyHeight - 2)
 	m.detail.SoftWrap = true
-	m.help.SetWidth(m.width)
 	for index := range m.panels {
 		m.panels[index].list.SetSize(max(1, leftWidth-4), 2)
 	}
-	pickerWidth := max(20, rightWidth-6)
-	pickerHeight := max(4, bodyHeight-6)
-	if m.network != nil {
-		m.picker.SetSize(pickerWidth, max(3, bodyHeight-11))
-	} else {
-		m.picker.SetSize(pickerWidth, pickerHeight)
-	}
-	if m.mode == modeStrategyPicker {
-		m.strategyPicker.SetSize(max(10, rightWidth-8), max(3, bodyHeight-4-(bodyHeight-2)/2))
-	} else {
-		m.strategyPicker.SetSize(pickerWidth, pickerHeight)
-	}
-	m.importPicker.SetSize(max(10, rightWidth-8), max(4, bodyHeight-13))
+	width, height := m.popupInner()
+	m.sizePicker()
+	m.strategyPicker.SetSize(width, max(3, height/2))
+	m.importPicker.SetSize(width, max(3, height-4))
 	if m.form != nil {
-		m.form.SetWidth(max(12, rightWidth-11))
+		m.form.SetWidth(max(8, width-5))
 	}
-	m.command.SetWidth(max(12, m.width-4))
+	m.command.SetWidth(max(8, width-3))
 }
 
-func (m *app) openSourcePicker() tea.Cmd {
-	if len(m.sourceItems) == 0 {
-		m.status = "load provider models first with t in Connections"
-		return nil
+func (m *app) sizePicker() {
+	width, height := m.popupInner()
+	if m.network != nil {
+		height -= 5 // the lines around its list
 	}
-	clear(m.pickerSelected)
-	m.picker.SetDelegate(itemDelegate{selected: m.pickerSelected, checks: true})
-	m.mode = modeSourcePicker
-	m.picker.GoToStart()
-	m.resize()
-	return nil
+	m.picker.SetSize(width, max(3, height-3))
 }
 
 func (m *app) openCustomConnectionPicker() tea.Cmd {
@@ -2211,23 +1747,6 @@ func (m *app) openCustomConnectionPicker() tea.Cmd {
 	m.picker.GoToStart()
 	m.picker.SetDelegate(itemDelegate{selected: m.pickerSelected, checks: true})
 	m.mode = modeSourcePicker
-	m.resize()
-	return nil
-}
-
-func (m *app) openModelWorkspace() tea.Cmd {
-	selected := m.dashboardEntry()
-	if selected == nil {
-		return nil
-	}
-	switch selected.payload.(type) {
-	case physicalModel, comboModel:
-	default:
-		return nil
-	}
-	m.workspace = m.newWorkspace(*selected, nil)
-	m.workspace.column = 1
-	m.focus = focusMain
 	m.resize()
 	return nil
 }
@@ -2284,9 +1803,7 @@ func (m *app) updateSourcePickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		sources := selectedRouteRefsFromEntries(m.sourceItems, m.pickerSelected)
-		m.form = m.physicalGroupingForm(selectedDiscoveredRoutesFromEntries(m.sourceItems, m.pickerSelected), sources)
-		m.mode = modeForm
-		m.resize()
+		m.openForm(m.physicalGroupingForm(selectedDiscoveredRoutesFromEntries(m.sourceItems, m.pickerSelected), sources))
 		return m, nil
 	}
 	if msg.Key().Code == tea.KeySpace {
@@ -2578,91 +2095,6 @@ func (m *app) refreshAfter(method string) tea.Cmd {
 	return tea.Batch(commands...)
 }
 
-func (m *app) runCommand() tea.Cmd {
-	command := strings.TrimSpace(m.command.Value())
-	m.command.Blur()
-	m.command.Reset()
-	m.mode = modeBrowse
-	fields := strings.Fields(command)
-	if len(fields) == 0 {
-		return nil
-	}
-	switch fields[0] {
-	case "q", "quit":
-		return tea.Quit
-	case "r", "refresh":
-		return m.refreshPane(m.activePanel)
-	case "new":
-		m.form = m.newModelForm()
-		if m.form == nil {
-			m.status = "no create action in this pane"
-		} else {
-			m.mode = modeForm
-			m.resize()
-		}
-	case "edit":
-		return m.openEdit()
-	case "delete":
-		return m.confirmDelete()
-	case "help":
-		m.mode = modeHelp
-	default:
-		m.commandErr = "unknown command: " + fields[0]
-		m.status = m.commandErr
-	}
-	return nil
-}
-
-func (m *app) openEdit() tea.Cmd {
-	selected := m.selectedEntry()
-	if selected == nil {
-		m.status = "focus a row first"
-		return nil
-	}
-	if _, ok := selected.payload.(physicalModel); !ok {
-		if _, ok := selected.payload.(comboModel); !ok {
-			m.status = "focus a typed model first"
-			return nil
-		}
-	}
-	m.form = newResourceForm(0, selected, "")
-	if m.form == nil {
-		m.status = "this model/source is read-only"
-	} else {
-		m.mode = modeForm
-		m.resize()
-	}
-	return nil
-}
-
-func (m *app) newModelForm() *formState {
-	switch m.active().definition.id {
-	case dashboardConnections:
-		return newResourceForm(int(sectionProviders), nil, "")
-	case dashboardModels:
-		switch m.active().definition.view {
-		case "physical":
-			return newPhysicalModelForm(nil)
-		case "combos":
-			return newComboModelForm(nil)
-		default:
-			return nil
-		}
-	case dashboardTransforms:
-		if m.active().definition.view == "transform-catalog" {
-			if selected := m.selectedEntry(); selected != nil {
-				if descriptor, ok := selected.payload.(extensions.Descriptor); ok {
-					return newTransformBindingForm(descriptor, m.raw[sectionExtensionCatalog], nil)
-				}
-			}
-			return nil
-		}
-		return nil
-	default:
-		return nil
-	}
-}
-
 func (m *app) View() tea.View {
 	var view tea.View
 	view.AltScreen = true
@@ -2699,6 +2131,9 @@ func (m *app) render() string {
 	}
 	body := lipgloss.JoinHorizontal(lipgloss.Top, sides...)
 	screen := strings.Join([]string{fitBlock(body, width, bodyHeight), fitBlock(m.renderFooter(width), width, footerRows)}, "\n")
+	if p, ok := m.currentPopup(); ok {
+		return m.renderPopup(screen, p)
+	}
 	if m.mode == modeModelChoice {
 		// Beside the list, so its changes are seen.
 		left, room := layout.left, layout.right
@@ -2812,10 +2247,9 @@ func (m *app) dashboardFrameHeights(total int) []int {
 	for index := range heights {
 		heights[index] = minimum
 	}
-	// Spare rows are dealt in this order until none are left. Status is one row.
-	// Positions follow dashboardPanes, where Usage and Runtime share one pane ID.
-	const providers, models, usage, runtime = 1, 2, 3, 4
-	order := []int{models, providers, models, usage, models, providers, runtime}
+	// Spare rows are dealt in this order until none are left.
+	const providers, models, requests, system = int(dashboardConnections), int(dashboardModels), int(dashboardRequests), int(dashboardSystem)
+	order := []int{models, providers, models, requests, models, providers, system, requests}
 	for spare, turn := total-minimum*len(heights), 0; spare > 0; spare, turn = spare-1, turn+1 {
 		heights[order[turn%len(order)]]++
 	}
@@ -2823,165 +2257,14 @@ func (m *app) dashboardFrameHeights(total int) []int {
 }
 
 func (m *app) renderMainView() string {
-	switch m.mode {
-	case modeNetworkPicker:
-		if m.network != nil && m.network.groups != nil {
-			return m.quotaGroupView()
-		}
-		return m.renderNetworkPicker()
-	case modeForm:
-		return m.renderForm()
-	case modeModelImport:
-		selected := 0
-		for _, model := range m.importPreview.Models {
-			if m.importSelected[model.ID] {
-				selected++
-			}
-		}
-		newCount := len(m.importPreview.Models) - len(m.importExisting)
-		completeness := "complete list"
-		if !m.importPreview.Complete {
-			completeness = "incomplete list; absent IDs remain unknown"
-		}
-		if m.importPreview.Truncated {
-			completeness += " · review limit reached"
-		}
-		catalogSummary := fmt.Sprintf("%d returned · %d new · %d already imported · %d selected · %s", m.importPreview.ModelsFound, newCount, len(m.importExisting), selected, completeness)
-		if m.importPreview.Evidence == control.ModelCatalogProviderRegistry {
-			catalogSummary = fmt.Sprintf("%d registry candidates · %d assigned to this connection · %d selected · registry does not prove upstream access", m.importPreview.ModelsFound, len(m.importPreview.AssignedModelIDs), selected)
-		} else if !m.importBaselineKnown {
-			catalogSummary = fmt.Sprintf("%d returned · %d selected · existing catalog not loaded · %s", m.importPreview.ModelsFound, selected, completeness)
-		}
-		return lipgloss.JoinVertical(lipgloss.Left,
-			boldStyle.Render("Review model import · connection "+m.importPreview.ConnectionID),
-			muted.Render(catalogSummary),
-			muted.Render(m.importPreview.Endpoint),
-			m.importPicker.View(),
-		)
-	case modeStrategyPicker:
-		selectedDetail := "Select a registered strategy to inspect its behavior and supported options."
-		if selected, ok := m.strategyPicker.SelectedItem().(entry); ok {
-			selectedDetail = selected.detail
-		}
-		return lipgloss.JoinVertical(lipgloss.Left,
-			boldStyle.Render("Strategy catalog"),
-			muted.Render("j/k navigate · / search · Enter select · Esc return without changing the model"),
-			m.strategyPicker.View(),
-			panel("Primitive contract", selectedDetail, m.strategyPicker.Width()+4, (m.bodyHeight()-2)/2, false),
-		)
-	case modeSourcePicker:
-		if m.pickerTarget == "custom-connections" {
-			return lipgloss.JoinVertical(lipgloss.Left,
-				boldStyle.Render("Assign custom model to connections"),
-				muted.Render("/ filter · Space toggle · Enter apply assignments · Esc return to editor"),
-				m.picker.View(),
-				muted.Render(fmt.Sprintf("%d connection(s) selected · only these accounts may route this custom upstream ID", len(m.pickerSelected))),
-			)
-		}
-		return lipgloss.JoinVertical(lipgloss.Left,
-			boldStyle.Render("Choose provider model variants"),
-			muted.Render("Search with / · Space selects · Enter reviews Physical grouping · Esc cancels"),
-			m.picker.View(),
-			m.pickerOrderSummary(),
-			muted.Render(fmt.Sprintf("%d candidates selected · alias is a manual identity assertion; compatible/dynamic require policy opt-in", len(m.pickerSelected))),
-		)
-	case modeConfirm:
-		return lipgloss.JoinVertical(lipgloss.Left, errorStyle.Bold(true).Render(m.confirmTitle), "", "This change is applied to the daemon immediately.", "", keyLine("y / enter", "confirm"), keyLine("n / esc", "cancel"))
-	case modeHelp:
-		return lipgloss.JoinVertical(lipgloss.Left, boldStyle.Render("Keyboard map · GoBroom "+version), "", "h / l  previous / next block", "j / k  move inside active context", "[ / ]  previous / next tab", "enter  open the row · a provider opens its connections", "esc    return to parent view", "space  mark a model for the next action", "1–6    focus a block · 0 main view", "J / K  scroll the main view from a left block (also PgUp/PgDn, ctrl+u/d)", ", / .  previous / next page of the left block", "mouse  wheel scrolls the pane under the pointer · click focuses", "/      filter this context · n/N next match", "f      create Physical from discovered routes / cycle fidelity in picker", "m      edit Physical sources or Combo members", "x      explain effective route order", "c      compose selected Physical models", "p      toggle exposure inline", "s      choose the task and the cost of the Physical models shown", "v      details of the selected row, such as its score and cost", "*      pin a Physical model to the top / release it", "n/e/d  new / edit / delete", "t      test provider /models and import", "r      read the current tab again · changes also arrive by themselves", "R      reconcile catalog and download model leaderboards", "+ / _  cycle screen layout · H/L horizontal scroll", ":      command palette", "q      quit", "", muted.Render("Each tab retains its cursor, filter and selection."))
-	default:
-		if m.mode == modeCommand {
-			message := m.command.View()
-			if m.commandErr != "" {
-				message += "\n" + errorStyle.Render(m.commandErr)
-			}
-			return lipgloss.JoinVertical(lipgloss.Left, boldStyle.Render("Command"), "", message, "", muted.Render("refresh · new · edit · delete · help · quit"))
-		}
-		if m.lastError != "" {
-			return lipgloss.JoinVertical(lipgloss.Left, errorStyle.Bold(true).Render("Request error"), "", errorStyle.Render(m.lastError))
-		}
-		return m.renderWorkspace()
+	if m.lastError != "" {
+		return lipgloss.JoinVertical(lipgloss.Left, errorStyle.Bold(true).Render("Request error"), "", errorStyle.Render(m.lastError))
 	}
+	return m.renderWorkspace()
 }
 
-func (m *app) renderForm() string {
-	if m.form == nil {
-		return ""
-	}
-	lines := []string{boldStyle.Render(m.form.title), ""}
-	for index, spec := range m.form.fields {
-		marker := "  "
-		if !m.form.memberMode && index == m.form.active {
-			marker = "› "
-		}
-		label := spec.label
-		if spec.key == "strategy" || spec.key == "policy" {
-			label += " · Enter opens registered strategy catalog"
-		}
-		value := m.form.inputs[index].View()
-		switch spec.key {
-		case "strategyOptions", "policyOptions":
-			if ref, _ := m.form.extra["strategyRef"].(extensions.Ref); ref == control.StrategyRef("round-robin-fallback", 1) {
-				label = "Requests per starting member · 1–1000"
-			}
-		case "discoverable", "allowCompatibleSources", "allowDynamicSources":
-			value = "[ ] Off"
-			if m.form.inputs[index].Value() == "true" {
-				value = "[x] On"
-			}
-			lines = append(lines, selectedStyle.Render(marker)+value+"  "+label)
-			continue
-		}
-		lines = append(lines, selectedStyle.Render(marker)+muted.Render(label), "   "+value)
-	}
-	if m.form.hasMembers() {
-		memberTitle := "Ordered model members"
-		if m.form.method == control.CustomModelsUpsert.Name() {
-			memberTitle = "Assigned connections (required)"
-		}
-		lines = append(lines, "", boldStyle.Render(memberTitle))
-		members := m.form.memberLabels()
-		if len(members) == 0 {
-			lines = append(lines, muted.Render("  no members yet — add a model or source route"))
-		}
-		for index, member := range members {
-			marker := "  "
-			if index == m.form.memberCursor && m.form.memberMode {
-				marker = "› "
-			}
-			lines = append(lines, marker+fmt.Sprintf("%d. %s", index+1, member))
-		}
-		if m.form.addingMember {
-			lines = append(lines, "", selectedStyle.Render("Add member  ")+m.form.memberInput.View())
-		}
-		if m.form.method == control.CustomModelsUpsert.Name() {
-			lines = append(lines, "", muted.Render("tab to assignments · a choose connections · d remove · only assigned accounts receive routes"))
-		} else {
-			lines = append(lines, "", muted.Render("tab to members · a add · d remove · K/J reorder"))
-		}
-	}
-	if m.form.method == control.ProvidersCreate.Name() {
-		preset := m.form.providerPreset
-		if preset == "" {
-			preset = "custom"
-		}
-		lines = append(lines, "", keyLine("ctrl+p", "switch provider preset · "+preset))
-	}
-	if m.form.setup != nil {
-		lines = append(lines, "", keyLine("tab / shift+tab", "next / previous field"), keyLine("ctrl+n / ctrl+p", "cycle declared options"), keyLine("ctrl+s", "submit input"), keyLine("ctrl+o", "next offered input action"), keyLine("esc", "close input; session continues"), keyLine("ctrl+x", "cancel daemon setup"), muted.Render("All setup input is masked; submitted values are not retained."))
-		return strings.Join(lines, "\n")
-	}
-	save := "save"
-	if m.form.method == "routes.preflight.input" {
-		save = "check routes"
-	}
-	if ownerEdit, _ := m.form.extra["workspaceOwnerEdit"].(bool); ownerEdit {
-		save = "stage settings in draft"
-	}
-	lines = append(lines, "", keyLine("tab / shift+tab", "next / previous"), keyLine("ctrl+s", save), keyLine("esc", "cancel"))
-	return strings.Join(lines, "\n")
-}
-
+// renderFooter says what happened and what can be done. A popup carries its own
+// keys on its frame.
 func (m *app) renderFooter(width int) string {
 	status := m.status
 	if count := m.selectedCount(); count > 0 {
@@ -2990,57 +2273,22 @@ func (m *app) renderFooter(width int) string {
 	if m.loading {
 		status = "●  " + status
 	}
-	if m.mode == modeCommand {
-		return plainStyle.Width(width).Render(m.command.View())
+	status = muted.Render(ansi.Truncate(strings.ReplaceAll(status, "\n", " "), width, "…"))
+	if _, open := m.currentPopup(); open || m.mode != modeBrowse {
+		return status
 	}
-	if m.mode == modeNetworkPicker {
-		help := "j/k move · / filter · Enter apply profile · d clear with confirmation · g quota groups · Esc return"
-		if m.network != nil && m.network.groups != nil {
-			if m.network.groups.form != nil {
-				help = "Tab fields/members · Space toggle · Ctrl-S save · Esc cancel"
-			} else {
-				help = "j/k move · / search · n create · e edit · d delete · Esc back"
-			}
-		}
-		return lipgloss.JoinVertical(lipgloss.Left,
-			plainStyle.Width(width).Render(muted.Render(status)),
-			plainStyle.Width(width).Render(muted.Render(help)),
-		)
+	return status + "\n" + muted.Render(m.keyHints(width))
+}
+
+// doneText says what a finished action did.
+func doneText(method string) string {
+	switch verb := method[strings.LastIndex(method, ".")+1:]; verb {
+	case "create", "upsert", "update":
+		return "saved"
+	case "delete":
+		return "deleted"
 	}
-	if m.mode == modeForm && m.form != nil && m.form.setup != nil {
-		return lipgloss.JoinVertical(lipgloss.Left, plainStyle.Width(width).Render(muted.Render(status)),
-			plainStyle.Width(width).Render(muted.Render("Tab field · ctrl+n/p option · ctrl+o action · ctrl+s submit · Esc close input · ctrl+x cancel setup")))
-	}
-	if m.mode == modeHelp {
-		return plainStyle.Width(width).Render(muted.Render("? / esc  close help"))
-	}
-	if m.mode == modeStrategyPicker {
-		return plainStyle.Width(width).Render(muted.Render("j/k move  ·  / filter  ·  Enter select  ·  Esc return to Combo/Physical editor"))
-	}
-	if m.mode == modeModelImport {
-		return plainStyle.Width(width).Render(muted.Render("j/k move  ·  / filter  ·  Space toggle  ·  a select visible  ·  A clear  ·  Enter apply/import  ·  Esc cancel"))
-	}
-	if m.mode == modeBrowse && m.focus == focusDashboard && m.active().definition.id == dashboardModels {
-		status = "R reconcile catalog · " + status
-	}
-	if m.mode == modeForm && m.form != nil {
-		if m.form.method == "routes.preflight.input" {
-			return lipgloss.JoinVertical(lipgloss.Left, muted.Render(status), muted.Render("Tab move · Ctrl+S check routes · Esc cancel"))
-		}
-		if ownerEdit, _ := m.form.extra["workspaceOwnerEdit"].(bool); ownerEdit {
-			return lipgloss.JoinVertical(lipgloss.Left,
-				muted.Render(ansi.Truncate(status, width, "…")),
-				muted.Render(ansi.Truncate("Tab move · Space toggle · Ctrl+S stage · Esc cancel", width, "…")))
-		}
-	}
-	if m.mode == modeForm || m.mode == modeSourcePicker {
-		return plainStyle.Width(width).Render(muted.Render("tab/shift+tab move  ·  Space toggles  ·  K/J reorder Combo members  ·  ctrl+s save  ·  esc cancel"))
-	}
-	return muted.Render(ansi.Truncate(status, width, "…")) + "\n" + m.help.View(keyHelp{app: m})
+	return "done"
 }
 
 func (m *app) String() string { return m.render() }
-
-func (m *app) pickerOrderSummary() string {
-	return muted.Render("Selected candidates retain their selection while filtered")
-}

@@ -89,7 +89,7 @@ func (m *app) signInPanel(width int) string {
 
 func (m *app) signInKey(key string) tea.Cmd {
 	link := m.signInURL()
-	if link == "" {
+	if link == "" || key != "y" && key != "o" {
 		return nil
 	}
 	if key == "y" {
@@ -139,7 +139,7 @@ func workspaceNextStep(w *mainWorkspace) string {
 		}
 	case providerNode:
 		if len(w.items) == 0 {
-			return "No accounts yet · press n to add one"
+			return "No accounts yet · press a to add one"
 		}
 		if account, ok := w.account(); ok && account.NeedsSignIn {
 			return "Not signed in · press D to sign in"

@@ -44,7 +44,7 @@ func TestWorkspaceEnterOwnsRowsInsteadOfMetadataForm(t *testing.T) {
 func TestWorkspaceDraftReorderDoesNotPersistUntilSave(t *testing.T) {
 	m := workspaceFixture(t)
 	m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	_, cmd := m.Update(tea.KeyPressMsg{Code: 'J', Text: "J"})
+	_, cmd := m.Update(tea.KeyPressMsg{Code: 'j', Mod: tea.ModCtrl})
 	if cmd != nil || !m.workspace.dirty || m.workspace.combo.Members[0].ID != "model-b" {
 		t.Fatal("member reorder must be a local draft")
 	}
@@ -57,7 +57,7 @@ func TestWorkspaceDraftReorderDoesNotPersistUntilSave(t *testing.T) {
 func TestWorkspaceDirtyEscapeRequiresDiscardConfirmation(t *testing.T) {
 	m := workspaceFixture(t)
 	m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	m.Update(tea.KeyPressMsg{Code: 'J', Text: "J"})
+	m.Update(tea.KeyPressMsg{Code: 'j', Mod: tea.ModCtrl})
 	m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	if !m.workspace.leaving || m.focus != focusMain {
 		t.Fatal("dirty exit discarded the workspace without confirmation")
