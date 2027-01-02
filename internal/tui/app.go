@@ -94,7 +94,6 @@ type dashboardBlockDef struct {
 const (
 	physicalTab = iota
 	comboTab
-	discoveredTab
 )
 
 var dashboardPanes = []dashboardBlockDef{
@@ -105,7 +104,6 @@ var dashboardPanes = []dashboardBlockDef{
 	{key: "2", label: "Models", tabs: []dashboardPaneDef{
 		{id: dashboardModels, key: "physical", label: "Physical", sources: []sectionID{sectionPhysical, sectionDiscovered, sectionComboModels, sectionConnections}, view: "physical"},
 		{id: dashboardModels, key: "combos", label: "Combos", sources: []sectionID{sectionPhysical, sectionDiscovered, sectionComboModels, sectionConnections}, view: "combos"},
-		{id: dashboardModels, key: "discovered", label: "Discovered", sources: []sectionID{sectionDiscovered}, view: "discovered"},
 	}},
 	{key: "3", label: "Requests", tabs: []dashboardPaneDef{
 		{id: dashboardRequests, key: "usage", label: "Requests", sources: []sectionID{sectionUsage}, view: "usage"},
@@ -721,9 +719,6 @@ func (m *app) applyFetch(message fetchMsg) (tea.Model, tea.Cmd) {
 			m.providers = values
 		}
 	}
-	if (message.section == sectionModels || message.section == sectionProviders) && len(m.raw[sectionProviders]) > 0 && len(m.raw[sectionModels]) > 0 {
-		m.buildPickerSources()
-	}
 	var cmds []tea.Cmd
 	for index := range m.panels {
 		// Most panes print provider names, so new names redraw them all.
@@ -793,7 +788,7 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		child.splitDraft = &draft
 		m.workspace = child
 		m.focus = focusMain
-		m.status = "review split target; Ctrl-S commits both Physical records"
+		m.status = "check the new model · Ctrl+S saves both"
 		m.resize()
 		return m, nil
 	case networkResultMsg:
@@ -1422,26 +1417,6 @@ func (m *app) selectedCount() int {
 	return len(m.active().selected)
 }
 
-func (m *app) selectedRouteRefs() []routeReference {
-	panel := m.active()
-	result := make([]routeReference, 0, len(panel.selected))
-	for _, item := range panel.items {
-		if panel.selected[item.key] {
-			if route, ok := item.payload.(discoveredRoute); ok {
-				result = append(result, userAssertedAlias(route.ID))
-			}
-		}
-	}
-	if len(result) == 0 {
-		if selected := m.selectedEntry(); selected != nil {
-			if route, ok := selected.payload.(discoveredRoute); ok {
-				result = append(result, userAssertedAlias(route.ID))
-			}
-		}
-	}
-	return result
-}
-
 func userAssertedAlias(routeID string) routeReference {
 	return routeReference{RouteID: routeID, Fidelity: "alias", Evidence: []control.Evidence{{Source: "user_assertion", Confidence: 0.5, Note: "manually grouped as the same Physical model"}}}
 }
@@ -1529,8 +1504,6 @@ func (m *app) rebuildDashboardPane(index int) tea.Cmd {
 			items[index].kind = "connection"
 		}
 		items = m.connectionsOfOpenProvider(items)
-	case "discovered":
-		items, err = makeDiscoveredEntries(m.raw[sectionDiscovered], m.providers)
 	case "physical", "combos":
 		workspace, buildErr := m.modelClient().Build(m.raw[sectionDiscovered], m.raw[sectionPhysical], m.raw[sectionComboModels])
 		err = buildErr
@@ -1606,16 +1579,6 @@ func (m *app) setPickerItems(items []entry) {
 	_ = setSearchItems(&m.picker, converted)
 	if m.width > 0 {
 		m.sizePicker()
-	}
-}
-
-func (m *app) buildPickerSources() {
-	if len(m.raw[sectionModels]) == 0 || len(m.raw[sectionProviders]) == 0 {
-		return
-	}
-	items, err := makeSourceEntries(m.raw[sectionModels], m.providers)
-	if err == nil {
-		m.setPickerItems(items)
 	}
 }
 
@@ -1760,50 +1723,28 @@ func (m *app) updateSourcePickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	switch keyText {
 	case "esc", "q":
-		if m.pickerTarget == "custom-connections" {
-			m.mode = modeForm
-			m.pickerTarget = ""
-			m.resize()
-			return m, nil
-		}
-		m.mode = modeBrowse
+		m.mode = modeForm
 		m.pickerTarget = ""
+		m.resize()
 		return m, nil
 	case "ctrl+c":
 		return m, tea.Quit
 	case "enter":
-		if m.pickerTarget == "custom-connections" {
-			connectionIDs := make([]string, 0, len(m.pickerSelected))
-			for _, item := range m.sourceItems {
-				if selected := m.pickerSelected[item.key]; selected {
-					if value, ok := item.payload.(connection); ok {
-						connectionIDs = append(connectionIDs, value.ID)
-					}
-				}
+		connectionIDs := make([]string, 0, len(m.pickerSelected))
+		for _, item := range m.sourceItems {
+			if value, ok := item.payload.(connection); ok && m.pickerSelected[item.key] {
+				connectionIDs = append(connectionIDs, value.ID)
 			}
-			if len(connectionIDs) == 0 {
-				m.status = "assign the custom model to at least one connection"
-				return m, nil
-			}
-			m.form.typedConnectionIDs = connectionIDs
-			m.pickerTarget = ""
-			m.mode = modeForm
-			m.status = fmt.Sprintf("custom model assigned to %d selected connection(s); review before save", len(connectionIDs))
-			m.resize()
+		}
+		if len(connectionIDs) == 0 {
+			m.status = "assign the custom model to at least one connection"
 			return m, nil
 		}
-		refs := make([]string, 0, len(m.pickerSelected))
-		for _, source := range m.sourceItems {
-			if m.pickerSelected[source.key] && source.routeRef != "" {
-				refs = append(refs, source.routeRef)
-			}
-		}
-		if len(refs) == 0 {
-			m.status = "select one or more provider variants with Space"
-			return m, nil
-		}
-		sources := selectedRouteRefsFromEntries(m.sourceItems, m.pickerSelected)
-		m.openForm(m.physicalGroupingForm(selectedDiscoveredRoutesFromEntries(m.sourceItems, m.pickerSelected), sources))
+		m.form.typedConnectionIDs = connectionIDs
+		m.pickerTarget = ""
+		m.mode = modeForm
+		m.status = fmt.Sprintf("custom model assigned to %d selected connection(s); review before save", len(connectionIDs))
+		m.resize()
 		return m, nil
 	}
 	if msg.Key().Code == tea.KeySpace {
@@ -1819,32 +1760,6 @@ func (m *app) updateSourcePickerKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	updated, cmd := updateSearchList(m.picker, msg)
 	m.picker = updated
 	return m, cmd
-}
-
-func (m *app) selectedDiscoveredRoutes() []discoveredRoute {
-	panel := m.active()
-	routes := selectedDiscoveredRoutesFromEntries(panel.items, panel.selected)
-	if len(routes) == 0 {
-		if selected, ok := panel.list.SelectedItem().(entry); ok {
-			if route, ok := selected.payload.(discoveredRoute); ok {
-				routes = append(routes, route)
-			}
-		}
-	}
-	return routes
-}
-
-func selectedDiscoveredRoutesFromEntries(items []entry, selected map[string]bool) []discoveredRoute {
-	routes := make([]discoveredRoute, 0, len(selected))
-	for _, item := range items {
-		if !selected[item.key] {
-			continue
-		}
-		if route, ok := item.payload.(discoveredRoute); ok {
-			routes = append(routes, route)
-		}
-	}
-	return routes
 }
 
 func (m *app) physicalGroupingForm(routes []discoveredRoute, sources []routeReference) *formState {
@@ -1927,18 +1842,6 @@ func (m *app) physicalGroupingForm(routes []discoveredRoute, sources []routeRefe
 		m.status = "selected upstream IDs differ; choose a canonical Physical name manually"
 	}
 	return form
-}
-
-func selectedRouteRefsFromEntries(items []entry, selected map[string]bool) []routeReference {
-	refs := make([]routeReference, 0)
-	for _, item := range items {
-		if selected[item.key] {
-			if route, ok := item.payload.(discoveredRoute); ok {
-				refs = append(refs, userAssertedAlias(route.ID))
-			}
-		}
-	}
-	return refs
 }
 
 func modelReferenceKey(value modelReference) string { return string(value.Kind) + "\x00" + value.ID }

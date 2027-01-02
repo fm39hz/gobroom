@@ -595,9 +595,9 @@ an ineligible route and asks the adapter to repair the mismatch afterward.
 
 ## Management UX
 
-The Discovered tab manages provider inventory, assignment suggestions and
-source fidelity. The Physical tab manages stable identity, profile evidence,
-ordered sources and source policy. The Combo tab sees Physical/Combo members,
+An opened account manages its discovered routes and turns those without a model
+into a Physical model. The Physical tab manages stable identity, profile
+evidence, ordered sources with their fidelity, and source policy. The Combo tab sees Physical/Combo members,
 not provider routes unless the user drills down.
 
 Physical list row:

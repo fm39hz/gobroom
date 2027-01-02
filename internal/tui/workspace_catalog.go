@@ -3,6 +3,7 @@ package tui
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/fm39hz/gobroom/internal/control"
@@ -19,7 +20,7 @@ type workspaceMissingReference struct {
 	Kind, ID string
 }
 
-func buildWorkspaceCatalog(owner entry, raw map[sectionID]json.RawMessage, client modelWorkspaceClient, showAll ...bool) (workspaceCatalog, error) {
+func buildWorkspaceCatalog(owner entry, raw map[sectionID]json.RawMessage, client modelWorkspaceClient) (workspaceCatalog, error) {
 	title := owner.title
 	if title == "" {
 		title = owner.key
@@ -63,26 +64,32 @@ func buildWorkspaceCatalog(owner entry, raw map[sectionID]json.RawMessage, clien
 		if catalog.Title == owner.key || catalog.Title == "" {
 			catalog.Title = value.Name
 		}
-		if !value.Enabled {
-			return catalog, nil
-		}
 		models, err := buildModels()
 		if err != nil {
 			return workspaceCatalog{}, err
 		}
+		// What still needs a decision comes first, what cannot be used last.
+		var unassigned, assigned, unusable []entry
 		for _, row := range models.Discovered {
-			route, ok := row.payload.(discoveredRoute)
-			if !ok {
+			route := row.payload.(discoveredRoute)
+			problem, here := accountRouteProblem(value, route)
+			if !here {
 				continue
 			}
-			for _, evidence := range route.ConnectionAvailability {
-				if evidence.ConnectionID != value.ID || !connectionEvidenceAllowsRoute(evidence) {
-					continue
-				}
-				catalog.Rows = append(catalog.Rows, row)
-				break
+			row.summary = join(problem, when(row.serves != "", "→ "+row.serves), when(problem+row.serves == "", "no model yet"), contextText(route.Limits))
+			switch {
+			case problem != "":
+				unusable = append(unusable, row)
+			case row.serves == "":
+				unassigned = append(unassigned, row)
+			default:
+				assigned = append(assigned, row)
 			}
 		}
+		catalog.Rows = slices.Concat(unassigned, assigned, unusable)
+		catalog.Title = join(catalog.Title,
+			when(len(unassigned) > 0, fmt.Sprintf("%d without a model", len(unassigned))),
+			when(len(unusable) > 0, fmt.Sprintf("%d unusable", len(unusable))))
 		return catalog, nil
 
 	case discoveredRoute:
@@ -147,13 +154,16 @@ func buildWorkspaceCatalog(owner entry, raw map[sectionID]json.RawMessage, clien
 				payload:  workspaceMissingReference{Kind: "route", ID: source.RouteID},
 			})
 		}
-		// Callers without a scope still receive the complete catalog.
+		// Other offers of the same model first, then the rest of the catalog.
+		var others []entry
 		for _, row := range models.Discovered {
-			route := row.payload.(discoveredRoute)
-			if len(showAll) == 0 || showAll[0] || matches[upstreamModelName(route.ExternalID)] {
+			if matches[upstreamModelName(row.payload.(discoveredRoute).ExternalID)] {
 				catalog.Candidates = append(catalog.Candidates, row)
+			} else {
+				others = append(others, row)
 			}
 		}
+		catalog.Candidates = append(catalog.Candidates, others...)
 		return catalog, nil
 
 	case comboModel:
@@ -230,6 +240,31 @@ func upstreamModelName(id string) string {
 		return name.Model
 	}
 	return strings.ToLower(id)
+}
+
+// accountRouteProblem reports whether a route belongs to an account, and why the
+// account cannot use it. A route no account is known to have is shown in every
+// account of its provider, so it can be found and assigned.
+func accountRouteProblem(account connection, route discoveredRoute) (problem string, here bool) {
+	index := slices.IndexFunc(route.ConnectionAvailability, func(evidence connectionModelEvidence) bool { return evidence.ConnectionID == account.ID })
+	switch {
+	case index < 0:
+		return "no account is known to have it", len(route.ConnectionAvailability) == 0 && route.ProviderNodeID == account.ProviderNodeID
+	case !account.Enabled:
+		return "account disabled", true
+	case !route.Enabled:
+		return "disabled", true
+	case connectionEvidenceAllowsRoute(route.ConnectionAvailability[index]):
+		return "", true
+	}
+	switch status := strings.ToLower(strings.TrimSpace(route.ConnectionAvailability[index].Status)); status {
+	case "not_listed":
+		return "the provider does not list it", true
+	case "":
+		return "never checked", true
+	default:
+		return strings.ReplaceAll(status, "_", " "), true
+	}
 }
 
 func connectionEvidenceAllowsRoute(evidence connectionModelEvidence) bool {

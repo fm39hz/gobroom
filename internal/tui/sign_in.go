@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 
-	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/fm39hz/gobroom/internal/control"
@@ -137,6 +136,14 @@ func workspaceNextStep(w *mainWorkspace) string {
 		case len(w.items) == 0:
 			return "No models yet · press i to choose models to import"
 		}
+	case physicalModel:
+		if len(w.items) == 0 {
+			return "No sources yet · press a to add one"
+		}
+	case comboModel:
+		if len(w.items) == 0 {
+			return "No members yet · press a to add one"
+		}
 	case providerNode:
 		if len(w.items) == 0 {
 			return "No accounts yet · press a to add one"
@@ -148,15 +155,16 @@ func workspaceNextStep(w *mainWorkspace) string {
 	return ""
 }
 
-// searchWorkspaceCandidates opens the full candidate list with its filter ready.
+// searchWorkspaceCandidates opens everything that can be added, with its search
+// ready.
 func (m *app) searchWorkspaceCandidates() tea.Cmd {
 	w := m.workspace
-	w.column, w.showAllCandidates = 1, true
+	w.picking, w.picked = true, false
+	w.candidates.ResetFilter()
+	w.candidates.GoToStart()
 	m.buildWorkspace(w)
 	var cmd tea.Cmd
-	if w.candidates.FilterState() != list.Filtering {
-		w.candidates, cmd = updateSearchList(w.candidates, tea.KeyPressMsg{Code: '/', Text: "/"})
-	}
-	m.status = "type to find a model · Enter applies the filter · Space adds · Ctrl+S saves"
+	w.candidates, cmd = updateSearchList(w.candidates, tea.KeyPressMsg{Code: '/', Text: "/"})
+	m.status = "what you add goes into the draft · Ctrl+S saves"
 	return cmd
 }

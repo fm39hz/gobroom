@@ -31,10 +31,6 @@ func (m *app) beginPhysicalSplit() tea.Cmd {
 	if w == nil || w.physical == nil {
 		return nil
 	}
-	if w.column != 0 {
-		w.err = "focus the Physical members pane before splitting"
-		return nil
-	}
 	if w.dirty || w.busy || w.conflict || w.unavailable || w.splitDraft != nil {
 		w.err = "save or discard source edits before splitting"
 		return nil

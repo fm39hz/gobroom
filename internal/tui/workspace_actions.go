@@ -15,6 +15,7 @@ func (m *app) saveWorkspace() tea.Cmd {
 	if w == nil || w.busy {
 		return nil
 	}
+	w.picking = false
 	params, err := w.saveParams()
 	if err != nil {
 		w.err = err.Error()
@@ -210,7 +211,10 @@ func (m *app) updateWorkspaceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.detail = updated
 		return m, cmd
 	}
-	view := w.focusedList()
+	if w.picking {
+		return m, m.updateCandidateKey(msg)
+	}
+	view := &w.rows
 	if view.FilterState() == list.Filtering {
 		*view, _ = updateSearchList(*view, msg)
 		return m, nil
@@ -218,14 +222,6 @@ func (m *app) updateWorkspaceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch k {
 	case "esc":
 		return m, m.leaveWorkspace()
-	case "h", "left", "shift+tab":
-		w.column = 0
-		return m, nil
-	case "l", "right", "tab":
-		if w.physical != nil || w.combo != nil {
-			w.column = 1
-		}
-		return m, nil
 	case "n", "N":
 		if !nextMatch(view, k == "N") {
 			m.status = "n and N walk through the matches of / · a adds"
@@ -273,13 +269,66 @@ func (m *app) updateWorkspaceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
+// updateCandidateKey handles the popup that adds sources or members. Its
+// changes go into the draft at once, like every other edit of an open model.
+func (m *app) updateCandidateKey(msg tea.KeyPressMsg) tea.Cmd {
+	w, k := m.workspace, msg.String()
+	view := &w.candidates
+	if view.FilterState() == list.Filtering {
+		switch k {
+		case "esc":
+			w.picking = false
+		case "enter":
+			settleFilter(view)
+		case "down", "up":
+			settleFilter(view)
+			scrollList(view, map[string]int{"down": 1, "up": -1}[k])
+		default:
+			*view, _ = updateSearchList(*view, msg)
+		}
+		return nil
+	}
+	switch k {
+	case "esc":
+		w.picking = false
+		return nil
+	case "enter":
+		// Enter on the first hit is enough to add one row.
+		if row := w.selectedEntry(); row != nil && !w.picked && !w.included[row.key] {
+			m.runAction(action{draft: true, run: do((*app).markWorkspaceRow)})
+		}
+		w.picking = false
+		return nil
+	case "n", "N":
+		nextMatch(view, k == "N")
+		return nil
+	}
+	if msg.Key().Code == tea.KeySpace {
+		return m.runAction(action{draft: true, run: do((*app).markWorkspaceRow)})
+	}
+	if m.scrollMainKey(k) {
+		return nil
+	}
+	if cmd, ok := m.runKey(k); ok {
+		return cmd
+	}
+	if !listKey(k) {
+		m.unknownKey(k)
+		return nil
+	}
+	updated, cmd := updateSearchList(*view, msg)
+	*view = updated
+	return cmd
+}
+
 // markWorkspaceRow marks a row for an action, or adds and removes a candidate.
 func (m *app) markWorkspaceRow() {
 	w := m.workspace
 	row := w.selectedEntry()
 	switch {
 	case row == nil || !w.selectable():
-	case w.column == 1:
+	case w.picking:
+		w.picked = true
 		m.toggleWorkspaceMember(*row)
 	case w.selected[row.key]:
 		delete(w.selected, row.key)

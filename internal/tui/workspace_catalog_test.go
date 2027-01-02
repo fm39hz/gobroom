@@ -52,8 +52,8 @@ func TestBuildWorkspaceCatalogConnectionRequiresScopedAvailabilityEvidence(t *te
 	for _, row := range catalog.Rows {
 		got = append(got, row.key)
 	}
-	if !reflect.DeepEqual(got, []string{"r-positive", "r-explicit"}) {
-		t.Fatalf("connection projection keys = %v, want positive/explicit c1 evidence only", got)
+	if !reflect.DeepEqual(got, []string{"r-positive", "r-explicit", "r-negative", "r-unknown"}) {
+		t.Fatalf("connection projection keys = %v, want usable routes, then the unusable ones, and nothing of c2", got)
 	}
 	if len(catalog.Candidates) != 0 {
 		t.Fatalf("connection projection unexpectedly has candidates: %#v", catalog.Candidates)

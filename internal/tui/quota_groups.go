@@ -197,7 +197,7 @@ func (m *app) beginQuotaGroupForm(group *quotaGroup) {
 	m.network.groups.form = newQuotaGroupForm(group, m.network.groups.connections)
 	m.network.groups.editingMembers = false
 	if group == nil {
-		m.status = "new quota group · Tab moves fields and members · Ctrl-S saves"
+		m.status = "new quota group · Tab moves fields and members · Ctrl+S saves"
 	} else {
 		m.status = "edit quota group · generation and all members prefilled"
 	}

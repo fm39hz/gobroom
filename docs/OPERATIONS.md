@@ -64,7 +64,8 @@ finishes by itself after approval; press `D` again only to paste the callback
 address by hand, for example when the browser runs on another machine.
 
 In a Physical or Combo, `a` searches the whole catalog, `Space` adds the
-highlighted row and `Ctrl+S` saves.
+highlighted row and `Ctrl+S` saves. Routes that belong to no model yet are first
+in the list of their account; `c` makes a Physical model of them.
 
 ## Default paths
 

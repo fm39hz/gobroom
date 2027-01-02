@@ -22,7 +22,7 @@ owns delivery order and executable acceptance gates.
 | Batch connectivity test; source has grouped tests, gobroom coverage partial | Provider/account test task | Explicit target, progress, cancellation where supported, per-account result; no continuous polling implied. |
 | `/models` discovery/import; handlers and historical tests exist, but implementation does not own full automatic lifecycle | Explicit Provider/account **Discover/Reconcile** task | `R` fetches upstream evidence and automatically assigns Physical identities/sources. No per-ID import approval or grouping step. |
 | Catalog/custom upstream ID entry; current custom route actions are partial | Exceptional Provider/account action | Custom ID enters the same automatic reconciliation pipeline; preserve exact upstream ID. |
-| Discovered root/tab and grouping suggestion; current UI has these concepts | No root task; evidence is shown inside Provider reconcile results and Physical source views | Remove routine raw-catalog curation and manual grouping suggestions from the target. Retain source evidence and unresolved state. |
+| Routes and grouping suggestion; no tab of their own any more | No root task; routes are shown inside their account, those without a Physical model first | Remove routine raw-catalog curation and manual grouping suggestions from the target. Retain source evidence and unresolved state. |
 | Physical list/source editor; handlers and historical workflow tests exist | **Physical** root, wide source table, effective settings, metadata | Make the real source table the main work area; use action-scoped picker only for adding. Keep missing/unavailable sources visible. |
 | Physical grouping, split, merge, fidelity controls; partial/currently user-mediated | Physical identity/source management | Reconciliation owns ordinary catalog-to-Physical assignment. Any exceptional identity correction is explicit and persists. Do not imply a routine grouping form. |
 | Combo list/editor, ordered members and policy; handlers and historical tests exist | **Combos** root with ordered member table, policy and exposure | Member picker opens only on `a`; `Ctrl+J`/`Ctrl+K` reorder the draft. Discovery never changes Combo membership/order/policy/exposure. |
@@ -73,7 +73,6 @@ catalog IDs, manually create Physical/Combo models, expose a Combo, or verify
 `/v1/models` do not define the new target interaction and must not be used to
 restore old tabs or routine user-mediated catalog curation as requirements.
 
-Open gaps: the Combo editor keeps candidates permanently visible, and discovery
-does not yet own the complete automatic catalog-to-Physical lifecycle. The
-operation matrix above is a target mapping, not a claim these gaps have been
-implemented.
+Open gap: discovery does not yet own the complete automatic catalog-to-Physical
+lifecycle. The operation matrix above is a target mapping, not a claim this gap
+has been closed.

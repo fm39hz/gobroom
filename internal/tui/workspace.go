@@ -13,7 +13,6 @@ import (
 // A workspace pins its own entity, collection and draft. It never borrows a
 // sidebar cursor to resolve an action. Parent pointers are UI-only navigation.
 type mainWorkspace struct {
-	showAllCandidates                                    bool
 	owner                                                entry
 	parent                                               *mainWorkspace
 	title                                                string
@@ -22,7 +21,7 @@ type mainWorkspace struct {
 	items, candidateItems                                []entry
 	selected                                             map[string]bool
 	included                                             map[string]bool
-	column                                               int
+	picking, picked                                      bool // the popup that adds rows is open, and was used
 	physical                                             *physicalModel
 	splitDraft                                           *physicalSplitDraft
 	combo                                                *comboModel
@@ -92,7 +91,7 @@ func (m *app) newWorkspace(owner entry, parent *mainWorkspace) *mainWorkspace {
 }
 
 // selectable reports whether Space marks the focused rows for an action:
-// members and candidates of a model, or the routes f turns into a Physical.
+// members and candidates of a model, or the routes c turns into a Physical.
 func (w *mainWorkspace) selectable() bool {
 	if w.physical != nil || w.combo != nil {
 		return true
@@ -117,7 +116,7 @@ func (m *app) buildWorkspace(w *mainWorkspace) {
 		w.items = []entry{owner}
 		return
 	}
-	catalog, err := buildWorkspaceCatalog(owner, m.raw, m.modelClient(), w.showAllCandidates)
+	catalog, err := buildWorkspaceCatalog(owner, m.raw, m.modelClient())
 	if err != nil {
 		w.err = "workspace catalog unavailable"
 		return
@@ -330,7 +329,7 @@ func (m *app) reconcileWorkspace(w *mainWorkspace) {
 }
 
 func (w *mainWorkspace) focusedList() *list.Model {
-	if w.column == 1 {
+	if w.picking {
 		return &w.candidates
 	}
 	return &w.rows

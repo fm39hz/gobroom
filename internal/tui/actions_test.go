@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -81,7 +82,7 @@ func everyScreen(t *testing.T) []*app {
 			if column == 1 && m.workspace.physical == nil && m.workspace.combo == nil {
 				continue
 			}
-			m.workspace.column, m.workspace.dirty = column, column == 1
+			m.workspace.picking, m.workspace.dirty = column == 1, column == 1
 			screens = append(screens, m)
 		}
 	}
@@ -106,7 +107,8 @@ func TestPopupsLeaveThePanesInPlace(t *testing.T) {
 			press(m, "p")
 			press(m, "esc")
 		},
-		"models": func(m *app) { press(m, "["); press(m, "s") },
+		"candidates": func(m *app) { press(m, "enter"); press(m, "a") },
+		"models":     func(m *app) { press(m, "["); press(m, "s") },
 	}
 	for name, run := range open {
 		for _, size := range [][2]int{{160, 44}, {100, 30}, {80, 24}, {48, 14}} {
@@ -274,5 +276,121 @@ func TestSignInProgressArrivesByEvent(t *testing.T) {
 	m.handleEvent(eventMsg{event: control.Event{Topics: []control.Topic{control.TopicSetup}}})
 	if !m.setupChanged {
 		t.Error("an event during a submission was forgotten")
+	}
+}
+
+// openRoutes opens an account that has the routes of one provider.
+func openRoutes(m *app, node string) {
+	m.focus = focusMain
+	m.workspace = m.newWorkspace(entry{key: "account", title: "account", payload: connection{ID: "account", ProviderNodeID: node, Enabled: true}}, nil)
+}
+
+func selectRoute(t *testing.T, m *app, id string) {
+	t.Helper()
+	index := slices.IndexFunc(m.workspace.items, func(row entry) bool { return row.key == id })
+	if index < 0 {
+		t.Fatalf("route %s is not in the account", id)
+	}
+	m.workspace.rows.Select(index)
+}
+
+func TestAddingMembersHappensInAPopup(t *testing.T) {
+	m := workspaceFixture(t)
+	runMenu(m, "new combo")
+	press(m, "esc")
+	press(m, "enter")
+	w := m.workspace
+	press(m, "d")
+	if len(w.combo.Members) != 1 || strings.Contains(ansi.Strip(m.renderWorkspace()), "model-a") {
+		t.Fatalf("members: %+v", w.combo.Members)
+	}
+	press(m, "a")
+	for _, letter := range "model-a" {
+		press(m, string(letter))
+	}
+	press(m, "down") // from the search to the list
+	press(m, "up")
+	press(m, "enter")
+	if w.picking || len(w.combo.Members) != 2 || w.combo.Members[1].ID != "model-a" || !w.dirty {
+		t.Fatalf("Enter did not add the first hit: picking=%v members=%+v", w.picking, w.combo.Members)
+	}
+	press(m, "a")
+	press(m, "enter")
+	press(m, "space")
+	press(m, "space")
+	press(m, "enter") // the row was added and removed on purpose
+	if w.picking || len(w.combo.Members) != 2 {
+		t.Errorf("Enter after Space changed the members again: %+v", w.combo.Members)
+	}
+	press(m, "a")
+	press(m, "1") // typed into the search
+	if m.focus != focusMain || w.candidates.FilterInput.Value() != "1" {
+		t.Error("a digit left the search")
+	}
+	press(m, "esc")
+	if w.picking || m.focus != focusMain || w.leaving {
+		t.Error("Esc does not simply close the popup")
+	}
+}
+
+func TestAccountShowsWhatItsRoutesAreUsedFor(t *testing.T) {
+	m := workspaceFixture(t)
+	evidence := func(status string) string {
+		return `"enabled":true,"providerNodeId":"provider","providerPrefix":"vendor","connectionAvailability":[{"connectionId":"account","status":"` + status + `","enabled":true}]`
+	}
+	m.raw[sectionDiscovered] = []byte(`[
+		{"id":"gone","externalId":"a-gone",` + evidence("not_listed") + `},
+		{"id":"route-a","externalId":"b-used",` + evidence("available") + `},
+		{"id":"new","externalId":"c-new",` + evidence("available") + `},
+		{"id":"orphan","externalId":"d-orphan","providerNodeId":"provider","providerPrefix":"vendor","enabled":true}]`)
+	openRoutes(m, "provider")
+	m.resize()
+	var order []string
+	for _, row := range m.workspace.items {
+		order = append(order, row.key)
+	}
+	if got := strings.Join(order, " "); got != "new route-a gone orphan" {
+		t.Errorf("order: %s", got)
+	}
+	view := ansi.Strip(m.renderWorkspace())
+	for _, text := range []string{"1 without a model · 2 unusable", "no model yet", "→ model-a", "the provider does not list it", "no account is known to have it"} {
+		if !strings.Contains(view, text) {
+			t.Errorf("missing %q:\n%s", text, view)
+		}
+	}
+	press(m, "c")
+	if m.form == nil || m.form.method != control.PhysicalModelsUpsert.Name() {
+		t.Fatal("c does not create a model from the route")
+	}
+	if view := ansi.Strip(m.View().Content); !strings.Contains(view, "1. vendor/c-new") {
+		t.Errorf("the form does not name the route:\n%s", view)
+	}
+	press(m, "esc")
+	m.openForm(newComboModelForm([]modelReference{{Kind: "physical", ID: "model-a", Weight: 2}}))
+	if got := m.memberNames(m.form); len(got) != 1 || got[0] != "model-a · physical · weight 2" {
+		t.Errorf("combo members: %q", got)
+	}
+}
+
+func TestCandidatePopupSaysWhatIsWrong(t *testing.T) {
+	m := workspaceFixture(t)
+	press(m, "enter")
+	press(m, "a")
+	press(m, "enter")
+	press(m, "A")
+	if view := ansi.Strip(m.View().Content); !strings.Contains(view, "search for something first") || m.workspace.dirty {
+		t.Errorf("A without a search is not explained:\n%s", view)
+	}
+}
+
+func TestAccountPickerKeepsItsRowsWhenModelsChange(t *testing.T) {
+	m := workspaceFixture(t)
+	m.raw[sectionProviders] = []byte(`[{"ID":"provider","Prefix":"vendor"}]`)
+	m.openForm(newCustomModelForm("provider", []string{"account-a"}, nil))
+	m.openCustomConnectionPicker()
+	before := len(m.picker.Items())
+	m.Update(fetchMsg{section: sectionModels, result: []byte(`[{"id":"x","nodeId":"provider","externalId":"x","kind":"discovered"}]`)})
+	if row, ok := m.picker.SelectedItem().(entry); !ok || row.key != "account-a" || len(m.picker.Items()) != before || before != 2 {
+		t.Errorf("the accounts were replaced: %+v", m.picker.Items())
 	}
 }

@@ -220,10 +220,9 @@ func runLiveProviderCase(t *testing.T, ipcPath, baseURL string, client *http.Cli
 	model = liveTUICommand(t, model, command)
 	t.Logf("%s: selected model imported through TUI", item.Label)
 
-	model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: '2', Text: "2"})
-	model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: '[', Text: "["})
+	model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: tea.KeyEnter})
 	routeIndex := -1
-	for index, row := range model.active().items {
+	for index, row := range model.workspace.items {
 		route, ok := row.payload.(discoveredRoute)
 		if ok && route.ExternalID == item.UpstreamID && route.ProviderNodeID == item.NodeID {
 			routeIndex = index
@@ -231,12 +230,12 @@ func runLiveProviderCase(t *testing.T, ipcPath, baseURL string, client *http.Cli
 		}
 	}
 	if routeIndex < 0 {
-		t.Fatal("imported upstream route was not available in the TUI Discovered pane")
+		t.Fatal("imported upstream route was not available inside its account")
 	}
-	selectedRouteID := model.active().items[routeIndex].payload.(discoveredRoute).ID
+	selectedRouteID := model.workspace.items[routeIndex].payload.(discoveredRoute).ID
 	model = liveFilterSelect(t, model, item.UpstreamID, func(row entry) bool {
 		route, ok := row.payload.(discoveredRoute)
-		return ok && route.ID == model.active().items[routeIndex].key && route.ExternalID == item.UpstreamID && route.ProviderNodeID == item.NodeID
+		return ok && route.ID == selectedRouteID && route.ExternalID == item.UpstreamID && route.ProviderNodeID == item.NodeID
 	})
 	model, command = liveTUIKey(t, model, tea.KeyPressMsg{Code: 'c', Text: "c"})
 	if command != nil || model.form == nil || model.form.method != "physical_models.upsert" {
@@ -258,7 +257,7 @@ func runLiveProviderCase(t *testing.T, ipcPath, baseURL string, client *http.Cli
 	model, command = liveTUIKey(t, model, tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 	model = liveTUICommand(t, model, command)
 
-	model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: ']', Text: "]"})
+	model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: '2', Text: "2"})
 	physicalIndex := liveFindModelRow(model.active().items, item.PhysicalName, "physical")
 	if physicalIndex < 0 {
 		t.Fatal("saved Physical model was not listed in the TUI")
@@ -273,12 +272,11 @@ func runLiveProviderCase(t *testing.T, ipcPath, baseURL string, client *http.Cli
 	if model.mode != modeBrowse || model.workspace == nil || model.workspace.physical == nil {
 		t.Fatal("TUI did not open Physical source editing")
 	}
-	model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: 'h', Text: "h"})
 	for len(model.workspace.items) > 0 {
 		model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: 'd', Text: "d"})
 	}
-	model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: 'l', Text: "l"})
-	model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: 'C', Text: "C"})
+	model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: 'a', Text: "a"})
+	model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: tea.KeyEnter})
 	model = liveFilterSelect(t, model, item.UpstreamID, func(row entry) bool {
 		route, ok := row.payload.(discoveredRoute)
 		return ok && route.ID == selectedRouteID

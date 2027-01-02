@@ -48,7 +48,7 @@ of an account is in the command menu; none of them has a block of its own.
 ╭─ [1] Providers ───────────╮ ╭─ [0] Main · model-a · ● unsaved draft ──────╮
 │ accounts of one provider  │ │ what the selected row is, and its editor    │
 ╭─ [2] Models ──────────────╮ │                                             │
-│ Physical Combos Discovered│ │      ╭─ popup ─────────────────────╮        │
+│ Physical Combos           │ │      ╭─ popup ─────────────────────╮        │
 ╭─ [3] Requests ────────────╮ │      │ menu, form, picker, question│        │
 │ Requests Logs             │ │      ╰───────────────── its keys ──╯        │
 ╭─ [4] System ──────────────╮ │                                             │
@@ -80,7 +80,7 @@ Three rules carry the whole interface:
 |---|---|
 | `Enter` / `Esc` | Open / back |
 | `1`–`4`, `0` | Go to a block / to the main view |
-| `h` / `l`, `Tab` | Previous / next block; columns of an open model |
+| `h` / `l`, `Tab` | Previous / next block |
 | `[` / `]` | Previous / next tab |
 | `j` / `k`, `gg` / `G`, `,` / `.` | Move / first and last row / page |
 | `J` / `K`, `PgDn` / `PgUp`, `Ctrl+D` / `Ctrl+U` | Scroll the main view; the left cursor stays |
@@ -100,7 +100,7 @@ Three rules carry the whole interface:
 | `i` | Import models |
 | `D` / `O` | Sign in / cancel the sign-in |
 | `f`, `+` / `-`, `Ctrl+J` / `Ctrl+K` | In an open model: fidelity, weight, order |
-| `A`, `C` | Candidates: add all shown, matching or all |
+| `A` | All shown rows: add them to a Combo, or mark them in the import list |
 | `Ctrl+S` | Save the draft or the form |
 | `r` / `R` | Read this view again / update models and leaderboards from outside |
 | `z` | Zoom: normal, half, full |
@@ -244,6 +244,19 @@ model draft. `b` is the explicit activation action in provider/account
 contexts; it is not an implicit consequence of editing a model. Reconcile does
 not create, reorder, or repair Combo membership on the user's behalf.
 
+`a` opens the whole catalog in a popup above the sources, ready to search.
+Other offers of the same model come first. `Space` adds or removes a row,
+`Enter` adds the first hit or finishes, and everything goes into the draft.
+
+### Routes without a Physical model
+
+An opened account lists all its routes in the order they need attention: first
+those with `no model yet`, then those in use with `→` and the model's name, last
+those the account cannot use, with the reason. The line above the list counts
+the first and the last group. `c` turns the marked routes into a Physical model
+and proposes its name. A route that no account is known to have is shown in
+every account of its provider.
+
 ## Combo workspace
 
 Combos are named manual role configurations. The main work area shows the
@@ -287,10 +300,6 @@ backup/lifecycle, logging, and local TUI preferences as supported.
 
 ## Still missing
 
-- Candidates stay beside the members of an open model instead of appearing only
-  while adding.
-- Discovered is still a tab of Models, because routes without a Physical model
-  have no other place yet.
 - Endpoint access, client keys, backup and daemon settings are CLI only.
 
 [TUI_OPERATIONS.md](TUI_OPERATIONS.md) has the status operation by operation.

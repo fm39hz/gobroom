@@ -95,9 +95,6 @@ func (m *app) mainPosition() string {
 		}
 		return fmt.Sprintf("%.0f%%", 100*m.detail.ScrollPercent())
 	}
-	if m.workspace.physical != nil || m.workspace.combo != nil {
-		return "" // its two columns carry their own positions
-	}
 	return listPosition(&m.workspace.rows)
 }
 
@@ -140,12 +137,12 @@ func (m *app) mouseWheel(mouse tea.Mouse) {
 	default:
 		return
 	}
-	if m.mode != modeBrowse {
+	if _, open := m.currentPopup(); open || m.mode != modeBrowse {
 		m.wheelPopup(lines)
 		return
 	}
 	if m.overMain(mouse) {
-		m.wheelMain(mouse.X-m.layout().left-2, lines)
+		m.scrollMain(lines)
 		return
 	}
 	block, _ := m.dashboardHit(mouse.Y)
@@ -158,21 +155,12 @@ func (m *app) mouseWheel(mouse tea.Mouse) {
 	}
 }
 
-func (m *app) wheelMain(column, lines int) {
-	w, inner := m.workspace, m.detail.Width()
-	if !m.mainIsText() && (w.physical != nil || w.combo != nil) && inner >= splitColumnsWidth {
-		view := &w.rows
-		if column >= inner/2 {
-			view = &w.candidates
-		}
-		scrollList(view, lines)
-		return
-	}
-	m.scrollMain(lines)
-}
-
 func (m *app) wheelPopup(lines int) {
 	switch m.mode {
+	case modeBrowse:
+		if m.workspace.picking {
+			scrollList(&m.workspace.candidates, lines)
+		}
 	case modeHelp:
 		m.scrollHelp(lines)
 	case modeSourcePicker:
@@ -190,7 +178,7 @@ func (m *app) wheelPopup(lines int) {
 
 // mouseClick focuses the pane under the pointer and, on the left, the row.
 func (m *app) mouseClick(mouse tea.Mouse) {
-	if mouse.Button != tea.MouseLeft || m.mode != modeBrowse {
+	if _, open := m.currentPopup(); open || mouse.Button != tea.MouseLeft || m.mode != modeBrowse {
 		return
 	}
 	if m.overMain(mouse) {

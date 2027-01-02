@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -468,7 +469,7 @@ func TestDashboardRendersDistinctLazyGitStyleFramesAndAltScreen(t *testing.T) {
 		if !strings.Contains(content, "[1] Providers") || !strings.Contains(content, "[2] Models") || !strings.Contains(content, "[3] Requests") || !strings.Contains(content, "[4] System") {
 			t.Fatalf("width %d: dashboard panes are not independently titled:\n%s", width, view.Content)
 		}
-		if width == 140 && (!strings.Contains(view.Content, "Discovered") || !strings.Contains(view.Content, "Physical") || !strings.Contains(view.Content, "Combos")) {
+		if width == 140 && (!strings.Contains(view.Content, "Physical") || !strings.Contains(view.Content, "Combos")) {
 			t.Fatalf("wide layout omitted model tabs:\n%s", view.Content)
 		}
 		if got := lipgloss.Width(view.Content); got > width {
@@ -676,7 +677,7 @@ func TestComboWorkspacePreservesOrderAndSupportsExplicitMemberReorder(t *testing
 	w.candidates.SetFilterState(list.Unfiltered)
 	w.candidates.SetFilterText("")
 	// Add tau; additions append in explicit selection order.
-	w.column = 1
+	w.picking = true
 	w.candidates.Select(2)
 	_, _ = model.Update(tea.KeyPressMsg{Code: tea.KeySpace})
 	want := []modelReference{{Kind: "physical", ID: "omega", Weight: 3}, {Kind: "physical", ID: "alpha", Weight: 1}, {Kind: "physical", ID: "tau", Weight: 1}}
@@ -689,7 +690,7 @@ func TestComboWorkspacePreservesOrderAndSupportsExplicitMemberReorder(t *testing
 	if selected, ok := w.rows.SelectedItem().(entry); !ok || selected.modelRef != "omega" {
 		t.Fatalf("editing candidates moved workspace member cursor: %#v", w.rows.SelectedItem())
 	}
-	w.column = 0
+	w.picking = false
 	w.rows.Select(0)
 	_, _ = model.Update(tea.KeyPressMsg{Code: '+', Text: "+"})
 	want[0].Weight = 4
@@ -700,7 +701,7 @@ func TestComboWorkspacePreservesOrderAndSupportsExplicitMemberReorder(t *testing
 	w.rows.SetFilterText("")
 	// Candidate rows sort alphabetically, while the separate member pane owns
 	// execution order. Explicit J moves alpha after tau.
-	w.column = 0
+	w.picking = false
 	w.rows.Select(1)
 	_, _ = model.Update(tea.KeyPressMsg{Code: 'j', Mod: tea.ModCtrl})
 	want = []modelReference{{Kind: "physical", ID: "omega", Weight: 4}, {Kind: "physical", ID: "tau", Weight: 1}, {Kind: "physical", ID: "alpha", Weight: 1}}
@@ -714,7 +715,7 @@ func TestComboWorkspacePreservesOrderAndSupportsExplicitMemberReorder(t *testing
 	}
 	// Removing the focused selected member removes only that item.
 	w.candidates.SetFilterState(list.Unfiltered)
-	w.column = 0
+	w.picking = false
 	w.rows.Select(1) // tau in the ordered member list
 	_, _ = model.Update(tea.KeyPressMsg{Code: 'd', Text: "d"})
 	want = []modelReference{{Kind: "physical", ID: "omega", Weight: 4}, {Kind: "physical", ID: "alpha", Weight: 1}}
@@ -784,28 +785,22 @@ func TestComboWorkspaceUsesIndependentPanesAndLazyGitNavigation(t *testing.T) {
 			t.Fatal("local Combo workspace unexpectedly called daemon")
 		}
 		view := model.render()
-		if !strings.Contains(view, "Candidates") || !strings.Contains(view, "omega") || !strings.Contains(view, "alpha") {
-			t.Fatalf("width %d: Combo workspace did not render both independent panes:\n%s", width, view)
+		if main := ansi.Strip(model.renderWorkspace()); !strings.Contains(main, "omega") || strings.Contains(main, "alpha") {
+			t.Fatalf("width %d: the members are not shown alone:\n%s", width, main)
+		}
+		press(model, "a")
+		view = model.render()
+		if !strings.Contains(view, "Add members") || !strings.Contains(view, "alpha") {
+			t.Fatalf("width %d: the popup does not offer the other model:\n%s", width, view)
 		}
 		if got := lipgloss.Width(view); got > width {
 			t.Fatalf("width %d: Combo editor rendered %d cells", width, got)
 		}
 	}
-	if model.workspace.column != 0 {
-		t.Fatalf("member pane should receive sidebar Enter focus, got %d", model.workspace.column)
-	}
-	_, _ = model.Update(tea.KeyPressMsg{Code: 'l', Text: "l"})
-	if model.workspace.column != 1 {
-		t.Fatal("l did not focus candidate pane")
-	}
-	_, _ = model.Update(tea.KeyPressMsg{Code: 'h', Text: "h"})
-	if model.workspace.column != 0 {
-		t.Fatal("h did not focus ordered members pane")
-	}
-	_, _ = model.Update(tea.KeyPressMsg{Code: 'l', Text: "l"})
-	_, _ = model.Update(tea.KeyPressMsg{Code: 'j', Text: "j"})
-	if model.workspace.candidates.Index() != 1 {
-		t.Fatalf("j did not move within the focused candidate pane: index=%d", model.workspace.candidates.Index())
+	press(model, "enter") // ends the search
+	press(model, "j")
+	if !model.workspace.picking || model.workspace.candidates.Index() != 1 {
+		t.Fatalf("j did not move in the popup: index=%d", model.workspace.candidates.Index())
 	}
 	_, _ = model.Update(tea.KeyPressMsg{Code: 'v', Text: "v"})
 	if !model.workspace.details {
@@ -814,6 +809,10 @@ func TestComboWorkspaceUsesIndependentPanesAndLazyGitNavigation(t *testing.T) {
 	_, _ = model.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	if model.workspace.details || model.focus != focusMain {
 		t.Fatal("Esc should close details and preserve workspace context")
+	}
+	press(model, "esc")
+	if model.workspace.picking || model.focus != focusMain {
+		t.Fatal("Esc should close the popup and stay in the model")
 	}
 	_, _ = model.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	if model.focus != focusDashboard {
@@ -932,7 +931,8 @@ func TestComboEditorSaveAndExposureReachOpenAIModelsProjection(t *testing.T) {
 	if cmd != nil || model.mode != modeBrowse || model.workspace == nil {
 		t.Fatal("opening Combo editor unexpectedly called daemon")
 	}
-	model.Update(tea.KeyPressMsg{Code: 'l', Text: "l"})
+	press(model, "a")
+	press(model, "enter")
 	model.workspace.candidates.Select(0) // glm-5.3, displayed once as a canonical candidate
 	_, _ = model.Update(tea.KeyPressMsg{Code: tea.KeySpace})
 	_, save := model.Update(tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
@@ -1054,13 +1054,12 @@ func TestDiscoveredPhysicalComboOnboardingPublishesThroughModelsAPI(t *testing.T
 	model := newApp(socket)
 	model.width, model.height = 120, 40
 	model.activePanel = int(dashboardModels)
-	model.activeTabs[dashboardModels] = discoveredTab
 	rawRoutes, err := json.Marshal(routes)
 	if err != nil {
 		t.Fatal(err)
 	}
 	model.raw = map[sectionID]json.RawMessage{sectionDiscovered: rawRoutes, sectionPhysical: json.RawMessage(`[]`), sectionComboModels: json.RawMessage(`[]`)}
-	model.setPaneItems(model.activeContextIndex(), []entry{{key: routes[0].ID, title: "xkiro/" + routes[0].ExternalID, payload: routes[0]}})
+	openRoutes(model, node.ID)
 	_, _ = model.Update(tea.KeyPressMsg{Code: 'c', Text: "c"})
 	if model.form == nil || model.form.method != "physical_models.upsert" || len(model.form.typedSources) != 2 {
 		t.Fatalf("Discovered→Physical review did not preload equivalent routes: %#v", model.form)
@@ -1080,6 +1079,7 @@ func TestDiscoveredPhysicalComboOnboardingPublishesThroughModelsAPI(t *testing.T
 		t.Fatalf("saved Physical=%#v err=%v", physical, err)
 	}
 
+	model.focus = focusDashboard
 	model.activeTabs[dashboardModels] = physicalTab
 	model.setPaneItems(model.activeContextIndex(), []entry{{key: physical.Name, title: physical.Name, modelRef: physical.Name, modelKind: "physical", payload: physicalModel{Name: physical.Name, Policy: strategySpec{Ref: physical.Policy.Ref, Config: physical.Policy.Config}, Sources: []routeReference{{RouteID: routes[0].ID}, {RouteID: routes[1].ID}}, Enabled: true}}})
 	_, _ = model.Update(tea.KeyPressMsg{Code: tea.KeySpace})
@@ -1519,9 +1519,8 @@ func TestConnectionModelListToPublicComboOnboardingEndToEnd(t *testing.T) {
 		}
 	}
 
-	model.activePanel = int(dashboardModels)
-	model.activeTabs[dashboardModels] = discoveredTab
-	model.active().list.Select(0)
+	selectConnection("xkiro")
+	_, _ = model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	_, group := model.Update(tea.KeyPressMsg{Code: 'c', Text: "c"})
 	if group != nil || model.form == nil || model.form.method != "physical_models.upsert" || len(model.form.typedSources) != 2 {
 		method, sourceCount := "", 0
@@ -1538,6 +1537,7 @@ func TestConnectionModelListToPublicComboOnboardingEndToEnd(t *testing.T) {
 		t.Fatalf("persisted imported Physical=%#v err=%v", physical, err)
 	}
 
+	press(model, "2")
 	model.activeTabs[dashboardModels] = physicalTab
 	if len(model.active().items) != 1 || model.active().items[0].modelRef != physical.Name {
 		t.Fatalf("saved Physical was not present in its pane: %#v", model.active().items)
@@ -1935,10 +1935,10 @@ func TestModelTabsRetainCursorFilterAndSelectionIndependently(t *testing.T) {
 	model := newApp("/tmp/gobroom.sock")
 	model.width, model.height = 120, 40
 	model.activePanel = int(dashboardModels)
-	model.setPaneItems(model.contextIndex(int(dashboardModels), discoveredTab), []entry{{key: "route-a", title: "g4f/qwen-a"}, {key: "route-b", title: "orca/qwen-b"}})
+	model.setPaneItems(model.contextIndex(int(dashboardModels), comboTab), []entry{{key: "route-a", title: "g4f/qwen-a"}, {key: "route-b", title: "orca/qwen-b"}})
 	model.setPaneItems(model.contextIndex(int(dashboardModels), physicalTab), []entry{{key: "physical-a", title: "qwen-a"}})
-	model.activeTabs[dashboardModels] = discoveredTab
-	discovered := &model.panels[model.contextIndex(int(dashboardModels), discoveredTab)]
+	model.activeTabs[dashboardModels] = comboTab
+	discovered := &model.panels[model.contextIndex(int(dashboardModels), comboTab)]
 	discovered.list.SetFilterText("g4f/")
 	discovered.list.SetFilterState(list.FilterApplied)
 	discovered.list.Select(1)
@@ -1977,23 +1977,16 @@ func TestModelWorkspaceUsesTypedViewsAndSeparatesPhysicalMapping(t *testing.T) {
 	}
 }
 
-func TestSourcePickerBuildsFamilyFromProviderVariants(t *testing.T) {
+func TestMarkedRoutesOfAnAccountBecomeOnePhysical(t *testing.T) {
 	model := newApp("/tmp/gobroom.sock")
 	model.width, model.height = 140, 40
-	model.setPickerItems([]entry{
-		{key: "route-xkiro", title: "xkiro/qwen/qwen3.7-max:free", routeRef: "xkiro/qwen/qwen3.7-max:free", payload: discoveredRoute{ID: "xkiro-r", ProviderPrefix: "xkiro", ExternalID: "qwen/qwen3.7-max:free"}},
-		{key: "route-ocg", title: "ocg/qwen3.7-max", routeRef: "ocg/qwen3.7-max", payload: discoveredRoute{ID: "ocg-r", ProviderPrefix: "ocg", ExternalID: "qwen3.7-max"}},
-		{key: "route-g4f", title: "g4f/Qwen:qwen3.7-max", routeRef: "g4f/Qwen:qwen3.7-max", payload: discoveredRoute{ID: "g4f-r", ProviderPrefix: "g4f", ExternalID: "Qwen:qwen3.7-max"}},
-	})
-	model.mode = modeSourcePicker
-	_, _ = model.updateSourcePickerKey(tea.KeyPressMsg{Code: tea.KeySpace})
-	_, _ = model.updateSourcePickerKey(tea.KeyPressMsg{Code: 'j', Text: "j"})
-	_, _ = model.updateSourcePickerKey(tea.KeyPressMsg{Code: tea.KeySpace})
-	_, _ = model.updateSourcePickerKey(tea.KeyPressMsg{Code: 'j', Text: "j"})
-	_, _ = model.updateSourcePickerKey(tea.KeyPressMsg{Code: tea.KeySpace})
-	_, _ = model.updateSourcePickerKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+	model.raw[sectionDiscovered] = json.RawMessage(`[{"id":"xkiro-r","providerPrefix":"xkiro","externalId":"qwen/qwen3.7-max:free"},{"id":"ocg-r","providerPrefix":"ocg","externalId":"qwen3.7-max"},{"id":"g4f-r","providerPrefix":"g4f","externalId":"Qwen:qwen3.7-max"}]`)
+	openRoutes(model, "")
+	for _, key := range []string{"space", "j", "space", "j", "space", "c"} {
+		press(model, key)
+	}
 	if model.mode != modeForm || model.form == nil {
-		t.Fatal("Enter should pass selected provider variants to the canonical model editor")
+		t.Fatal("c should pass the marked routes to the model editor")
 	}
 	if len(model.form.typedSources) != 3 || model.form.typedSources[0].Fidelity != "alias" || len(model.form.typedSources[0].Evidence) == 0 {
 		t.Fatalf("typed source references=%#v", model.form.typedSources)
@@ -2020,7 +2013,6 @@ func TestDiscoveredGroupingSuggestsEquivalentRoutesFromWholeCatalog(t *testing.T
 	model := newApp("/tmp/gobroom.sock")
 	model.width, model.height = 140, 40
 	model.activePanel = int(dashboardModels)
-	model.activeTabs[dashboardModels] = discoveredTab
 	routes := []discoveredRoute{
 		{ID: "xkiro-route", ProviderPrefix: "xkiro", ExternalID: "qwen/qwen3.7-max:free"},
 		{ID: "ocg-route", ProviderPrefix: "ocg", ExternalID: "qwen3.7-max"},
@@ -2032,7 +2024,8 @@ func TestDiscoveredGroupingSuggestsEquivalentRoutesFromWholeCatalog(t *testing.T
 		t.Fatal(err)
 	}
 	model.raw = map[sectionID]json.RawMessage{sectionDiscovered: rawRoutes}
-	model.setPaneItems(model.activeContextIndex(), []entry{{key: routes[0].ID, title: "xkiro/qwen/qwen3.7-max:free", payload: routes[0]}})
+	openRoutes(model, "")
+	selectRoute(t, model, "xkiro-route")
 	_, _ = model.Update(tea.KeyPressMsg{Code: 'c', Text: "c"})
 	if model.mode != modeForm || model.form == nil {
 		t.Fatalf("f should open a reviewed Physical draft, mode=%v form=%#v", model.mode, model.form)
@@ -2052,15 +2045,11 @@ func TestDiscoveredBulkGroupingMergesMatchingPhysicalSourcesForReview(t *testing
 	model := newApp("/tmp/gobroom.sock")
 	model.width, model.height = 140, 40
 	model.activePanel = int(dashboardModels)
-	model.activeTabs[dashboardModels] = discoveredTab
 	model.raw = map[sectionID]json.RawMessage{
-		sectionPhysical: json.RawMessage(`[{"name":"qwen-3.7-max","sources":[{"routeId":"existing-route","fidelity":"exact"}],"policy":{"ref":{"kind":"strategy","id":"ordered-fallback","contractVersion":1}},"discoverable":true,"enabled":true}]`),
+		sectionDiscovered: json.RawMessage(`[{"id":"existing-route","providerPrefix":"existing","externalId":"qwen3.7-max"},{"id":"xkiro-route","providerPrefix":"xkiro","externalId":"qwen/qwen3.7-max:free"},{"id":"ocg-route","providerPrefix":"ocg","externalId":"qwen3.7-max"}]`),
+		sectionPhysical:   json.RawMessage(`[{"name":"qwen-3.7-max","sources":[{"routeId":"existing-route","fidelity":"exact"}],"policy":{"ref":{"kind":"strategy","id":"ordered-fallback","contractVersion":1}},"discoverable":true,"enabled":true}]`),
 	}
-	model.setPaneItems(model.activeContextIndex(), []entry{
-		{key: "existing-route", title: "existing/qwen3.7-max", payload: discoveredRoute{ID: "existing-route", ProviderPrefix: "existing", ExternalID: "qwen3.7-max"}},
-		{key: "xkiro-route", title: "xkiro/qwen/qwen3.7-max:free", payload: discoveredRoute{ID: "xkiro-route", ProviderPrefix: "xkiro", ExternalID: "qwen/qwen3.7-max:free"}},
-		{key: "ocg-route", title: "ocg/qwen3.7-max", payload: discoveredRoute{ID: "ocg-route", ProviderPrefix: "ocg", ExternalID: "qwen3.7-max"}},
-	})
+	openRoutes(model, "")
 	_, _ = model.Update(tea.KeyPressMsg{Code: tea.KeySpace})
 	_, _ = model.Update(tea.KeyPressMsg{Code: 'j', Text: "j"})
 	_, _ = model.Update(tea.KeyPressMsg{Code: tea.KeySpace})
@@ -2070,7 +2059,7 @@ func TestDiscoveredBulkGroupingMergesMatchingPhysicalSourcesForReview(t *testing
 	if model.mode != modeForm || model.form == nil {
 		t.Fatalf("bulk grouping did not open review form: mode=%v form=%#v status=%s", model.mode, model.form, model.status)
 	}
-	if got := model.form.memberLabels(); len(got) != 3 || got[0] != "existing-route" || got[1] != "xkiro-route" || got[2] != "ocg-route" {
+	if got := model.form.memberLabels(); len(got) != 3 || got[0] != "existing-route" || !slices.Contains(got, "xkiro-route") || !slices.Contains(got, "ocg-route") {
 		t.Fatalf("review form did not preserve existing sources and append selected variants: %#v", got)
 	}
 	if model.form.typedSources[0].Fidelity != "exact" || model.form.extra["strategyRef"] != (extensions.Ref{Kind: "strategy", ID: "ordered-fallback", ContractVersion: 1}) {

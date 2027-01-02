@@ -43,26 +43,19 @@ func TestPhysicalOverviewShowsSourcesAndProjectedLimits(t *testing.T) {
 	}
 }
 
-func TestPhysicalCandidatesScopeAndManualCatalog(t *testing.T) {
+func TestPhysicalCandidatesPutTheSameModelFirst(t *testing.T) {
 	owner := entry{payload: physicalModel{Name: "alias", Sources: []routeReference{{RouteID: "r1"}}}}
 	raw := map[sectionID]json.RawMessage{
 		sectionDiscovered: json.RawMessage(`[
 			{"id":"r1","providerPrefix":"a","externalId":"model"},
-			{"id":"r2","providerPrefix":"b","externalId":"model"},
-			{"id":"r3","providerPrefix":"b","externalId":"different"}]`),
+			{"id":"r3","providerPrefix":"b","externalId":"different"},
+			{"id":"r2","providerPrefix":"b","externalId":"model"}]`),
 	}
-	matches, err := buildWorkspaceCatalog(owner, raw, modelWorkspaceClient{}, false)
+	catalog, err := buildWorkspaceCatalog(owner, raw, modelWorkspaceClient{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(matches.Candidates) != 2 || matches.Candidates[1].key != "r2" {
-		t.Fatalf("matching routes = %#v", matches.Candidates)
-	}
-	all, err := buildWorkspaceCatalog(owner, raw, modelWorkspaceClient{}, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(all.Candidates) != 3 {
-		t.Fatalf("manual catalog = %#v", all.Candidates)
+	if got := catalog.Candidates; len(got) != 3 || got[0].key != "r1" || got[1].key != "r2" || got[2].key != "r3" {
+		t.Fatalf("candidates = %#v", got)
 	}
 }

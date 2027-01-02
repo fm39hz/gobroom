@@ -166,7 +166,7 @@ func (m *app) reopenRefusedForm() {
 	if len(m.refusedForms) == 0 || m.mode != modeBrowse || m.network != nil || m.active().list.FilterState() == list.Filtering {
 		return
 	}
-	if w := m.workspace; m.focus == focusMain && w != nil && (w.leaving || w.focusedList().FilterState() == list.Filtering) {
+	if w := m.workspace; m.focus == focusMain && w != nil && (w.leaving || w.picking || w.focusedList().FilterState() == list.Filtering) {
 		return
 	}
 	form := m.refusedForms[0]

@@ -23,10 +23,6 @@ func (m *app) mainViewTitle() string {
 	return "[0] Main · " + name
 }
 
-// splitColumnsWidth is the narrowest main pane that shows members and
-// candidates side by side.
-const splitColumnsWidth = 42
-
 func (m *app) renderWorkspace() string {
 	w := m.workspace
 	inner := m.bodyHeight() - 2
@@ -64,32 +60,13 @@ func (m *app) renderWorkspace() string {
 	if status != "" {
 		header += "\n" + muted.Render(ansi.Truncate(status, width, "…"))
 	}
-	if w.physical != nil || w.combo != nil {
-		if row := w.selectedEntry(); row != nil {
-			summary := row.summary
-			if w.column == 0 && w.combo != nil && comboUsesWeights(*w.combo) {
-				summary = row.title
-			}
-			if summary != "" {
-				header += "\n" + muted.Render(ansi.Truncate(summary, width, "…"))
-			}
-		}
-	}
-	// Rows that depend on the cursor get a fixed space, so moving through a
-	// list never moves the list itself.
-	if w.physical != nil || w.combo != nil {
-		header = fitBlock(header, width, 3)
-	}
 	footer := strings.Join(notes, "\n")
 	height := max(3, inner-lipgloss.Height(header))
 	if footer != "" {
 		height = max(3, height-lipgloss.Height(footer))
 	}
-	inMain := m.focus == focusMain
-	rowStyle := itemDelegate{selected: w.selected, checks: w.selectable(), summary: w.physical == nil && w.combo == nil, blurred: !inMain || w.column != 0}
-	candidateStyle := itemDelegate{selected: w.included, checks: true, blurred: !inMain || w.column != 1}
+	rowStyle := itemDelegate{selected: w.selected, checks: w.selectable(), summary: true, blurred: m.focus != focusMain || w.picking}
 	w.rows.SetDelegate(rowStyle)
-	w.candidates.SetDelegate(candidateStyle)
 	var body string
 	if w.leaf {
 		// The frame already carries the name; a header would only repeat it.
@@ -100,34 +77,6 @@ func (m *app) renderWorkspace() string {
 		m.detail.SetHeight(height)
 		m.detail.SetContent(m.mainPreview(w.owner))
 		return joinRows(fitBlock(m.detail.View(), width, height), footer)
-	} else if w.physical != nil || w.combo != nil {
-		left := max(12, width/2)
-		right := max(12, width-left)
-		w.rows.SetSize(max(4, left-4), max(2, height-2))
-		w.candidates.SetSize(max(4, right-4), max(2, height-2))
-		candidateTitle := "Candidates"
-		if w.physical != nil {
-			candidateTitle = "Matches · C all"
-			if w.showAllCandidates {
-				candidateTitle = "All routes · C matches"
-			} else if len(w.candidateItems) == 0 {
-				candidateTitle = "No matches · C all"
-			}
-		}
-		if width < splitColumnsWidth {
-			view := w.focusedList()
-			view.SetSize(max(6, width-4), max(2, height-2))
-			title, style := w.title, rowStyle
-			if w.column == 1 {
-				title, style = candidateTitle, candidateStyle
-			}
-			body = frame(frameTitle(title+" · h/l switch", inMain), listView(view, style), listPosition(view), max(12, width-2), height, inMain)
-		} else {
-			body = lipgloss.JoinHorizontal(lipgloss.Top,
-				frame(frameTitle(w.title, inMain && w.column == 0), listView(&w.rows, rowStyle), listPosition(&w.rows), left, height, inMain && w.column == 0),
-				frame(frameTitle(candidateTitle, inMain && w.column == 1), listView(&w.candidates, candidateStyle), listPosition(&w.candidates), right, height, inMain && w.column == 1),
-			)
-		}
 	} else if panel := m.signInPanel(width); panel != "" {
 		body = panel
 	} else {

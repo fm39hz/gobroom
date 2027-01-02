@@ -2,8 +2,10 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
+	"charm.land/bubbles/v2/list"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
@@ -85,6 +87,9 @@ func (m *app) currentPopup() (popup, bool) {
 		}
 		return p, true
 	}
+	if w := m.workspace; m.mode == modeBrowse && m.focus == focusMain && w != nil && w.picking && !w.details {
+		return m.candidatePopup(w), true
+	}
 	switch m.mode {
 	case modeForm:
 		if m.form != nil {
@@ -116,12 +121,40 @@ func (m *app) currentPopup() (popup, bool) {
 		return popup{title: "Strategy", rows: []string{m.strategyPicker.View(), "", detail}, hints: "j/k move · / search · enter select · esc back", size: room}, true
 	case modeSourcePicker:
 		marked := fmt.Sprintf("%d marked", len(m.pickerSelected))
-		if m.pickerTarget == "custom-connections" {
-			return popup{title: "Which accounts serve this model ID?", rows: []string{m.picker.View(), "", muted.Render(marked + " · only these accounts receive its requests")}, hints: "space mark · / search · enter apply · esc back"}, true
-		}
-		return popup{title: "Choose provider model variants", rows: []string{m.picker.View(), "", muted.Render(marked)}, hints: "space mark · / search · enter review · esc cancel"}, true
+		return popup{title: "Which accounts serve this model ID?", rows: []string{m.picker.View(), "", muted.Render(marked + " · only these accounts receive its requests")}, hints: "space mark · / search · enter apply · esc back"}, true
 	}
 	return popup{}, false
+}
+
+// candidatePopup adds sources to a Physical model or members to a Combo.
+func (m *app) candidatePopup(w *mainWorkspace) popup {
+	width, room := m.popupInner()
+	style := itemDelegate{selected: w.included, checks: true, summary: true}
+	w.candidates.SetDelegate(style)
+	problem := ""
+	if w.err != "" {
+		problem = ansi.Truncate(w.err, width, "…")
+		room--
+	}
+	w.candidates.SetSize(width, room)
+	p := popup{title: "Add sources · the same model comes first", rows: []string{listView(&w.candidates, style)}, size: room}
+	if problem != "" {
+		p.rows = append([]string{errorStyle.Render(problem)}, p.rows...)
+	}
+	if w.combo != nil {
+		p.title = "Add members"
+	}
+	if position := listPosition(&w.candidates); position != "" {
+		p.title += " · " + position
+	}
+	p.hints = "space add / remove · v details · enter done · / search · esc close"
+	if w.combo != nil {
+		p.hints = "space add / remove · A add all shown · s task and cost · v details · enter done · / search · esc close"
+	}
+	if w.candidates.FilterState() == list.Filtering {
+		p.hints = "type to search · ↓ or enter to the list · esc close"
+	}
+	return p
 }
 
 func (m *app) importPopup() popup {
@@ -189,7 +222,7 @@ func (m *app) formPopup() popup {
 			title = "Assigned connections (required)"
 		}
 		p.rows = append(p.rows, "", boldStyle.Render(title)+muted.Render("  tab past the last field to change them"))
-		members := form.memberLabels()
+		members := m.memberNames(form)
 		if len(members) == 0 {
 			p.rows = append(p.rows, muted.Render("  none yet"))
 		}
@@ -210,6 +243,38 @@ func (m *app) formPopup() popup {
 		p.rows = append(p.rows, "", muted.Render("Your input is hidden and not kept. Closing this form does not stop the sign-in."))
 	}
 	return p
+}
+
+// memberNames lists the members of a form by name where the catalog knows them.
+func (m *app) memberNames(form *formState) []string {
+	labels := form.memberLabels()
+	if len(labels) == 0 {
+		return nil
+	}
+	names := map[string]string{}
+	if models, err := m.modelClient().Build(workspaceRaw(m.raw, sectionDiscovered), workspaceRaw(m.raw, sectionPhysical), workspaceRaw(m.raw, sectionComboModels)); err == nil {
+		for _, row := range models.Discovered {
+			names[row.key] = row.title
+		}
+		for _, row := range slices.Concat(models.Physical, models.Combos) {
+			names[row.memberReference().ID] = row.title
+		}
+	}
+	accounts, _ := makeEntries(control.ConnectionsList.Name(), workspaceRaw(m.raw, sectionConnections), m.providers)
+	for _, row := range accounts {
+		names[row.key] = row.title
+	}
+	for index, label := range labels {
+		kind, id, typed := strings.Cut(label, ":")
+		if !typed {
+			kind, id = "", label
+		}
+		id, weight, _ := strings.Cut(id, " ")
+		if name := names[id]; name != "" {
+			labels[index] = join(name, when(kind != "connection", kind), strings.Trim(weight, "()"))
+		}
+	}
+	return labels
 }
 
 func (m *app) formHints() string {

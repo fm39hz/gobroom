@@ -71,13 +71,13 @@ func TestPhysicalSourcesOfferEveryRouteOfTheModel(t *testing.T) {
 	physical := physicalModel{ID: "phy", Name: "glm-5.3", Identity: control.PhysicalIdentity{CanonicalName: "z-ai/glm-5.3"}, Sources: []routeReference{{RouteID: "a", Fidelity: "alias"}}, Enabled: true}
 	model.workspace = model.newWorkspace(entry{key: "glm-5.3", title: "glm-5.3", modelKind: "physical", payload: physical}, nil)
 	model.resize()
-	if got := len(model.workspace.candidateItems); got != 3 {
-		t.Fatalf("suggested %d routes, want the 3 offers of glm-5.3", got)
+	if items := model.workspace.candidateItems; len(items) != 4 || items[3].key != "d" {
+		t.Fatalf("the offers of glm-5.3 do not come first: %+v", items)
 	}
 	model.Update(tea.KeyPressMsg{Code: 'a', Text: "a"})
 	w := model.workspace
-	if w.column != 1 || len(w.candidateItems) != 4 || w.candidates.FilterState() != list.Filtering {
-		t.Fatalf("a did not open the source search: column=%d candidates=%d filter=%v", w.column, len(w.candidateItems), w.candidates.FilterState())
+	if !w.picking || len(w.candidateItems) != 4 || w.candidates.FilterState() != list.Filtering {
+		t.Fatalf("a did not open the source search: picking=%v candidates=%d filter=%v", w.picking, len(w.candidateItems), w.candidates.FilterState())
 	}
 	for _, char := range "two" {
 		model.Update(tea.KeyPressMsg{Code: char, Text: string(char)})

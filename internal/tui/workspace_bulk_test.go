@@ -11,7 +11,7 @@ func TestAddVisibleWorkspaceCandidatesRequiresAppliedFilter(t *testing.T) {
 	m := workspaceFixture(t)
 	w := m.newWorkspace(entry{key: "junior", payload: comboModel{Name: "junior"}}, nil)
 	m.workspace = w
-	w.column = 1
+	w.picking = true
 	w.candidates.SetFilterText("route-")
 	w.candidates.SetFilterState(list.Filtering)
 
@@ -28,7 +28,7 @@ func TestAddVisibleWorkspaceCandidatesAddsFilteredMissingModelsInOrder(t *testin
 		Strategy: strategySpec{Ref: kernel.StrategyRef("weighted-fallback", 1)},
 	}}, nil)
 	m.workspace = w
-	w.column = 1
+	w.picking = true
 	w.candidates.SetFilterText("model-")
 	w.candidates.SetFilterState(list.FilterApplied)
 
@@ -39,7 +39,7 @@ func TestAddVisibleWorkspaceCandidatesAddsFilteredMissingModelsInOrder(t *testin
 	if w.combo.Members[1].Kind != "physical" || w.combo.Members[1].ID != "model-b" || w.combo.Members[1].Weight != 1 {
 		t.Fatalf("bulk model add lost identity or weighted default: %#v", w.combo.Members[1])
 	}
-	if m.status != "added 1 visible candidate(s); Ctrl-S commits, Esc discards" {
+	if m.status != "added 1 models to the draft · Ctrl+S saves" {
 		t.Fatalf("unexpected add status: %q", m.status)
 	}
 }

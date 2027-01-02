@@ -42,7 +42,6 @@ var keyMeanings = map[string]string{
 	"D":      "sign in",
 	"O":      "cancel the sign-in",
 	"b":      "turn on or off",
-	"C":      "matching or all candidates",
 	"A":      "all shown rows",
 	"f":      "fidelity",
 	"+":      "more weight",
@@ -118,11 +117,6 @@ func (m *app) listActions() []action {
 		return []action{open, expose,
 			{key: "a", name: "new combo", label: "new combo", run: do((*app).addHere)},
 			edit, remove, routes, combo, details, reconcile}
-	case "discovered":
-		return []action{open,
-			{key: "c", name: "physical model from marked routes", label: "physical model of marked", run: do((*app).composeMarked)},
-			{key: "a", name: "new custom model ID", label: "add a model ID", run: do((*app).addHere)},
-			edit, details, reconcile}
 	case "usage":
 		return []action{open, {key: "v", name: "full record", label: "full record", run: do((*app).openUsageRecord)}}
 	case "transform-bindings":
@@ -164,7 +158,7 @@ func (m *app) workspaceActions(w *mainWorkspace) []action {
 			{key: "i", name: "import models", label: "import models", draft: true, run: onAccount((*app).previewConnectionModels)},
 			test, addModelAction("a"),
 			{key: "c", name: "physical model from marked routes", label: "physical model of marked", draft: true, run: do((*app).groupWorkspaceRoutes)},
-			toggle, settings, open, details}, accountMenu()...)
+			edit, toggle, settings, open, details}, accountMenu()...)
 	case providerNode:
 		open.label = "open account"
 		return append([]action{open,
@@ -196,12 +190,20 @@ func (m *app) modelActions(w *mainWorkspace, open, edit, settings, details actio
 	if w.dirty || w.splitDraft != nil {
 		result = append(result, action{key: "ctrl+s", name: "save", label: "save", run: (*app).saveWorkspace})
 	}
+	show := action{key: "s", name: "show models by", label: "task and cost", run: do((*app).openModelChoice)}
+	if w.picking {
+		result = append(result, details)
+		if w.combo != nil {
+			result = append(result, action{key: "A", name: "add all shown", label: "add all shown", draft: true, run: do((*app).addVisibleWorkspaceCandidates)}, show)
+		}
+		return result
+	}
 	add := action{key: "a", name: "add source", label: "add source", draft: true, run: (*app).searchWorkspaceCandidates}
 	if w.combo != nil {
 		add.name, add.label = "add member", "add member"
 	}
 	result = append(result, add)
-	if w.column == 0 {
+	if len(w.items) > 0 {
 		result = append(result,
 			action{key: "d", name: "remove", label: "remove", draft: true, run: do((*app).removeWorkspaceMembers)},
 			action{key: "ctrl+j", name: "move down", label: "move down", draft: true, run: do(func(m *app) { m.moveWorkspaceMember(true) })},
@@ -213,22 +215,15 @@ func (m *app) modelActions(w *mainWorkspace, open, edit, settings, details actio
 				action{key: "+", name: "more weight", label: "more weight", draft: true, run: do(func(m *app) { m.weightWorkspaceMember(true) })},
 				action{key: "-", name: "less weight", label: "less weight", draft: true, run: do(func(m *app) { m.weightWorkspaceMember(false) })})
 		}
-	} else if w.combo != nil {
-		result = append(result, action{key: "A", name: "add all shown", label: "add all shown", draft: true, run: do((*app).addVisibleWorkspaceCandidates)})
 	}
 	result = append(result,
 		action{key: "p", name: "expose or hide", label: "expose / hide", draft: true, run: do((*app).stageExposure)},
 		settings,
 		action{key: "x", name: "routes", label: "routes", run: (*app).explainWorkspaceRoutes},
 		action{key: "t", name: "test", label: "test a request", run: (*app).openWorkspacePreflight},
-		action{key: "s", name: "show models by", label: "task and cost", run: do((*app).openModelChoice)},
 		open, details, edit)
 	if w.physical != nil {
 		result = append(result,
-			action{key: "C", name: "matching or all candidates", label: "matches / all", run: do(func(m *app) {
-				w.showAllCandidates = !w.showAllCandidates
-				m.buildWorkspace(w)
-			})},
 			action{name: "split", label: "move the marked sources to a new model", run: (*app).beginPhysicalSplit})
 	}
 	return result
@@ -378,14 +373,6 @@ func (m *app) addHere() {
 		m.openForm(newPhysicalModelForm(nil))
 	case "combos":
 		m.openForm(newComboModelForm(nil))
-	case "discovered":
-		if selected != nil {
-			if route, ok := selected.payload.(discoveredRoute); ok && route.ProviderNodeID != "" {
-				m.openForm(newCustomModelForm(route.ProviderNodeID, nil, nil))
-				return
-			}
-		}
-		m.status = "select a route of the provider that serves the model"
 	case "transform-catalog":
 		if selected != nil {
 			if descriptor, ok := selected.payload.(extensions.Descriptor); ok {
@@ -397,13 +384,8 @@ func (m *app) addHere() {
 	}
 }
 
-// composeMarked turns the marked rows into a model: routes into a Physical
-// model, models into a Combo.
+// composeMarked turns the marked models into a Combo.
 func (m *app) composeMarked() {
-	if m.active().definition.view == "discovered" {
-		m.openForm(m.physicalGroupingForm(m.selectedDiscoveredRoutes(), m.selectedRouteRefs()))
-		return
-	}
 	form := newComboModelForm(m.selectedTypedModelRefs())
 	form.title = "Create combo from selected models"
 	m.openForm(form)
@@ -598,7 +580,7 @@ func (m *app) menuPopup() popup {
 // The help
 
 var movementHelp = [][2]string{
-	{"h / l", "previous / next block · columns of an open model"},
+	{"h / l", "previous / next block"},
 	{"1–4, 0", "go to a block · to the main view"},
 	{"[ / ]", "previous / next tab"},
 	{"j / k", "move in the list"},
@@ -636,12 +618,6 @@ func (m *app) keyHints(width int) string {
 		return "type to search · enter keep · esc cancel"
 	case m.focus == focusMain:
 		hints = append(hints, "esc back")
-		if w != nil && (w.physical != nil || w.combo != nil) {
-			if w.column == 1 {
-				hints = append(hints, "space add/remove")
-			}
-			hints = append(hints, "h/l columns")
-		}
 	case m.insideProvider():
 		hints = append(hints, "esc providers")
 	}

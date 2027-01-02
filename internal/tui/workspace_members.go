@@ -17,16 +17,12 @@ func (m *app) addVisibleWorkspaceCandidates() {
 		w.err = "bulk adding visible candidates is available only for Combo models"
 		return
 	}
-	if w.column != 1 {
-		w.err = "focus the candidates pane before adding visible candidates"
-		return
-	}
 	if w.busy || w.conflict || w.unavailable {
 		w.err = "workspace is saving, changed or unavailable; reload/discard before editing"
 		return
 	}
 	if w.candidates.FilterState() != list.FilterApplied || strings.TrimSpace(w.candidates.FilterValue()) == "" {
-		w.err = "apply a nonempty candidate filter before bulk adding"
+		w.err = "search for something first · A adds every hit"
 		return
 	}
 
@@ -58,10 +54,10 @@ func (m *app) addVisibleWorkspaceCandidates() {
 		m.status = "no new visible candidates to add"
 		return
 	}
-	w.dirty = true
+	w.dirty, w.picked = true, true
 	w.err = ""
 	m.buildWorkspace(w)
-	m.status = "added " + strconv.Itoa(added) + " visible candidate(s); Ctrl-S commits, Esc discards"
+	m.status = "added " + strconv.Itoa(added) + " models to the draft · Ctrl+S saves"
 }
 
 func (m *app) toggleWorkspaceMember(row entry) {
@@ -109,9 +105,6 @@ func (m *app) toggleWorkspaceMember(row entry) {
 
 func (m *app) moveWorkspaceMember(down bool) {
 	w := m.workspace
-	if w.column != 0 {
-		return
-	}
 	row := w.selectedEntry()
 	if row == nil {
 		return
@@ -177,7 +170,7 @@ func (m *app) removeWorkspaceMembers() {
 
 func (m *app) weightWorkspaceMember(increase bool) {
 	w := m.workspace
-	if w.combo == nil || w.column != 0 || !comboUsesWeights(*w.combo) {
+	if w.combo == nil || !comboUsesWeights(*w.combo) {
 		return
 	}
 	row := w.selectedEntry()

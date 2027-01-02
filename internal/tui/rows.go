@@ -37,6 +37,7 @@ type entry struct {
 	styled                                string // detail with its styles; empty when it has none
 	filterValue                           string
 	routeRef                              string
+	serves                                string // the Physical models that use a route
 	modelRef                              string
 	modelKind                             string
 	publicName                            string
@@ -173,7 +174,8 @@ func (c modelWorkspaceClient) build(discoveredJSON, physicalJSON, comboJSON json
 	for index := range discovered {
 		if route, ok := discovered[index].payload.(discoveredRoute); ok {
 			if models := routePhysical[route.ID]; len(models) > 0 {
-				discovered[index].note("Serves", strings.Join(models, ", "))
+				discovered[index].serves = strings.Join(models, ", ")
+				discovered[index].note("Serves", discovered[index].serves)
 			}
 		}
 	}
@@ -363,17 +365,6 @@ func findTransformDescriptor(raw json.RawMessage, ref extensions.Ref) (extension
 		}
 	}
 	return extensions.Descriptor{}, false
-}
-
-func makeSourceEntries(catalogJSON json.RawMessage, knownProviders []providerNode) ([]entry, error) {
-	items, err := makeEntries(control.ModelsList.Name(), catalogJSON, knownProviders)
-	if err != nil {
-		return nil, err
-	}
-	for index := range items {
-		items[index].kind = "source"
-	}
-	return items, nil
 }
 
 func makeDiscoveredEntries(raw json.RawMessage, knownProviders []providerNode, connectionJSON ...json.RawMessage) ([]entry, error) {
