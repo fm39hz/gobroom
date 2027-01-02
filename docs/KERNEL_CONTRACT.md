@@ -64,6 +64,19 @@ semantic invocation
 The current kernel contract is represented by `ProviderAdapter` in
 `internal/kernel/contract.go`; provider execution is wired by the daemon.
 
+### Execution stages in code
+
+| File in `internal/kernel` | Owns | May end in |
+| --- | --- | --- |
+| `execution.go` | graph walk, member and route order | next member |
+| `candidate.go` | whether a route can serve; acquires nothing | next route |
+| `attempt.go` | scheduler slot, lease, prepare, dispatch, rejection | next route, same-route redispatch, or settled |
+| `attempt_response.go` | delivery and settlement of an accepted response | settled only |
+| `outcome.go` | evidence sent to the runtime gate | |
+
+A route answers its member with one `verdict`: settled, or the next route may
+run. After a 2xx there is no path back to another route.
+
 ## Scheduling and fallback
 
 Typed eligibility removes incompatible or runtime-blocked members before
@@ -174,7 +187,10 @@ gates still require separate proof; these are not plugin-sandbox guarantees.
 
 Adapters report lifecycle completion/error through hooks. A 2xx header is not
 success until the adapter's response/stream completion boundary, and client
-cancellation is neutral health evidence. The kernel enriches successful usage
+cancellation is neutral health evidence. A client that leaves after receiving
+the frame ending its protocol (`[DONE]`, `response.completed`, `message_stop`)
+was served: the attempt is recorded `ok`, and accounting and session state are
+settled under a five-second bound detached from that client. The kernel enriches successful usage
 with logical model, route, connection and elapsed time, then attempts a
 non-blocking send to a bounded event channel. Runtime health updates and
 persistent usage workers consume events independently of response delivery.

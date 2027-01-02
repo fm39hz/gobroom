@@ -42,37 +42,37 @@ type PublicModel struct {
 }
 
 type Route struct {
-	Priority               int
-	ExecutionData          []extensions.ModelExecutionValue `json:"-"`
-	ID                     string
-	NodeID                 string
-	DisplayPrefix          string
-	ExternalModel          string
-	Protocol               Protocol
-	OperationBindings      map[normalize.Operation]RouteOperationBinding
-	DefinitionID           string
-	DefinitionRef          extensions.Ref
-	AuthFlowID             string
-	ErrorClassifierRef     extensions.Ref
-	QuotaSourceRef         extensions.Ref
-	QuotaEndpointRef       extensions.Ref
-	QuotaTransportRef      extensions.Ref
-	QuotaEndpointOptions   EndpointOptions
-	QuotaWindowName        string
-	UsageSourceRef         extensions.Ref
-	UsageOptions           UsageSourceOptions
-	SessionStoreRef        extensions.Ref
-	SessionOperationRef    extensions.Ref `json:"-"` // exact operation selected for this request, not snapshot configuration
-	Profile                CapabilityProfile
-	Limits                 TokenLimits
-	Weight                 int
-	Enabled                bool
-	BaseURL                string
-	CredentialID           string
-	CredentialType         string
-	CredentialRecovery     CredentialRecovery
-	CredentialPresentation CredentialPresentation
-	HealthGeneration       RouteHealthGeneration `json:"-"`
+	Priority               int                                           `json:"priority"`
+	ExecutionData          []extensions.ModelExecutionValue              `json:"-"`
+	ID                     string                                        `json:"id"`
+	NodeID                 string                                        `json:"nodeId"`
+	DisplayPrefix          string                                        `json:"displayPrefix"`
+	ExternalModel          string                                        `json:"externalModel"`
+	Protocol               Protocol                                      `json:"protocol"`
+	OperationBindings      map[normalize.Operation]RouteOperationBinding `json:"operationBindings"`
+	DefinitionID           string                                        `json:"definitionId"`
+	DefinitionRef          extensions.Ref                                `json:"definitionRef"`
+	AuthFlowID             string                                        `json:"authFlowId"`
+	ErrorClassifierRef     extensions.Ref                                `json:"errorClassifierRef"`
+	QuotaSourceRef         extensions.Ref                                `json:"quotaSourceRef"`
+	QuotaEndpointRef       extensions.Ref                                `json:"quotaEndpointRef"`
+	QuotaTransportRef      extensions.Ref                                `json:"quotaTransportRef"`
+	QuotaEndpointOptions   EndpointOptions                               `json:"quotaEndpointOptions"`
+	QuotaWindowName        string                                        `json:"quotaWindowName"`
+	UsageSourceRef         extensions.Ref                                `json:"usageSourceRef"`
+	UsageOptions           UsageSourceOptions                            `json:"usageOptions"`
+	SessionStoreRef        extensions.Ref                                `json:"sessionStoreRef"`
+	SessionOperationRef    extensions.Ref                                `json:"-"` // exact operation selected for this request, not snapshot configuration
+	Profile                CapabilityProfile                             `json:"profile"`
+	Limits                 TokenLimits                                   `json:"limits"`
+	Weight                 int                                           `json:"weight"`
+	Enabled                bool                                          `json:"enabled"`
+	BaseURL                string                                        `json:"baseUrl"`
+	CredentialID           string                                        `json:"credentialId"`
+	CredentialType         string                                        `json:"credentialType"`
+	CredentialRecovery     CredentialRecovery                            `json:"credentialRecovery"`
+	CredentialPresentation CredentialPresentation                        `json:"credentialPresentation"`
+	HealthGeneration       RouteHealthGeneration                         `json:"-"`
 }
 
 // ExecutionRouteContext freezes the exact serving snapshot and compatible
@@ -145,13 +145,13 @@ func (g RouteHealthGeneration) ForQuota(connectionID, modelRef string) string {
 }
 
 type RouteOperationBinding struct {
-	ContractVersion    uint64
-	AdapterIDs         []string
-	Idempotency        map[string]IdempotencyPolicy
-	ErrorClassifierRef extensions.Ref
-	UsageSourceRef     extensions.Ref
-	UsageOptions       UsageSourceOptions
-	SessionStoreRef    extensions.Ref
+	ContractVersion    uint64                       `json:"contractVersion"`
+	AdapterIDs         []string                     `json:"adapterIds"`
+	Idempotency        map[string]IdempotencyPolicy `json:"idempotency"`
+	ErrorClassifierRef extensions.Ref               `json:"errorClassifierRef"`
+	UsageSourceRef     extensions.Ref               `json:"usageSourceRef"`
+	UsageOptions       UsageSourceOptions           `json:"usageOptions"`
+	SessionStoreRef    extensions.Ref               `json:"sessionStoreRef"`
 }
 
 type Snapshot struct {
@@ -173,13 +173,13 @@ type Snapshot struct {
 }
 
 type ResolvedModel struct {
-	PublicName     string
-	TargetRef      string
-	Strategy       Strategy
-	StrategyRef    extensions.Ref
-	StrategyConfig json.RawMessage
-	StickyLimit    int
-	Candidates     []Route
+	PublicName     string          `json:"publicName"`
+	TargetRef      string          `json:"targetRef"`
+	Strategy       Strategy        `json:"strategy"`
+	StrategyRef    extensions.Ref  `json:"strategyRef"`
+	StrategyConfig json.RawMessage `json:"strategyConfig"`
+	StickyLimit    int             `json:"stickyLimit"`
+	Candidates     []Route         `json:"candidates"`
 }
 
 type MemberKind string

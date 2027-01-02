@@ -1,6 +1,7 @@
 package renderers
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -74,7 +75,10 @@ type openAIChatSession struct {
 	responseError       kernel.ClientFailure
 	responseErrored     bool
 	errorSent           bool
+	terminal            bool
 }
+
+func (s *openAIChatSession) TerminalDelivered() bool { return s.terminal }
 
 func (s *openAIChatSession) Emit(_ context.Context, event kernel.ResponseEvent) error {
 	if event.Kind == kernel.EventResponseError {
@@ -100,6 +104,7 @@ func (s *openAIChatSession) Emit(_ context.Context, event kernel.ResponseEvent) 
 		if flusher, ok := s.writer.(http.Flusher); ok {
 			flusher.Flush()
 		}
+		s.terminal = s.terminal || s.streaming && err == nil && terminalFrame(event.WireFormat, event.Raw)
 		return err
 	}
 	switch event.Kind {
@@ -463,6 +468,36 @@ type wireSession struct {
 	responseError   kernel.ClientFailure
 	responseErrored bool
 	errorSent       bool
+	terminal        bool
+}
+
+func (s *wireSession) TerminalDelivered() bool { return s.terminal }
+
+// terminalFrame recognizes the SSE data line that ends a client protocol.
+func terminalFrame(format normalize.Format, raw []byte) bool {
+	data, found := bytes.CutPrefix(bytes.TrimSpace(raw), []byte("data:"))
+	if !found {
+		return false
+	}
+	data = bytes.TrimSpace(data)
+	var marker string
+	switch format {
+	case normalize.FormatOpenAIChat:
+		return string(data) == "[DONE]"
+	case normalize.FormatOpenAIResponses:
+		marker = "response.completed"
+	case normalize.FormatAnthropic:
+		marker = "message_stop"
+	default:
+		return false
+	}
+	if !bytes.Contains(data, []byte(marker)) {
+		return false
+	}
+	var event struct {
+		Type string `json:"type"`
+	}
+	return json.Unmarshal(data, &event) == nil && event.Type == marker
 }
 
 func (s *wireSession) Emit(_ context.Context, event kernel.ResponseEvent) error {
@@ -491,6 +526,7 @@ func (s *wireSession) Emit(_ context.Context, event kernel.ResponseEvent) error 
 	if flusher, ok := s.writer.(http.Flusher); ok {
 		flusher.Flush()
 	}
+	s.terminal = s.terminal || s.streaming && err == nil && terminalFrame(s.format, event.Raw)
 	return err
 }
 func (s *wireSession) Finish(_ context.Context, err error) error {

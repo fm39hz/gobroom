@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 )
 
 var ErrResponseOutputLimit = errors.New("operation response exceeded its output byte limit")
@@ -18,6 +19,29 @@ type responseCommitWriter struct {
 	written   int64
 	ctx       context.Context
 	failure   error
+	delivered bool
+}
+
+// settlementTimeout bounds accounting and session writes that outlive a client.
+const settlementTimeout = 5 * time.Second
+
+// settlementContext keeps request values while ignoring a client that left
+// after its complete answer.
+func settlementContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), settlementTimeout)
+}
+
+// markResponseDelivered records that the client holds the whole answer. It
+// does nothing after a failed write or flush, which renderers may not report.
+func markResponseDelivered(writer http.ResponseWriter) {
+	if commit, ok := writer.(*responseCommitWriter); ok && commit.failure == nil {
+		commit.delivered = true
+	}
+}
+
+func responseDelivered(writer http.ResponseWriter) bool {
+	commit, ok := writer.(*responseCommitWriter)
+	return ok && commit.delivered
 }
 
 func (w *responseCommitWriter) Committed() bool { return w != nil && w.committed }

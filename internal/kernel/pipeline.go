@@ -60,6 +60,11 @@ type ResponseRenderSession interface {
 	Finish(context.Context, error) error
 }
 
+// TerminalObserver is implemented by render sessions that forward provider
+// frames unchanged. It reports that the client already holds the frame ending
+// its protocol, so nothing is left to deliver.
+type TerminalObserver interface{ TerminalDelivered() bool }
+
 type ResponseRenderer interface {
 	ID() normalize.Format
 	SupportsResponse(ResponseRenderContext) CompatibilityPlan
@@ -454,7 +459,10 @@ func (a ComposedAdapter) RenderResponse(ctx context.Context, response UpstreamRe
 		if err := session.Emit(rendererCtx, event); err != nil {
 			return WrapResponseFailure(ResponseFailureRenderer, err)
 		}
-		if err := ctx.Err(); err != nil {
+		if observer, ok := session.(TerminalObserver); ok && observer.TerminalDelivered() {
+			markResponseDelivered(writer)
+		}
+		if err := ctx.Err(); err != nil && event.Kind != EventResponseComplete {
 			return WrapResponseFailure(ResponseFailureRenderer, err)
 		}
 		responseOutputStarted = responseWriterOutputStarted(writer)
@@ -504,6 +512,14 @@ func (a ComposedAdapter) RenderResponse(ctx context.Context, response UpstreamRe
 		return err
 	}
 	decodeErr := a.Response.Decode(ctx, response, emit, decodeHooks)
+	if ctx.Err() != nil && pendingCompletion != nil && responseDelivered(writer) {
+		// SDKs hang up on the terminal frame instead of waiting for EOF. The
+		// answer is complete; only local bookkeeping remains.
+		var cancel context.CancelFunc
+		ctx, cancel = settlementContext(ctx)
+		defer cancel()
+		rendererCtx, decodeErr, emitFailure = ctx, nil, nil
+	}
 	if emitFailure != nil {
 		decodeErr = emitFailure
 	}
@@ -558,9 +574,7 @@ func (a ComposedAdapter) RenderResponse(ctx context.Context, response UpstreamRe
 	if finishErr != nil {
 		return fail(ResponseFailureRenderer, finishErr)
 	}
-	if err := ctx.Err(); err != nil {
-		return fail(ResponseFailureRenderer, err)
-	}
+	markResponseDelivered(writer)
 	if !decoderCompleted {
 		completionUsage.Status = "ok"
 	}
