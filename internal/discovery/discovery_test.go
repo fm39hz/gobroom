@@ -333,10 +333,10 @@ func TestConnectionTestUsesSelectedCredentialAndRefreshImportsOnDemand(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateConnection(store.CreateConnectionInput{ProviderNodeID: node.ID, Name: "primary", CredentialType: "api_key", Secret: "priority-key", Priority: 10}); err != nil {
+	if _, err := s.CreateConnection(store.CreateConnectionInput{ProviderNodeID: node.ID, Name: "primary", CredentialType: "api_key", Secret: "priority-key", Priority: new(10)}); err != nil {
 		t.Fatal(err)
 	}
-	selected, err := s.CreateConnection(store.CreateConnectionInput{ProviderNodeID: node.ID, Name: "alternate", CredentialType: "api_key", Secret: "selected-key", Priority: 20})
+	selected, err := s.CreateConnection(store.CreateConnectionInput{ProviderNodeID: node.ID, Name: "alternate", CredentialType: "api_key", Secret: "selected-key", Priority: new(20)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -681,10 +681,10 @@ func TestConnectionTestUsesSelectedCredentialAndRefreshCanImportThatConnection(t
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateConnection(store.CreateConnectionInput{ProviderNodeID: node.ID, Name: "primary", CredentialType: "api_key", Secret: "priority-key", Priority: 10}); err != nil {
+	if _, err := s.CreateConnection(store.CreateConnectionInput{ProviderNodeID: node.ID, Name: "primary", CredentialType: "api_key", Secret: "priority-key", Priority: new(10)}); err != nil {
 		t.Fatal(err)
 	}
-	selected, err := s.CreateConnection(store.CreateConnectionInput{ProviderNodeID: node.ID, Name: "alternate", CredentialType: "api_key", Secret: "selected-key", Priority: 20})
+	selected, err := s.CreateConnection(store.CreateConnectionInput{ProviderNodeID: node.ID, Name: "alternate", CredentialType: "api_key", Secret: "selected-key", Priority: new(20)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -740,10 +740,10 @@ func TestConnectionTestUsesSelectedAccountAndPreviewsWithoutImporting(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateConnection(store.CreateConnectionInput{ProviderNodeID: node.ID, Name: "primary", CredentialType: "api_key", Secret: "priority-key", Priority: 10}); err != nil {
+	if _, err := s.CreateConnection(store.CreateConnectionInput{ProviderNodeID: node.ID, Name: "primary", CredentialType: "api_key", Secret: "priority-key", Priority: new(10)}); err != nil {
 		t.Fatal(err)
 	}
-	selected, err := s.CreateConnection(store.CreateConnectionInput{ProviderNodeID: node.ID, Name: "alternate", CredentialType: "api_key", Secret: "selected-key", Priority: 20})
+	selected, err := s.CreateConnection(store.CreateConnectionInput{ProviderNodeID: node.ID, Name: "alternate", CredentialType: "api_key", Secret: "selected-key", Priority: new(20)})
 	if err != nil {
 		t.Fatal(err)
 	}

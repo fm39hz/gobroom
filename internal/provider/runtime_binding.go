@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 
 	"github.com/fm39hz/gobroom/internal/extensions"
@@ -422,6 +423,18 @@ func RuntimeBindingsForProtocol(bindings map[string]RuntimeBinding, definitionRe
 		}
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].Operation < result[j].Operation })
+	return result
+}
+
+// InferenceProtocols lists the protocols a definition can serve chat with.
+func InferenceProtocols(bindings map[string]RuntimeBinding, definitionRef extensions.Ref) []kernel.Protocol {
+	var result []kernel.Protocol
+	for _, binding := range bindings {
+		if binding.DefinitionRef == definitionRef && binding.Adapter != nil && binding.TaskRef.ID == string(normalize.OperationChatGenerate) && !slices.Contains(result, binding.Protocol) {
+			result = append(result, binding.Protocol)
+		}
+	}
+	slices.Sort(result)
 	return result
 }
 

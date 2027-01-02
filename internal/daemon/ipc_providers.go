@@ -122,6 +122,11 @@ func (d *Daemon) controlProvidersUpdate(_ context.Context, input control.UpdateP
 	if input.AuthMode != "" && d.authFlowID(definitionRef, input.AuthMode) == "" {
 		return control.Provider{}, control.Fail(control.CodeInvalidParams, fmt.Sprintf("provider definition %q does not declare default credential type %q", definitionID, input.AuthMode))
 	}
+	if definitionRef != previousProvider.DefinitionRef() || (input.Protocol != "" && input.Protocol != previousProvider.Protocol) {
+		if input.Protocol, err = d.definitionProtocol(definitionRef, input.Protocol); err != nil {
+			return control.Provider{}, err
+		}
+	}
 	// Built-in prefixes belong to one definition, so either half can conflict.
 	if input.Prefix != "" || definitionID != previousProvider.DefinitionID {
 		prefix := input.Prefix

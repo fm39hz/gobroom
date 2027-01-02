@@ -478,7 +478,8 @@ type CreateConnectionInput struct {
 	Name           string `json:"name,omitempty"`
 	CredentialType string `json:"credentialType,omitempty"`
 	Secret         string `json:"secret,omitempty"`
-	Priority       int    `json:"priority,omitempty"`
+	// Priority is nil when the caller did not choose one; 0 is a real choice.
+	Priority *int `json:"priority,omitempty"`
 }
 
 type UpdateConnectionInput struct {
@@ -486,8 +487,9 @@ type UpdateConnectionInput struct {
 	Name           string `json:"name,omitempty"`
 	CredentialType string `json:"credentialType,omitempty"`
 	Secret         string `json:"secret,omitempty"`
-	Priority       int    `json:"priority,omitempty"`
-	Enabled        *bool  `json:"enabled,omitempty"`
+	// Priority is nil when the caller did not choose one; 0 is a real choice.
+	Priority *int  `json:"priority,omitempty"`
+	Enabled  *bool `json:"enabled,omitempty"`
 }
 
 func (s *Store) ProviderNodes() ([]ProviderNode, error) {
@@ -601,6 +603,11 @@ func connectionsForNode(db physicalModelReader, nodeID string) ([]ConnectionReco
 	return result, rows.Err()
 }
 
+// defaultConnectionPriority matches the column default. Lower is tried first.
+const defaultConnectionPriority = 100
+
+var errNegativePriority = errors.New("priority must be 0 or higher")
+
 func (s *Store) CreateConnection(input CreateConnectionInput) (ConnectionRecord, error) {
 	if input.ProviderNodeID == "" || input.Name == "" || input.CredentialType == "" {
 		return ConnectionRecord{}, fmt.Errorf("provider node ID, name and credential type are required")
@@ -608,14 +615,18 @@ func (s *Store) CreateConnection(input CreateConnectionInput) (ConnectionRecord,
 	if _, err := s.ProviderNode(input.ProviderNodeID); err != nil {
 		return ConnectionRecord{}, fmt.Errorf("provider node: %w", err)
 	}
-	if input.Priority < 0 {
-		input.Priority = 100
+	priority := defaultConnectionPriority
+	if input.Priority != nil {
+		priority = *input.Priority
+	}
+	if priority < 0 {
+		return ConnectionRecord{}, errNegativePriority
 	}
 	buf := make([]byte, 12)
 	if _, err := rand.Read(buf); err != nil {
 		return ConnectionRecord{}, err
 	}
-	item := ConnectionRecord{ID: "conn_" + fmt.Sprintf("%x", buf), ProviderNodeID: input.ProviderNodeID, Name: input.Name, CredentialType: input.CredentialType, Priority: input.Priority, Enabled: true}
+	item := ConnectionRecord{ID: "conn_" + fmt.Sprintf("%x", buf), ProviderNodeID: input.ProviderNodeID, Name: input.Name, CredentialType: input.CredentialType, Priority: priority, Enabled: true}
 	_, err := s.DB.Exec(`INSERT INTO connections(id,provider_node_id,name,email,credential_type,secret_ref,priority,enabled) VALUES(?,?,?,?,?,?,?,1)`, item.ID, item.ProviderNodeID, item.Name, item.Email, item.CredentialType, input.Secret, item.Priority)
 	return item, err
 }
@@ -665,8 +676,11 @@ func (s *Store) UpdateConnection(input UpdateConnectionInput) (ConnectionRecord,
 	if input.CredentialType != "" {
 		current.CredentialType = input.CredentialType
 	}
-	if input.Priority > 0 {
-		current.Priority = input.Priority
+	if input.Priority != nil {
+		if *input.Priority < 0 {
+			return ConnectionRecord{}, errNegativePriority
+		}
+		current.Priority = *input.Priority
 	}
 	if input.Enabled != nil {
 		current.Enabled = *input.Enabled

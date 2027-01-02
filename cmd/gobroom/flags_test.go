@@ -23,13 +23,3 @@ func TestFlagsStartAtTheDefaultTheirHelpShows(t *testing.T) {
 	}
 	walk(newRootCommand("", nil))
 }
-
-func TestProviderDefinitionNeedsItsProtocol(t *testing.T) {
-	// The default protocol would pair another definition with the wrong wire format.
-	root := newRootCommand(t.TempDir()+"/none.sock", nil)
-	root.SetArgs([]string{"providers", "create", "--definition-id", "anthropic"})
-	root.SilenceErrors, root.SilenceUsage = true, true
-	if err := root.Execute(); err == nil || err.Error() != "--protocol is required with --definition-id" {
-		t.Errorf("error = %v", err)
-	}
-}

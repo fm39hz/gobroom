@@ -264,7 +264,7 @@ func newResourceForm(section int, selected *entry, providerID string) *formState
 }
 
 func newProviderPresetForm(preset string) *formState {
-	values := map[string]string{"protocol": "openai_chat", "definitionContractVersion": "1", "modelsPath": "/models"}
+	values := map[string]string{"definitionContractVersion": "1", "modelsPath": "/models"}
 	if profile, ok := control.ProviderPreset(preset); ok {
 		values["name"] = profile.DisplayName
 		values["prefix"] = profile.ID
@@ -416,7 +416,7 @@ func strategyOptionsJSON(options map[string]any) (string, error) {
 }
 
 func providerFields() []fieldSpec {
-	return []fieldSpec{{key: "name", label: "Name", placeholder: "OpenRouter"}, {key: "prefix", label: "Prefix", placeholder: "openrouter"}, {key: "baseURL", label: "Base URL", placeholder: "https://api.example/v1"}, {key: "protocol", label: "Protocol", placeholder: "openai_chat | openai_responses | anthropic"}, {key: "definitionId", label: "Provider definition ID", placeholder: "leave blank · derived from protocol"}, {key: "definitionContractVersion", label: "Definition contract version", placeholder: "1"}, {key: "modelsPath", label: "Models path", placeholder: "/models"}, {key: "authMode", label: "Auth mode", placeholder: "api_key | oauth2 | none"}}
+	return []fieldSpec{{key: "name", label: "Name", placeholder: "OpenRouter"}, {key: "prefix", label: "Prefix", placeholder: "openrouter"}, {key: "baseURL", label: "Base URL", placeholder: "https://api.example/v1"}, {key: "protocol", label: "Protocol", placeholder: "leave blank · derived from definition"}, {key: "definitionId", label: "Provider definition ID", placeholder: "leave blank · derived from protocol"}, {key: "definitionContractVersion", label: "Definition contract version", placeholder: "1"}, {key: "modelsPath", label: "Models path", placeholder: "/models"}, {key: "authMode", label: "Auth mode", placeholder: "api_key | oauth2 | none"}}
 }
 
 func connectionFields() []fieldSpec {

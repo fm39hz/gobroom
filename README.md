@@ -99,7 +99,7 @@ The CLI can do the same setup. This example uses OpenRouter:
 
    ```sh
    gobroom providers create --name OpenRouter --prefix openrouter \
-     --definition-id openrouter --protocol openai_chat \
+     --definition-id openrouter \
      --base-url https://openrouter.ai/api/v1
    ```
 

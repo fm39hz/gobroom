@@ -76,7 +76,7 @@ func TestDecodeParams(t *testing.T) {
 
 func TestNullParametersAreAbsent(t *testing.T) {
 	var input CreateConnectionInput
-	if err := DecodeParams(map[string]any{"name": "a", "priority": nil, "secret": nil}, &input); err != nil || input.Name != "a" || input.Priority != 0 {
+	if err := DecodeParams(map[string]any{"name": "a", "priority": nil, "secret": nil}, &input); err != nil || input.Name != "a" || input.Priority != nil {
 		t.Fatalf("input=%+v err=%v", input, err)
 	}
 }

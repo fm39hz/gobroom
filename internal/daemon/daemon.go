@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1226,7 +1227,28 @@ func (d *Daemon) applyProviderDefaults(input *store.CreateProviderNodeInput) err
 	if input.AuthMode == "" || d.authFlowID(definitionRef, input.AuthMode) == "" {
 		return fmt.Errorf("provider definition %q does not declare default credential type %q", input.DefinitionID, input.AuthMode)
 	}
+	protocol, err := d.definitionProtocol(definitionRef, input.Protocol)
+	if err != nil {
+		return err
+	}
+	input.Protocol = protocol
 	return nil
+}
+
+// definitionProtocol settles which wire protocol a provider uses. The
+// definition decides; a caller only has to choose when it offers several.
+func (d *Daemon) definitionProtocol(definition extensions.Ref, requested string) (string, error) {
+	offered := provider.InferenceProtocols(d.providerBindings, definition)
+	if requested == "" && len(offered) == 1 {
+		return string(offered[0]), nil
+	}
+	if len(offered) == 0 || slices.Contains(offered, kernel.Protocol(requested)) {
+		return requested, nil
+	}
+	if requested == "" {
+		return "", control.Fail(control.CodeInvalidParams, fmt.Sprintf("provider definition %q offers several protocols, choose one of %v", definition.ID, offered))
+	}
+	return "", control.Fail(control.CodeInvalidParams, fmt.Sprintf("provider definition %q does not speak %q, it offers %v", definition.ID, requested, offered))
 }
 
 func (d *Daemon) authFlowID(definitionRef extensions.Ref, credentialType string) string {

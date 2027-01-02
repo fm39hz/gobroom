@@ -84,29 +84,25 @@ func resourceCommands() []*cobra.Command {
 	providers := &cobra.Command{Use: "providers", Short: "manage provider nodes"}
 	providers.AddCommand(listCommand("list", control.ProvidersList))
 	providers.AddCommand(listCommand("catalog", control.ProvidersCatalog))
-	var name, prefix, baseURL, protocol, definitionID, modelsPath, authMode, providerID string
-	var definitionContractVersion uint64
-	create := &cobra.Command{Use: "create", Short: "create provider node", RunE: func(cmd *cobra.Command, _ []string) error {
-		if definitionID != "" && !cmd.Flags().Changed("protocol") {
-			return fmt.Errorf("--protocol is required with --definition-id")
-		}
-		return run(control.ProvidersCreate, control.CreateProviderInput{Name: name, Prefix: prefix, BaseURL: baseURL, Protocol: protocol, DefinitionID: definitionID, DefinitionContractVersion: definitionContractVersion, ModelsPath: modelsPath, AuthMode: authMode})
+	var providerID string
+	var newProvider control.CreateProviderInput
+	create := &cobra.Command{Use: "create", Short: "create provider node", RunE: func(*cobra.Command, []string) error {
+		return run(control.ProvidersCreate, newProvider)
 	}}
-	create.Flags().StringVar(&name, "name", "", "display name")
-	create.Flags().StringVar(&prefix, "prefix", "", "wire prefix")
-	create.Flags().StringVar(&baseURL, "base-url", "", "provider base URL")
-	create.Flags().StringVar(&protocol, "protocol", "openai_chat", "openai_chat, openai_responses, anthropic or gemini; required with --definition-id")
-	create.Flags().StringVar(&definitionID, "definition-id", "", "provider definition ID")
-	create.Flags().Uint64Var(&definitionContractVersion, "definition-contract-version", 1, "exact provider-definition contract version")
-	create.Flags().StringVar(&modelsPath, "models-path", "/models", "models endpoint path")
-	create.Flags().StringVar(&authMode, "auth-mode", "", "credential type (defaults from provider definition)")
+	create.Flags().StringVar(&newProvider.Name, "name", "", "display name")
+	create.Flags().StringVar(&newProvider.Prefix, "prefix", "", "wire prefix")
+	create.Flags().StringVar(&newProvider.BaseURL, "base-url", "", "provider base URL")
+	create.Flags().StringVar(&newProvider.Protocol, "protocol", "", "wire protocol (defaults from provider definition)")
+	create.Flags().StringVar(&newProvider.DefinitionID, "definition-id", "", "provider definition ID (defaults from protocol, or openai-compatible-chat)")
+	create.Flags().Uint64Var(&newProvider.DefinitionContractVersion, "definition-contract-version", 1, "exact provider-definition contract version")
+	create.Flags().StringVar(&newProvider.ModelsPath, "models-path", "/models", "models endpoint path")
+	create.Flags().StringVar(&newProvider.AuthMode, "auth-mode", "", "credential type (defaults from provider definition)")
 	providers.AddCommand(create)
-	// An empty field keeps its value, so update cannot share create's defaults.
-	var changes control.UpdateProviderInput
+	var providerChanges control.UpdateProviderInput
 	update := &cobra.Command{Use: "update", Short: "update provider node", RunE: func(*cobra.Command, []string) error {
-		return run(control.ProvidersUpdate, changes)
+		return run(control.ProvidersUpdate, providerChanges)
 	}}
-	bindProviderFlags(update, &changes)
+	bindProviderFlags(update, &providerChanges)
 	providers.AddCommand(update)
 	providers.AddCommand(idCommand("delete", "delete provider node", control.ProvidersDelete, "id", &providerID, byID))
 	refresh := idCommand("refresh-models", "refresh provider model catalog", control.ProvidersRefreshModels, "nodeID", &providerID, func(id string) control.RefreshModelsInput { return control.RefreshModelsInput{NodeID: id} })
@@ -118,8 +114,7 @@ func resourceCommands() []*cobra.Command {
 	providers.AddCommand(refresh)
 
 	connections := &cobra.Command{Use: "connections", Short: "manage provider connections"}
-	var nodeID, connID, connName, credentialType, secret string
-	var priority, newPriority int
+	var nodeID, connID string
 	connections.AddCommand(idCommand("list", control.ConnectionsList.Name(), control.ConnectionsList, "nodeID", &nodeID, func(id string) control.ConnectionFilter {
 		return control.ConnectionFilter{NodeID: id}
 	}))
@@ -139,23 +134,29 @@ func resourceCommands() []*cobra.Command {
 	}}
 	activationRetry.Flags().StringVar(&connID, "connection-id", "", "connection ID")
 	connections.AddCommand(activationRetry)
+	var newConnection control.CreateConnectionInput
 	createConn := &cobra.Command{Use: "create", Short: "create connection", RunE: func(*cobra.Command, []string) error {
-		return run(control.ConnectionsCreate, control.CreateConnectionInput{ProviderNodeID: nodeID, Name: connName, CredentialType: credentialType, Secret: secret, Priority: priority})
+		return run(control.ConnectionsCreate, newConnection)
 	}}
-	createConn.Flags().StringVar(&nodeID, "node-id", "", "provider node ID")
-	createConn.Flags().StringVar(&connName, "name", "", "connection name")
-	createConn.Flags().StringVar(&credentialType, "credential-type", "", "credential type (defaults from provider definition)")
-	createConn.Flags().StringVar(&secret, "secret", "", "credential secret")
-	createConn.Flags().IntVar(&priority, "priority", 100, "selection priority")
+	createConn.Flags().StringVar(&newConnection.ProviderNodeID, "node-id", "", "provider node ID")
+	createConn.Flags().StringVar(&newConnection.Name, "name", "", "connection name")
+	createConn.Flags().StringVar(&newConnection.CredentialType, "credential-type", "", "credential type (defaults from provider definition)")
+	createConn.Flags().StringVar(&newConnection.Secret, "secret", "", "credential secret")
+	newConnection.Priority = createConn.Flags().Int("priority", 100, "selection priority, lowest first")
 	connections.AddCommand(createConn)
-	updateConn := &cobra.Command{Use: "update", Short: "update connection", RunE: func(*cobra.Command, []string) error {
-		return run(control.ConnectionsUpdate, control.UpdateConnectionInput{ID: connID, Name: connName, CredentialType: credentialType, Secret: secret, Priority: newPriority})
+	var connectionChanges control.UpdateConnectionInput
+	var newPriority int
+	updateConn := &cobra.Command{Use: "update", Short: "update connection", RunE: func(cmd *cobra.Command, _ []string) error {
+		if cmd.Flags().Changed("priority") {
+			connectionChanges.Priority = &newPriority
+		}
+		return run(control.ConnectionsUpdate, connectionChanges)
 	}}
-	updateConn.Flags().StringVar(&connID, "id", "", "connection ID")
-	updateConn.Flags().StringVar(&connName, "name", "", "connection name")
-	updateConn.Flags().StringVar(&credentialType, "credential-type", "", "credential type")
-	updateConn.Flags().StringVar(&secret, "secret", "", "new secret")
-	updateConn.Flags().IntVar(&newPriority, "priority", 0, "selection priority (0 keeps the current one)")
+	updateConn.Flags().StringVar(&connectionChanges.ID, "id", "", "connection ID")
+	updateConn.Flags().StringVar(&connectionChanges.Name, "name", "", "connection name")
+	updateConn.Flags().StringVar(&connectionChanges.CredentialType, "credential-type", "", "credential type")
+	updateConn.Flags().StringVar(&connectionChanges.Secret, "secret", "", "new secret")
+	updateConn.Flags().IntVar(&newPriority, "priority", 0, "selection priority, lowest first (omit to keep the current one)")
 	connections.AddCommand(updateConn)
 	connections.AddCommand(idCommand("delete", "delete connection", control.ConnectionsDelete, "id", &connID, byID))
 	testConn := &cobra.Command{Use: "test", Short: "test one connection's model-list endpoint without importing", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
