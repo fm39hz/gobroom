@@ -32,6 +32,7 @@ type candidatePlan struct {
 // planCandidate returns a nil plan together with the verdict that rules the
 // route out.
 func (in *invocation) planCandidate(ctx context.Context, route Route, parent nodeScope) (*candidatePlan, verdict) {
+	original := route
 	targets := []TransformScope{{Kind: TransformScopeRoute, ID: route.ID}}
 	if route.NodeID != "" {
 		targets = append(targets, TransformScope{Kind: TransformScopeProvider, ID: route.NodeID})
@@ -75,14 +76,13 @@ func (in *invocation) planCandidate(ctx context.Context, route Route, parent nod
 	if in.ArtifactStore == nil && hasBodyArtifacts(request.Artifacts) {
 		return nil, tryNext(ErrorCapability, fmt.Errorf("artifact body store is unavailable"))
 	}
-	if eligible, reason := Eligible(route, requirements); !eligible {
+	admitted, unconfirmed, reason := in.admits(route, requirements, time.Now())
+	if !admitted {
 		return nil, notApplicable(reason)
 	}
-	if refused, reason := in.refusedSizes.refuses(route, requirements, time.Now()); refused {
-		return nil, notApplicable(reason)
-	}
-	if eligible, reason := in.Features.Evaluate(route, requirements.Features); !eligible {
-		return nil, notApplicable(reason)
+	if unconfirmed && !in.tryUnconfirmed {
+		in.unconfirmed = append(in.unconfirmed, unconfirmedRoute{route: original, scope: parent})
+		return nil, notApplicable(toolSupportUnpublished)
 	}
 	adapter, compatibility := in.adapterForRoute(route, request, requirements, in.transformBindings, scope.scopes, scope.transformFailures, scope.lossPolicy)
 	if adapter == nil {

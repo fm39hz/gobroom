@@ -12,12 +12,15 @@ func (k *Kernel) observeOutcome(route Route, outcome ClassifiedOutcome) bool {
 	return ok
 }
 
-func (k *Kernel) reportFailure(route Route, outcome ClassifiedOutcome, err error, retryAfter time.Duration) {
-	if k.observeOutcome(route, outcome) {
+// reportFailure gives health the text the log gets. Health is persisted, so a
+// provider's raw answer must not reach it.
+func (a *attempt) reportFailure(outcome ClassifiedOutcome, err error, retryAfter time.Duration) {
+	outcome.Message = safeFailureText(a.evidence.message, a.credential)
+	if a.observeOutcome(a.route, outcome) {
 		return
 	}
-	if feedback, ok := k.Scheduler.gate.(FeedbackGate); ok {
-		feedback.MarkFailureAfter(route, outcome.Class, err, retryAfter)
+	if feedback, ok := a.Scheduler.gate.(FeedbackGate); ok {
+		feedback.MarkFailureAfter(a.route, outcome.Class, err, retryAfter)
 	}
 }
 

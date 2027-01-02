@@ -1214,6 +1214,10 @@ Request-scoped auth errors do not trigger connection recovery even if a hint
 is present; recovering them would turn a caller-local failure into a retry.
 Unknown hints fail closed and unknown mode policies fail snapshot admission.
 
+A route whose provider does not publish tool support is tried after every route
+that confirms it; one that publishes its absence is never tried. Any other
+unknown capability, such as image input, still rules the route out.
+
 The `http-json` classifier separates a request that is too large for one route
 (HTTP 413, or a 400/422 naming a context or plan size limit) from an invalid
 one. The first is `capability_mismatch` with request scope: a confirmed

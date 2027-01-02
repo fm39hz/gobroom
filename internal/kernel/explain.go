@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/fm39hz/gobroom/internal/extensions"
 	"github.com/fm39hz/gobroom/internal/normalize"
@@ -175,12 +176,13 @@ func (k *Kernel) ExplainSnapshotCompatibility(ctx context.Context, snapshot Snap
 					reason = "artifact body store is unavailable"
 				} else {
 					plan.ArtifactTransfers = PlanArtifactTransfers(candidateRequest, operationRef, candidate.DefinitionRef)
-					if eligible, why := Eligible(candidate, requirements); !eligible {
-						reason = why
-					} else if eligible, why := k.Features.Evaluate(candidate, requirements.Features); !eligible {
+					admitted, unconfirmed, why := k.admits(candidate, requirements, time.Now())
+					if !admitted {
 						reason = why
 					} else if _, plan = k.adapterForRoute(candidate, candidateRequest, requirements, bindings, candidateScopes, candidateTransformFailures, policy); !plan.Supported {
 						reason = plan.Reason
+					} else if unconfirmed {
+						reason = toolSupportUnpublished
 					}
 				}
 			}

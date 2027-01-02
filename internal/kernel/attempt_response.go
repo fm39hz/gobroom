@@ -300,7 +300,7 @@ func (d *delivery) fail(err error) {
 	d.evidence = failureEvidence{cause: CauseStreamFailure, effect: EffectAccepted, message: failureCauseText(err)}
 	if d.classified != nil {
 		d.evidence.cause = d.classified.Cause
-		d.observeOutcome(d.route, *d.classified)
+		d.reportFailure(*d.classified, err, 0)
 		return
 	}
 	cause := CauseStreamFailure
@@ -308,7 +308,7 @@ func (d *delivery) fail(err error) {
 		cause = CauseTimeout
 	}
 	d.evidence.cause = cause
-	d.reportFailure(d.route, inferredOutcome(ErrorRetryable, cause, EffectAccepted, 0.9, err), err, 0)
+	d.reportFailure(inferredOutcome(ErrorRetryable, cause, EffectAccepted, 0.9, err), err, 0)
 }
 
 // succeed settles a delivered answer: health, session continuity, then usage.

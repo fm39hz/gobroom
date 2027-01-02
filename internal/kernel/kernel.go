@@ -197,7 +197,7 @@ func (k *Kernel) Execute(ctx context.Context, req NormalizedRequest, credential 
 		Kernel: k, snapshot: snapshot, replaySafety: preparedOperation.ReplaySafety, resourceBounds: preparedOperation.ResourceBounds,
 		externalRequirements: externalRequirements, transformBindings: transformBindings, material: credential, writer: writer,
 	}
-	err = in.executeNode(ctx, root, nodeScope{request: req, scopes: scopes, transformFailures: transformFailures, lossPolicy: CompatibilityPolicy{LossCeiling: snapshot.LossCeiling}}, map[string]bool{})
+	err = in.walk(ctx, root, nodeScope{request: req, scopes: scopes, transformFailures: transformFailures, lossPolicy: CompatibilityPolicy{LossCeiling: snapshot.LossCeiling}})
 	if errors.Is(err, ErrNoRoute) {
 		candidates := make([]Route, 0, len(resolved.Candidates))
 		for _, candidate := range resolved.Candidates {

@@ -131,6 +131,23 @@ func TestLogsExplainWhyARequestFailed(t *testing.T) {
 		t.Errorf("outgrows again: status=%d logs=%+v", status, logs)
 	}
 
+	explain := func(prompt string) control.RouteExplanation {
+		t.Helper()
+		var routes []control.RouteExplanation
+		call("routes.explain", map[string]any{"model": "outgrows", "request": map[string]any{"messages": []map[string]any{{"role": "user", "content": prompt}}}}, &routes)
+		index := slices.IndexFunc(routes, func(route control.RouteExplanation) bool { return route.Route.ExternalModel == "small" })
+		if index < 0 || len(routes[index].Compatibility) != 1 {
+			t.Fatalf("explanation=%+v", routes)
+		}
+		return routes[index]
+	}
+	if got := explain(strings.Repeat("private-prompt ", 50)).Compatibility[0]; got.Compatible || !strings.Contains(got.Reason, "recently refused") {
+		t.Errorf("a refused size is explained as %+v", got)
+	}
+	if got := explain("x").Compatibility[0]; !got.Compatible {
+		t.Errorf("a smaller request is explained as %+v", got)
+	}
+
 	status, logs = ask("streams", true)
 	if status != http.StatusOK || len(logs) != 2 || logs[0].Error != "backend restarted" || logs[1].Level != "error" || logs[1].Error != "fix/cut: backend restarted" {
 		t.Errorf("streams: status=%d logs=%+v", status, logs)
@@ -139,6 +156,12 @@ func TestLogsExplainWhyARequestFailed(t *testing.T) {
 	status, logs = ask("falls-back", false)
 	if status != http.StatusOK || len(logs) != 2 || logs[0].Next != "fallback" || !strings.HasSuffix(logs[0].Error, ": free tier is exhausted") || logs[1].Level != "info" || logs[1].Error != "" {
 		t.Errorf("falls-back: status=%d logs=%+v", status, logs)
+	}
+
+	var health json.RawMessage
+	call("health.list", nil, &health)
+	if !strings.Contains(string(health), "worker pool lost, caller [redacted]") || strings.Contains(string(health), secret) {
+		t.Errorf("health keeps the raw answer: %s", health)
 	}
 
 	// The same route is now cooling down, so nothing is dispatched.

@@ -410,6 +410,8 @@ func TestHTTPJSONErrorClassifierSeparatesOversizedFromInvalidRequests(t *testing
 		{413, `<html>too large</html>`, kernel.ErrorCapability, kernel.CauseCapability},
 		{400, `{"error":{"message":"messages: at least one message is required","type":"invalid_request_error"}}`, kernel.ErrorTerminal, kernel.CauseRequestInvalid},
 		{429, `{"error":{"message":"quota exceeded, prompt is too long","code":"insufficient_quota"}}`, kernel.ErrorCooldown, kernel.CauseQuotaExhausted},
+		{400, `{"error":{"message":"credit insufficient balance: balance=0 required=568","type":"api_error","code":"insufficient_user_quota"}}`, kernel.ErrorCooldown, kernel.CauseQuotaExhausted},
+		{400, `{"error":{"message":"tool text mentions quota exceeded","type":"invalid_request_error"}}`, kernel.ErrorTerminal, kernel.CauseRequestInvalid},
 		{429, `{"error":{"message":"slow down","code":"free_rate_limited"}}`, kernel.ErrorCooldown, kernel.CauseRateLimited},
 		{500, `{"error":{"message":"prompt is too long"}}`, kernel.ErrorCooldown, kernel.CauseCapacity},
 	} {

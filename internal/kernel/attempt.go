@@ -224,7 +224,7 @@ func (a *attempt) transportFailed(upstream UpstreamRequest, response UpstreamRes
 		return verdict{}, true
 	}
 	a.evidence = failureEvidence{cause: CauseNetwork, effect: EffectUnknown, message: err.Error()}
-	a.reportFailure(a.route, inferredOutcome(kernelErrorClass(err), CauseNetwork, EffectUnknown, 0.8, err), err, 0)
+	a.reportFailure(inferredOutcome(kernelErrorClass(err), CauseNetwork, EffectUnknown, 0.8, err), err, 0)
 	return a.suppressed(EffectUnknown, err), false
 }
 
@@ -265,7 +265,7 @@ func (a *attempt) rejected(upstream UpstreamRequest, response UpstreamResponse, 
 		}
 	}
 	statusErr := fmt.Errorf("upstream status %d: %s", response.Status, strings.TrimSpace(string(body)))
-	a.reportFailure(a.route, outcome, statusErr, retryAfterDuration(response.Headers.Get("Retry-After")))
+	a.reportFailure(outcome, statusErr, retryAfterDuration(response.Headers.Get("Retry-After")))
 	clientErr := withOutcomeClientFailure(outcome, statusErr)
 	if !canReplayAfterDispatch(a.replaySafety, outcome.Effect) {
 		return a.suppressed(outcome.Effect, clientErr), false

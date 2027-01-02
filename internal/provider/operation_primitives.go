@@ -382,7 +382,7 @@ func (c HTTPJSONErrorClassifier) classifyWithEvidence(status int, body []byte, e
 	switch {
 	case c.matchContinuityResetSignal(status, body, evidence):
 		return kernel.ErrorTerminal
-	case evidence.QuotaExhausted && isQuotaHTTPStatus(status, c.Options):
+	case quotaRejected(status, evidence, c.Options):
 		return kernel.ErrorCooldown
 	case c.authRecoveryConfigured() && c.matchAuthRecoverySignal(status, body, evidence):
 		return kernel.ErrorAuth
@@ -458,6 +458,14 @@ func matchHTTPJSONErrorBody(signal HTTPJSONErrorSignal, body []byte, evidence ht
 func (c HTTPJSONErrorClassifier) matchContinuityResetSignal(status int, body []byte, evidence httpErrorEvidence) bool {
 	return status >= 400 && status < 500 && status != 401 && status != 403 && status != 408 && status != 429 &&
 		c.Options != nil && matchHTTPJSONErrorSignal(c.Options.ContinuityResetSignals, status, body, evidence)
+}
+
+// quotaRejected accepts a plain 400 only when the error's own code or type names
+// the quota: some gateways report an empty balance that way. Message text alone
+// could be quoting the request.
+func quotaRejected(status int, evidence httpErrorEvidence, options *HTTPJSONErrorClassifierOptions) bool {
+	return evidence.QuotaExhausted && (isQuotaHTTPStatus(status, options) ||
+		status == http.StatusBadRequest && (strings.Contains(evidence.Code, "quota") || strings.Contains(evidence.Type, "quota")))
 }
 
 func isQuotaHTTPStatus(status int, options *HTTPJSONErrorClassifierOptions) bool {
@@ -585,7 +593,7 @@ func (c HTTPJSONErrorClassifier) ClassifyOutcome(status int, headers http.Header
 	outcome := kernel.ClassifiedOutcome{Class: c.classifyWithEvidence(status, body, errorEvidence), Scope: scope, Confidence: 0.7, Evidence: []kernel.EvidenceSource{kernel.EvidenceErrorBody}, StatusCode: status, Message: message, Recovery: kernel.CredentialRecoveryNone}
 	authRecoveryMatched := c.authRecoveryConfigured() && c.matchAuthRecoverySignal(status, body, errorEvidence)
 	switch {
-	case errorEvidence.QuotaExhausted && isQuotaHTTPStatus(status, c.Options):
+	case quotaRejected(status, errorEvidence, c.Options):
 		outcome.Cause, outcome.Retry = kernel.CauseQuotaExhausted, kernel.RetryAfter
 	case authRecoveryMatched:
 		outcome.Cause, outcome.Retry, outcome.Recovery = kernel.CauseAuth, kernel.RetryNever, kernel.CredentialRecoveryRefresh

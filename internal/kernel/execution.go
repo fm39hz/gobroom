@@ -12,12 +12,13 @@ import (
 	"github.com/fm39hz/gobroom/internal/operations"
 )
 
-// invocation holds what one client request fixes before routing starts. It is
-// read-only while the model graph is walked.
+// invocation holds what one client request fixes before routing starts. While
+// the model graph is walked only the unconfirmed routes change.
 //
 // Execution runs in named stages, one file each:
 //
 //	execution.go         walk the model graph and order members and routes
+//	admission.go         match a route to the request; defer unconfirmed ones
 //	candidate.go         decide, acquiring nothing, whether a route can serve
 //	attempt.go           own one route: authority, prepare, dispatch, rejection
 //	attempt_response.go  deliver an accepted response and settle it
@@ -31,6 +32,9 @@ type invocation struct {
 	transformBindings    []TransformBinding
 	material             Credential
 	writer               http.ResponseWriter
+
+	unconfirmed    []unconfirmedRoute
+	tryUnconfirmed bool
 }
 
 // nodeScope is what a model node hands down to its members.
@@ -97,6 +101,8 @@ func (in *invocation) executeNode(ctx context.Context, node ModelNode, scope nod
 	if err != nil {
 		return err
 	}
+	// A strategy that stops here also gives up the routes this node set aside.
+	setAside := len(in.unconfirmed)
 	members := in.Scheduler.Plan(node)
 	if node.Kind == ModelPhysical && node.Strategy == StrategyPriorityFallback {
 		members = in.priorityPlan(in.snapshot, node, scope.request, members)
@@ -115,6 +121,7 @@ func (in *invocation) executeNode(ctx context.Context, node ModelNode, scope nod
 				return err
 			}
 			if in.Scheduler.OnFailure(node, StrategyFailure{NodeID: node.ID, Member: member, Class: ErrorRetryable, Err: err}) == FailureStop {
+				in.unconfirmed = in.unconfirmed[:setAside]
 				return err
 			}
 			continue
@@ -124,6 +131,7 @@ func (in *invocation) executeNode(ctx context.Context, node ModelNode, scope nod
 			return result.err
 		}
 		if in.Scheduler.OnFailure(node, StrategyFailure{NodeID: node.ID, Member: member, Class: result.class, Err: result.err}) == FailureStop {
+			in.unconfirmed = in.unconfirmed[:setAside]
 			return ErrNoRoute
 		}
 	}
