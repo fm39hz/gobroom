@@ -297,7 +297,9 @@ func (d *delivery) fail(err error) {
 	if netpolicy.IsAdmissionError(err) || !providerResponseFailure(d.parent, err) {
 		return
 	}
+	d.evidence = failureEvidence{cause: CauseStreamFailure, effect: EffectAccepted, message: failureCauseText(err)}
 	if d.classified != nil {
+		d.evidence.cause = d.classified.Cause
 		d.observeOutcome(d.route, *d.classified)
 		return
 	}
@@ -305,6 +307,7 @@ func (d *delivery) fail(err error) {
 	if errors.Is(context.Cause(d.parent), ErrOperationDeadline) {
 		cause = CauseTimeout
 	}
+	d.evidence.cause = cause
 	d.reportFailure(d.route, inferredOutcome(ErrorRetryable, cause, EffectAccepted, 0.9, err), err, 0)
 }
 

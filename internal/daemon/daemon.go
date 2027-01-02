@@ -131,22 +131,62 @@ func (d *Daemon) appendLog(level, message string) {
 func (d *Daemon) appendAccessLog(entry api.AccessLogRecord) {
 	level := "info"
 	logLevel := slog.LevelInfo
-	if entry.Status >= 500 {
+	// A stream can fail after its 200 was sent, so the status alone is not enough.
+	if !entry.Cancelled && (entry.Status >= 500 || entry.Status < 400 && entry.Error != "") {
 		level, logLevel = "error", slog.LevelError
-	} else if entry.Status >= 400 {
+	} else if entry.Status >= 400 || entry.Cancelled {
 		level, logLevel = "warn", slog.LevelWarn
 	}
 	record := LogRecord{
 		At: entry.At, Level: level, Message: "HTTP request", RequestID: entry.RequestID,
 		Method: entry.Method, Path: entry.Path, Status: entry.Status, DurationMS: entry.DurationMS,
-		Bytes: entry.Bytes, Model: entry.Model, Operation: entry.Operation,
+		Bytes: entry.Bytes, Model: entry.Model, Operation: entry.Operation, Error: entry.Error,
 	}
 	d.storeLog(record)
-	slog.Log(context.Background(), logLevel, record.Message,
+	fields := []any{
 		"request_id", record.RequestID, "method", record.Method, "path", record.Path,
 		"status", record.Status, "duration_ms", record.DurationMS, "bytes", record.Bytes,
 		"model", record.Model, "operation", record.Operation,
+	}
+	if record.Error != "" {
+		fields = append(fields, "error", record.Error)
+	}
+	slog.Log(context.Background(), logLevel, record.Message, fields...)
+}
+
+// appendRouteFailure records why a route failed as it happens: a later success
+// clears the route's health, and with it the only other copy of the reason.
+func (d *Daemon) appendRouteFailure(ctx context.Context, failure kernel.RouteFailure) {
+	route := routeLabel(failure.Route)
+	api.NoteRouteFailure(ctx, route, failure.Message, failure.Skipped)
+	// The access record explains these. A deadline is not the client leaving.
+	if failure.Skipped || errors.Is(ctx.Err(), context.Canceled) {
+		return
+	}
+	requestID, model, operation := api.RequestSummary(ctx)
+	next := "stop"
+	if failure.Fallback {
+		next = "fallback"
+	}
+	record := LogRecord{
+		At: time.Now(), Level: "warn", Message: "route failed", RequestID: requestID, Model: model, Operation: operation,
+		DurationMS: failure.Elapsed.Milliseconds(), Error: failure.Message, Route: route, Connection: failure.Route.CredentialID,
+		UpstreamStatus: failure.Status, Cause: string(failure.Cause), Effect: string(failure.Effect), Next: next,
+	}
+	d.storeLog(record)
+	slog.Warn(record.Message,
+		"request_id", record.RequestID, "model", record.Model, "route", record.Route, "connection", record.Connection,
+		"upstream_status", record.UpstreamStatus, "cause", record.Cause, "effect", record.Effect, "next", record.Next,
+		"duration_ms", record.DurationMS, "error", record.Error,
 	)
+}
+
+func routeLabel(route kernel.Route) string {
+	prefix := route.DisplayPrefix
+	if prefix == "" {
+		prefix = route.NodeID
+	}
+	return prefix + "/" + route.ExternalModel
 }
 
 func (d *Daemon) storeLog(record LogRecord) {
@@ -546,10 +586,16 @@ func (d *Daemon) Start(ctx context.Context) error {
 		return fmt.Errorf("restore scoped health state: %w", err)
 	}
 	spoolReplayDone := d.runPersistenceSpoolReplay(ctx, healthQueue, quotaPersistence)
+	d.kernel.OnRouteFailure = d.appendRouteFailure
 	d.server.SetExecutor(func(ctx context.Context, request normalize.Request, writer http.ResponseWriter) error {
 		err := d.kernel.Execute(ctx, request, kernel.Credential{}, writer)
 		if failure, ok := kernel.ExecutionFailureForError(err); ok && d.policy != nil && len(failure.Context.Candidates) > 0 {
 			explanations := d.policy.ExplainRoutes(failure.Context.Candidates, time.Now(), "", request.Session.ID)
+			for _, explanation := range explanations {
+				if !explanation.Usable {
+					api.NoteRouteFailure(ctx, routeLabel(explanation.Route), explanation.Reason, true)
+				}
+			}
 			if len(explanations) > 0 && explanations[0].Refusal != nil {
 				err = runtimehealth.WrapRouteRefusal(err, explanations[0].Refusal)
 			}

@@ -538,6 +538,21 @@ Required proxy properties:
 - add network-level access control in addition to the GoBroom bearer token;
 - never log bearer tokens or request bodies by default.
 
+### Finding why a request failed
+
+`gobroom logs`, the TUI Logs pane and `journalctl --user -u gobroomd` carry the
+same records. Every failed route writes `route failed` with the upstream
+status, cause, effect and the provider's own explanation, under the client's
+`request_id` (also returned as `X-Request-ID`). `next=fallback` means another
+route may run; `next=stop` means none will, because the effect was unknown or
+accepted and a replay could execute the request twice, or because the strategy
+judged the request itself invalid (`cause=request_invalid`). The closing `HTTP request` record
+repeats the reason in `error`, lists skipped routes when none could run, and is
+logged as an error even if a stream broke after its 200 was sent.
+
+The explanation is bounded and credentials are removed, but a provider may quote
+part of a rejected request in it. Treat these logs as private.
+
 An alternate storage backend is not currently claimed. SQLite remains the
 only tested repository implementation until a named backend has transaction,
 concurrency, migration and recovery tests.

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -64,6 +65,9 @@ type AccessLogRecord struct {
 	Bytes      int64               `json:"bytes"`
 	Model      string              `json:"model,omitempty"`
 	Operation  normalize.Operation `json:"operation,omitempty"`
+	// Error explains a failure, including one after the answer had started.
+	Error     string `json:"error,omitempty"`
+	Cancelled bool   `json:"cancelled,omitempty"`
 }
 
 type ReloadResult = control.ReloadResult
@@ -74,6 +78,51 @@ type accessLogState struct {
 	requestID string
 	model     string
 	operation normalize.Operation
+
+	failure string   // why the request failed
+	routes  string   // the last failure a tried route reported
+	skipped []string // why routes were not tried
+}
+
+const maxSkippedRoutes = 8
+
+func accessState(ctx context.Context) *accessLogState {
+	state, _ := ctx.Value(accessLogContextKey{}).(*accessLogState)
+	return state
+}
+
+// RequestSummary identifies the data-plane request behind ctx, if there is one.
+func RequestSummary(ctx context.Context) (requestID, model string, operation normalize.Operation) {
+	if state := accessState(ctx); state != nil {
+		return state.requestID, state.model, state.operation
+	}
+	return "", "", ""
+}
+
+// NoteRouteFailure lets the access record of ctx's request explain itself.
+func NoteRouteFailure(ctx context.Context, route, reason string, skipped bool) {
+	state := accessState(ctx)
+	if state == nil {
+		return
+	}
+	entry := route + ": " + reason
+	if !skipped {
+		state.routes = entry
+	} else if len(state.skipped) < maxSkippedRoutes && !slices.Contains(state.skipped, entry) {
+		state.skipped = append(state.skipped, entry)
+	}
+}
+
+func (state *accessLogState) fail(err error) {
+	switch {
+	case state == nil:
+	case state.routes != "":
+		state.failure = state.routes
+	case len(state.skipped) > 0:
+		state.failure = kernel.FailureText(err) + " (" + strings.Join(state.skipped, "; ") + ")"
+	default:
+		state.failure = kernel.FailureText(err)
+	}
 }
 
 type HandlerOptions struct {
@@ -430,7 +479,7 @@ func (s *Server) operationHandler(codec OperationIngress) http.HandlerFunc {
 			s.renderClientFailure(w, r, codec, "", http.StatusBadRequest, kernel.ClientFailure{Code: kernel.ClientFailureInvalidRequest, Type: "invalid_request_error", Message: "ingress codec returned a different operation contract than declared"}, nil, kernel.EffectNotDispatched)
 			return
 		}
-		if state, ok := r.Context().Value(accessLogContextKey{}).(*accessLogState); ok {
+		if state := accessState(r.Context()); state != nil {
 			state.model = safeAccessValue(request.Model, 128)
 			state.operation = request.Operation
 		}
@@ -455,7 +504,11 @@ func (s *Server) executeNormalized(w http.ResponseWriter, r *http.Request, reque
 	if s.executor != nil {
 		hostHeaders := w.Header().Clone()
 		tracked := &trackingWriter{ResponseWriter: w}
-		if err := s.executor(r.Context(), request, tracked); err != nil && !tracked.committed {
+		err := s.executor(r.Context(), request, tracked)
+		if err != nil {
+			accessState(r.Context()).fail(err)
+		}
+		if err != nil && !tracked.committed {
 			// Begin may stage upstream headers before decoding fails. Restore
 			// only the host's pre-execution headers, including correlation,
 			// before writing either a safe failure or an empty fail-closed 500.
@@ -525,6 +578,7 @@ func logging(next http.Handler, sink func(AccessLogRecord)) http.Handler {
 				At: time.Now(), RequestID: state.requestID, Method: r.Method, Path: safeAccessValue(r.URL.Path, 256),
 				Status: tracked.status, DurationMS: time.Since(started).Milliseconds(), Bytes: tracked.bytes,
 				Model: state.model, Operation: state.operation,
+				Error: state.failure, Cancelled: state.failure != "" && r.Context().Err() != nil,
 			})
 		}
 	})

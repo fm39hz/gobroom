@@ -39,12 +39,14 @@ type Kernel struct {
 	ArtifactStore          *artifacts.Store
 	Events                 chan UsageEvent
 	OnSessionSaveFailure   func()
+	OnRouteFailure         func(context.Context, RouteFailure)
 	AcquireCredential      CredentialLeaseResolver
 	NetworkContext         func(context.Context, string) (context.Context, error)
 	RefreshCredentialLease CredentialLeaseRefresher
 	usageMu                sync.RWMutex
 	closed                 bool
 	usageDropped           atomic.Uint64
+	refusedSizes           refusedSizes
 }
 
 type FeedbackGate interface {

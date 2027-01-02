@@ -28,6 +28,7 @@ type attempt struct {
 	credential Credential
 	released   bool
 	refreshed  bool
+	evidence   failureEvidence // why the last dispatch failed
 
 	responseScope  *artifacts.ResponseScope
 	responseAccess *artifacts.Access
@@ -41,12 +42,15 @@ type attempt struct {
 	preparedMediaType string
 }
 
-func (in *invocation) attempt(ctx context.Context, plan *candidatePlan) verdict {
+func (in *invocation) attempt(ctx context.Context, plan *candidatePlan) (result verdict) {
 	if !in.Scheduler.Acquire(plan.route, time.Now()) {
-		return tryNext(ErrorCooldown, nil)
+		result = tryNext(ErrorCooldown, nil)
+		result.skipped, result.evidence.message = true, "route is cooling down or at its concurrency limit"
+		return result
 	}
 	a := &attempt{invocation: in, candidatePlan: plan, parent: ctx, ctx: ctx}
 	defer a.release()
+	defer func() { a.explain(&result) }()
 	if result, admitted := a.admit(); !admitted {
 		return result
 	}
@@ -219,6 +223,7 @@ func (a *attempt) transportFailed(upstream UpstreamRequest, response UpstreamRes
 		a.keyedReplay = true
 		return verdict{}, true
 	}
+	a.evidence = failureEvidence{cause: CauseNetwork, effect: EffectUnknown, message: err.Error()}
 	a.reportFailure(a.route, inferredOutcome(kernelErrorClass(err), CauseNetwork, EffectUnknown, 0.8, err), err, 0)
 	return a.suppressed(EffectUnknown, err), false
 }
@@ -235,6 +240,10 @@ func (a *attempt) rejected(upstream UpstreamRequest, response UpstreamResponse, 
 	accounting.setEvidence(UsageEvidence{StatusCode: response.Status, Headers: response.Headers, ErrorBody: body})
 	accounting.finish(a.parent, "error")
 	outcome := a.classifyRejection(response, body)
+	a.evidence = failureEvidence{cause: outcome.Cause, effect: outcome.Effect, status: response.Status, message: errorBodyText(body)}
+	if outcome.Cause == CauseCapability && outcome.Scope == ScopeRequest {
+		a.refusedSizes.remember(a.route, a.requirements, time.Now())
+	}
 	if outcome.ContinuityRecovery != "" && outcome.ContinuityRecovery != ContinuityRecoveryNone {
 		closeRequestBody(upstream)
 		return settled(a.continuityRejected(response.Status, outcome)), false

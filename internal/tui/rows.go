@@ -494,10 +494,20 @@ func makeEntries(method string, raw json.RawMessage, knownProviders []providerNo
 		for index, value := range values {
 			detail := fmt.Sprintf("%s [%s]\n\n%s", value.At.Format(time.RFC3339), value.Level, value.Message)
 			title, summary := value.Level, value.Message
-			if value.RequestID != "" {
+			if value.Error != "" {
+				detail += "\n\n" + value.Error
+			}
+			if value.Route != "" {
+				detail += fmt.Sprintf("\n\nRequest    %s\nModel      %s\nRoute      %s\nConnection %s\nUpstream   %d\nCause      %s\nEffect     %s\nNext       %s\nDuration   %d ms", value.RequestID, value.Model, value.Route, value.Connection, value.UpstreamStatus, value.Cause, value.Effect, value.Next, value.DurationMS)
+				title = "route failed · " + value.Route
+				summary = value.Error
+			} else if value.RequestID != "" {
 				detail += fmt.Sprintf("\n\nRequest    %s\nMethod     %s\nPath       %s\nStatus     %d\nDuration   %d ms\nBytes      %d\nModel      %s\nOperation  %s", value.RequestID, value.Method, value.Path, value.Status, value.DurationMS, value.Bytes, value.Model, value.Operation)
 				title = fmt.Sprintf("%d %s %s", value.Status, value.Method, value.Path)
 				summary = fmt.Sprintf("%s · %d ms · %s", value.Model, value.DurationMS, value.RequestID)
+				if value.Error != "" {
+					summary = value.Model + " · " + value.Error
+				}
 			}
 			entries = append(entries, entry{key: fmt.Sprintf("%d", index), title: title, summary: summary, detail: detail, payload: value})
 		}

@@ -386,6 +386,8 @@ func (c HTTPJSONErrorClassifier) classifyWithEvidence(status int, body []byte, e
 		return kernel.ErrorCooldown
 	case c.authRecoveryConfigured() && c.matchAuthRecoverySignal(status, body, evidence):
 		return kernel.ErrorAuth
+	case requestExceedsRoute(status, evidence):
+		return kernel.ErrorCapability
 	case status == 401 || status == 403:
 		return kernel.ErrorAuth
 	case status == 408 || status == 409 || status == 429 || status >= 500:
@@ -394,6 +396,20 @@ func (c HTTPJSONErrorClassifier) classifyWithEvidence(status int, body []byte, e
 		return kernel.ErrorTerminal
 	default:
 		return kernel.ErrorRetryable
+	}
+}
+
+// requestExceedsRoute recognizes a request too large for this model or plan.
+// Limits differ between routes, so unlike a malformed request it may fit another.
+func requestExceedsRoute(status int, evidence httpErrorEvidence) bool {
+	switch status {
+	case http.StatusRequestEntityTooLarge:
+		return true
+	case http.StatusBadRequest, http.StatusUnprocessableEntity:
+		return matchesAny(evidence.Code, []string{"context_length_exceeded", "request_too_large", "free_rate_limited"}) ||
+			containsAny(evidence.Message, "prompt is too long", "input is too long", "maximum context length", "exceeds the maximum number of tokens", "exceeds the context window", "longer than the free tier")
+	default:
+		return false
 	}
 }
 
@@ -573,6 +589,9 @@ func (c HTTPJSONErrorClassifier) ClassifyOutcome(status int, headers http.Header
 		outcome.Cause, outcome.Retry = kernel.CauseQuotaExhausted, kernel.RetryAfter
 	case authRecoveryMatched:
 		outcome.Cause, outcome.Retry, outcome.Recovery = kernel.CauseAuth, kernel.RetryNever, kernel.CredentialRecoveryRefresh
+	case requestExceedsRoute(status, errorEvidence):
+		// The limit meets this request only: the route stays healthy.
+		outcome.Cause, outcome.Retry, outcome.Scope = kernel.CauseCapability, kernel.RetryNever, kernel.ScopeRequest
 	case status == 401:
 		outcome.Cause, outcome.Retry = kernel.CauseAuth, kernel.RetryNever
 		if !c.authRecoveryConfigured() {

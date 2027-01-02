@@ -395,3 +395,30 @@ func TestHTTPJSONErrorClassifierAppliesOrderedTypedScopeSignals(t *testing.T) {
 		t.Fatalf("bound classifier retained mutable caller-owned matcher slices: %#v", boundOutcome)
 	}
 }
+
+func TestHTTPJSONErrorClassifierSeparatesOversizedFromInvalidRequests(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		body   string
+		class  kernel.ErrorClass
+		cause  kernel.OutcomeCause
+	}{
+		{400, `{"error":{"message":"This prompt is longer than the free tier allows for a single request.","type":"invalid_request_error","code":"free_rate_limited"}}`, kernel.ErrorCapability, kernel.CauseCapability},
+		{400, `{"error":{"message":"Too big","code":"context_length_exceeded"}}`, kernel.ErrorCapability, kernel.CauseCapability},
+		{400, `{"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 210000 tokens > 200000 maximum"}}`, kernel.ErrorCapability, kernel.CauseCapability},
+		{400, `{"error":{"code":400,"message":"The input token count (1200000) exceeds the maximum number of tokens allowed (1048576).","status":"INVALID_ARGUMENT"}}`, kernel.ErrorCapability, kernel.CauseCapability},
+		{413, `<html>too large</html>`, kernel.ErrorCapability, kernel.CauseCapability},
+		{400, `{"error":{"message":"messages: at least one message is required","type":"invalid_request_error"}}`, kernel.ErrorTerminal, kernel.CauseRequestInvalid},
+		{429, `{"error":{"message":"quota exceeded, prompt is too long","code":"insufficient_quota"}}`, kernel.ErrorCooldown, kernel.CauseQuotaExhausted},
+		{429, `{"error":{"message":"slow down","code":"free_rate_limited"}}`, kernel.ErrorCooldown, kernel.CauseRateLimited},
+		{500, `{"error":{"message":"prompt is too long"}}`, kernel.ErrorCooldown, kernel.CauseCapacity},
+	} {
+		outcome := HTTPJSONErrorClassifier{}.ClassifyOutcome(tc.status, nil, []byte(tc.body))
+		if outcome.Class != tc.class || outcome.Cause != tc.cause {
+			t.Errorf("%d %s: class=%s cause=%s, want %s %s", tc.status, tc.body, outcome.Class, outcome.Cause, tc.class, tc.cause)
+		}
+		if tc.cause == kernel.CauseCapability && (outcome.Scope != kernel.ScopeRequest || outcome.Effect != kernel.EffectRejected || outcome.Retry != kernel.RetryNever) {
+			t.Errorf("%d %s: outcome=%+v", tc.status, tc.body, outcome)
+		}
+	}
+}

@@ -47,11 +47,19 @@ type verdict struct {
 	next  bool
 	class ErrorClass
 	err   error
+
+	// Diagnostics only: neither field decides what runs next.
+	skipped  bool
+	evidence failureEvidence
 }
 
 func settled(err error) verdict                   { return verdict{err: err} }
 func tryNext(class ErrorClass, err error) verdict { return verdict{next: true, class: class, err: err} }
-func notApplicable() verdict                      { return verdict{next: true} }
+
+// notApplicable rules a route out without blaming it.
+func notApplicable(reason string) verdict {
+	return verdict{next: true, evidence: failureEvidence{message: reason}}
+}
 
 func (in *invocation) applyTransforms(ctx context.Context, scope nodeScope, targets ...TransformScope) (nodeScope, error) {
 	scope.scopes = append(append([]TransformScope(nil), scope.scopes...), targets...)
@@ -127,7 +135,10 @@ func (in *invocation) executeNode(ctx context.Context, node ModelNode, scope nod
 func (in *invocation) executeRouteMember(ctx context.Context, node ModelNode, member MemberRef, scope nodeScope) verdict {
 	last := tryNext(ErrorRetryable, ErrNoRoute)
 	for _, route := range in.rankedRoutes(node, member, scope.request) {
+		started := time.Now()
 		result := in.executeRoute(ctx, route, scope)
+		stopped := result.next && result.class == ErrorTerminal && in.Scheduler.OnFailure(node, StrategyFailure{NodeID: node.ID, Member: member, Class: result.class, Err: result.err}) == FailureStop
+		in.observeRouteFailure(ctx, route, result, stopped, time.Since(started))
 		if !result.next {
 			return result
 		}
@@ -137,7 +148,7 @@ func (in *invocation) executeRouteMember(ctx context.Context, node ModelNode, me
 		if result.err != nil {
 			last.err = result.err
 		}
-		if result.class == ErrorTerminal && in.Scheduler.OnFailure(node, StrategyFailure{NodeID: node.ID, Member: member, Class: result.class, Err: result.err}) == FailureStop {
+		if stopped {
 			return settled(result.err)
 		}
 	}
@@ -175,6 +186,7 @@ func (in *invocation) executeRoute(ctx context.Context, route Route, scope nodeS
 	}
 	plan, rejected := in.planCandidate(ctx, route, scope)
 	if plan == nil {
+		rejected.skipped = rejected.next
 		return rejected
 	}
 	return in.attempt(ctx, plan)

@@ -1214,6 +1214,14 @@ Request-scoped auth errors do not trigger connection recovery even if a hint
 is present; recovering them would turn a caller-local failure into a retry.
 Unknown hints fail closed and unknown mode policies fail snapshot admission.
 
+The `http-json` classifier separates a request that is too large for one route
+(HTTP 413, or a 400/422 naming a context or plan size limit) from an invalid
+one. The first is `capability_mismatch` with request scope: a confirmed
+rejection that lets the next route run and leaves this route's health alone.
+The kernel remembers the refused size for that route and account for an hour and
+skips requests at least as large, since plan limits are often not published.
+The second is `request_invalid`, which the built-in strategies do not retry.
+
 The HTTP/JSON classifier's default 401 auth rejection supplies a refresh hint;
 default 403 permission and qualifying quota evidence do not. Optional
 `errorClassifierOptions.httpJson.authRecoverySignals` replaces the default

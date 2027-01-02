@@ -290,6 +290,15 @@ type (
 		Bytes      int64               `json:"bytes,omitempty"`
 		Model      string              `json:"model,omitempty"`
 		Operation  normalize.Operation `json:"operation,omitempty"`
+		// Error says why the request or the route failed, without credentials.
+		Error string `json:"error,omitempty"`
+		// The remaining fields describe one failed route of the request.
+		Route          string `json:"route,omitempty"`
+		Connection     string `json:"connection,omitempty"`
+		UpstreamStatus int    `json:"upstreamStatus,omitempty"`
+		Cause          string `json:"cause,omitempty"`
+		Effect         string `json:"effect,omitempty"`
+		Next           string `json:"next,omitempty"` // "fallback" or "stop"
 	}
 )
 

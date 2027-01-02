@@ -3,6 +3,7 @@ package kernel
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/fm39hz/gobroom/internal/extensions"
 	"github.com/fm39hz/gobroom/internal/operations"
@@ -46,7 +47,7 @@ func (in *invocation) planCandidate(ctx context.Context, route Route, parent nod
 	requirements := CompileRequirements(request)
 	binding, ok := route.OperationBindings[requirements.Operation]
 	if !ok || binding.ContractVersion != requirements.OperationContractVersion {
-		return nil, notApplicable()
+		return nil, notApplicable("route does not offer this operation")
 	}
 	operationRef := extensions.Ref{Kind: "operation", ID: string(requirements.Operation), ContractVersion: requirements.OperationContractVersion}
 	route.ErrorClassifierRef = binding.ErrorClassifierRef
@@ -74,15 +75,18 @@ func (in *invocation) planCandidate(ctx context.Context, route Route, parent nod
 	if in.ArtifactStore == nil && hasBodyArtifacts(request.Artifacts) {
 		return nil, tryNext(ErrorCapability, fmt.Errorf("artifact body store is unavailable"))
 	}
-	if eligible, _ := Eligible(route, requirements); !eligible {
-		return nil, notApplicable()
+	if eligible, reason := Eligible(route, requirements); !eligible {
+		return nil, notApplicable(reason)
 	}
-	if eligible, _ := in.Features.Evaluate(route, requirements.Features); !eligible {
-		return nil, notApplicable()
+	if refused, reason := in.refusedSizes.refuses(route, requirements, time.Now()); refused {
+		return nil, notApplicable(reason)
+	}
+	if eligible, reason := in.Features.Evaluate(route, requirements.Features); !eligible {
+		return nil, notApplicable(reason)
 	}
 	adapter, compatibility := in.adapterForRoute(route, request, requirements, in.transformBindings, scope.scopes, scope.transformFailures, scope.lossPolicy)
 	if adapter == nil {
-		return nil, notApplicable()
+		return nil, notApplicable("no adapter can carry this request within the loss policy")
 	}
 	plan := &candidatePlan{
 		route: route, request: request, requirements: requirements, operationRef: operationRef,

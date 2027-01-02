@@ -31,6 +31,9 @@ func (s *Server) renderClientFailure(w http.ResponseWriter, r *http.Request, cod
 	if cause != nil {
 		failure = kernel.ClientFailureForErrorWithFallback(cause, fallback)
 	}
+	if state := accessState(r.Context()); state != nil && state.failure == "" {
+		state.failure = failure.Message
+	}
 	input := ingress.ClientFailureContext{
 		Failure: failure, Diagnostics: kernel.ClientFailureDiagnosticsForError(cause),
 		OperationRef: codec.OperationRef(), RequestID: boundedFailureValue(w.Header().Get("X-Request-ID")),

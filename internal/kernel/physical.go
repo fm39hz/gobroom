@@ -241,7 +241,8 @@ func estimateInputTokens(req NormalizedRequest) int64 {
 		return int64(len(req.Messages) * 16)
 	}
 	data, _ := json.Marshal(req.Raw)
-	return int64((len(data) + 3) / 4)
+	count, size := inlineMedia(req.Raw)
+	return int64((max(len(data)-size, 0)+3)/4 + count*mediaTokens)
 }
 
 func requestedOutputTokens(req NormalizedRequest) int64 {
