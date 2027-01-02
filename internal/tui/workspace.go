@@ -42,8 +42,8 @@ type workspaceActionMsg struct {
 	err       error
 }
 
-func newWorkspaceList(selected map[string]bool) list.Model {
-	view := list.New(nil, itemDelegate{selected: selected}, 40, 12)
+func newWorkspaceList() list.Model {
+	view := list.New(nil, itemDelegate{}, 40, 12)
 	view.Filter = contextFilter
 	view.SetShowTitle(false)
 	view.SetShowFilter(true)
@@ -75,8 +75,8 @@ func cloneWorkspaceOwner(owner entry) entry {
 func (m *app) newWorkspace(owner entry, parent *mainWorkspace) *mainWorkspace {
 	owner = cloneWorkspaceOwner(owner)
 	w := &mainWorkspace{owner: owner, parent: parent, selected: map[string]bool{}, included: map[string]bool{}}
-	w.rows = newWorkspaceList(w.selected)
-	w.candidates = newWorkspaceList(w.included)
+	w.rows = newWorkspaceList()
+	w.candidates = newWorkspaceList()
 	w.base, _ = json.Marshal(owner.payload)
 	switch v := owner.payload.(type) {
 	case physicalModel:
@@ -85,7 +85,18 @@ func (m *app) newWorkspace(owner entry, parent *mainWorkspace) *mainWorkspace {
 		w.combo = &v
 	}
 	m.buildWorkspace(w)
+	m.detail.GotoTop() // a new subject starts at its first line
 	return w
+}
+
+// selectable reports whether Space marks the focused rows for an action:
+// members and candidates of a model, or the routes f turns into a Physical.
+func (w *mainWorkspace) selectable() bool {
+	if w.physical != nil || w.combo != nil {
+		return true
+	}
+	_, routes := w.owner.payload.(connection)
+	return routes
 }
 
 func (m *app) buildWorkspace(w *mainWorkspace) {

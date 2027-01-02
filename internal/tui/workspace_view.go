@@ -20,6 +20,10 @@ func (m *app) mainViewTitle() string {
 	return "[0] Main · " + name
 }
 
+// splitColumnsWidth is the narrowest main pane that shows members and
+// candidates side by side.
+const splitColumnsWidth = 42
+
 func (m *app) renderWorkspace() string {
 	w := m.workspace
 	inner := m.bodyHeight() - 2
@@ -39,7 +43,7 @@ func (m *app) renderWorkspace() string {
 	for p := w; p != nil; p = p.parent {
 		names = append([]string{p.owner.title}, names...)
 	}
-	header := lipgloss.NewStyle().Bold(true).Render(strings.Join(names, " / "))
+	header := boldStyle.Render(strings.Join(names, " / "))
 	if w.dirty {
 		header += " · unsaved"
 	}
@@ -59,14 +63,14 @@ func (m *app) renderWorkspace() string {
 	}
 	if m.signInURL() == "" {
 		if hint := workspaceNextStep(w); hint != "" {
-			notes = append(notes, lipgloss.NewStyle().Bold(true).Render(hint))
+			notes = append(notes, boldStyle.Render(hint))
 		}
 	}
 	status := workspaceModelStatus(w)
 	if status != "" {
 		header += "\n" + muted.Render(ansi.Truncate(status, width, "…"))
 	}
-	help := "j/k rows · Space select · Enter drill · e edit row · E owner settings · v details · Esc back"
+	help := "j/k rows · Enter drill · e edit row · E owner settings · v details · Esc back"
 	if w.leaf {
 		help = "j/k scroll · Esc back"
 		if _, ok := w.owner.payload.(usageRecord); ok {
@@ -109,6 +113,9 @@ func (m *app) renderWorkspace() string {
 	}
 	footer := strings.Join(append(notes, muted.Render(help)), "\n")
 	height := max(3, inner-lipgloss.Height(header)-lipgloss.Height(footer))
+	inMain := m.focus == focusMain
+	w.rows.SetDelegate(itemDelegate{selected: w.selected, checks: w.selectable(), summary: w.physical == nil && w.combo == nil, blurred: !inMain || w.column != 0})
+	w.candidates.SetDelegate(itemDelegate{selected: w.included, checks: true, blurred: !inMain || w.column != 1})
 	var body string
 	if w.leaf {
 		m.detail.SetHeight(height)
@@ -128,22 +135,25 @@ func (m *app) renderWorkspace() string {
 				candidateTitle = "No matches · C all"
 			}
 		}
-		if width < 42 {
+		if width < splitColumnsWidth {
 			view := w.focusedList()
 			view.SetSize(max(6, width-4), max(2, height-2))
 			title := w.title
 			if w.column == 1 {
 				title = candidateTitle
 			}
-			body = panel(title+" · h/l switch", view.View(), max(12, width-2), height, m.focus == focusMain)
+			body = frame(frameTitle(title+" · h/l switch", inMain), view.View(), listPosition(view), max(12, width-2), height, inMain)
 		} else {
-			body = lipgloss.JoinHorizontal(lipgloss.Top, panel(w.title, w.rows.View(), left, height, w.column == 0 && m.focus == focusMain), panel(candidateTitle, w.candidates.View(), right, height, w.column == 1 && m.focus == focusMain))
+			body = lipgloss.JoinHorizontal(lipgloss.Top,
+				frame(frameTitle(w.title, inMain && w.column == 0), w.rows.View(), listPosition(&w.rows), left, height, inMain && w.column == 0),
+				frame(frameTitle(candidateTitle, inMain && w.column == 1), w.candidates.View(), listPosition(&w.candidates), right, height, inMain && w.column == 1),
+			)
 		}
 	} else if panel := m.signInPanel(width); panel != "" {
 		body = panel
 	} else {
-		w.rows.SetSize(max(10, width-4), max(1, height-1))
-		body = lipgloss.JoinVertical(lipgloss.Left, w.title, w.rows.View())
+		w.rows.SetSize(max(10, width), max(1, height-1))
+		body = lipgloss.JoinVertical(lipgloss.Left, muted.Render(w.title), w.rows.View())
 	}
 	return strings.Join([]string{header, fitBlock(body, width, height), footer}, "\n")
 }

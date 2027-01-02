@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"slices"
 	"sort"
 	"strings"
@@ -82,6 +81,7 @@ type dashboardPaneDef struct {
 	label   string
 	sources []sectionID
 	view    string
+	nested  bool // entered from a row of the block, never through [ and ]
 }
 
 type dashboardBlockDef struct {
@@ -101,7 +101,7 @@ var dashboardPanes = []dashboardBlockDef{
 	{key: "1", label: "Status", tabs: []dashboardPaneDef{{id: dashboardStatus, key: "status", label: "Status", sources: []sectionID{sectionStatus}, view: "status"}}},
 	{key: "2", label: "Providers", tabs: []dashboardPaneDef{
 		{id: dashboardConnections, key: "providers", label: "Providers", sources: []sectionID{sectionProviders}, view: "providers"},
-		{id: dashboardConnections, key: "connections", label: "Connections", sources: []sectionID{sectionProviders, sectionConnections}, view: "connections"},
+		{id: dashboardConnections, key: "connections", label: "Connections", sources: []sectionID{sectionProviders, sectionConnections}, view: "connections", nested: true},
 	}},
 	{key: "3", label: "Models", tabs: []dashboardPaneDef{
 		{id: dashboardModels, key: "physical", label: "Physical", sources: []sectionID{sectionPhysical, sectionDiscovered, sectionComboModels, sectionConnections}, view: "physical"},
@@ -213,10 +213,13 @@ func (h keyHelp) shortHelp() []key.Binding {
 	bindings := []key.Binding{
 		key.NewBinding(key.WithKeys("h/l"), key.WithHelp("h/l", "previous/next block")),
 		key.NewBinding(key.WithKeys("j/k"), key.WithHelp("j/k", "move in pane")),
-		key.NewBinding(key.WithKeys("[/]"), key.WithHelp("[/]", "previous/next tab")),
+		key.NewBinding(key.WithKeys("J/K"), key.WithHelp("J/K", "scroll main")),
 	}
 	if h.app == nil {
 		return bindings
+	}
+	if h.app.activePanel != int(dashboardConnections) && len(dashboardPanes[h.app.activePanel].tabs) > 1 {
+		bindings = append(bindings, key.NewBinding(key.WithKeys("[/]"), key.WithHelp("[/]", "previous/next tab")))
 	}
 	if h.app.focus == focusMain {
 		bindings := []key.Binding{
@@ -243,7 +246,14 @@ func (h keyHelp) shortHelp() []key.Binding {
 			key.NewBinding(key.WithKeys("?"), key.WithHelp("?", "keybindings")),
 		)
 	}
-	bindings = append(bindings, key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "open main")))
+	open := "open main"
+	switch h.app.active().definition.view {
+	case "providers":
+		open = "connections"
+	case "connections":
+		bindings = append(bindings, key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "providers")))
+	}
+	bindings = append(bindings, key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", open)))
 	switch h.app.active().definition.view {
 	case "providers":
 		bindings = append(bindings, key.NewBinding(key.WithKeys("n/t"), key.WithHelp("n/t", "new/test")))
@@ -273,7 +283,8 @@ func (keyHelp) FullHelp() [][]key.Binding {
 		{key.NewBinding(key.WithKeys("h/l"), key.WithHelp("h/l", "previous/next block")), key.NewBinding(key.WithKeys("1-6"), key.WithHelp("1-6", "focus block"))},
 		{key.NewBinding(key.WithKeys("[/]"), key.WithHelp("[/]", "previous/next tab")), key.NewBinding(key.WithKeys("0"), key.WithHelp("0", "focus main view"))},
 		{key.NewBinding(key.WithKeys("j/k"), key.WithHelp("j/k", "move inside pane")), key.NewBinding(key.WithKeys("gg/G"), key.WithHelp("gg/G", "first/last item"))},
-		{key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "focus inspector")), key.NewBinding(key.WithKeys("space"), key.WithHelp("space", "select model"))},
+		{key.NewBinding(key.WithKeys("J/K"), key.WithHelp("J/K", "scroll main view")), key.NewBinding(key.WithKeys(",/."), key.WithHelp(",/.", "page left block"))},
+		{key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "open row")), key.NewBinding(key.WithKeys("space"), key.WithHelp("space", "mark model"))},
 		{key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "fuzzy search")), key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "refresh pane"))},
 		{key.NewBinding(key.WithKeys("f"), key.WithHelp("f", "assign discovered routes to Physical")), key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "compose selected models"))},
 		{key.NewBinding(key.WithKeys("p"), key.WithHelp("p", "toggle model exposure")), key.NewBinding(key.WithKeys("t/i"), key.WithHelp("t/i", "test/preview · selectively import"))},
@@ -291,6 +302,7 @@ type app struct {
 	activePanel           int
 	activeTabs            []int
 	screenMode            int
+	sized                 frameLayout // the layout the panes were last sized for
 	focus                 focusPane
 	workspace             *mainWorkspace
 	mode                  appMode
@@ -307,7 +319,7 @@ type app struct {
 
 	providers           []providerNode
 	providerCatalog     []control.ProviderDefinition
-	providerContextID   string
+	openProvider        providerNode // set while its connections fill the Providers block
 	strategyCatalog     []control.StrategyDefinition
 	importPreview       control.ModelsPreview
 	importSelected      map[string]bool
@@ -360,7 +372,7 @@ func newApp(ipcPath string) *app {
 	for _, block := range dashboardPanes {
 		for _, definition := range block.tabs {
 			selected := map[string]bool{}
-			rows := list.New([]list.Item{}, itemDelegate{selected: selected}, 40, 2)
+			rows := list.New([]list.Item{}, itemDelegate{}, 40, 2)
 			rows.Filter = contextFilter
 			rows.SetShowTitle(false)
 			rows.SetShowFilter(false)
@@ -375,13 +387,12 @@ func newApp(ipcPath string) *app {
 		}
 	}
 	pickerSelected := map[string]bool{}
-	strategySelected := map[string]bool{}
 	importSelected := map[string]bool{}
 	importExisting := map[string]bool{}
 	importAssigned := map[string]bool{}
-	picker := list.New([]list.Item{}, itemDelegate{selected: pickerSelected}, 60, 12)
-	strategyPicker := list.New([]list.Item{}, itemDelegate{selected: strategySelected}, 60, 12)
-	importPicker := list.New([]list.Item{}, itemDelegate{selected: importSelected}, 60, 12)
+	picker := list.New([]list.Item{}, itemDelegate{selected: pickerSelected, checks: true}, 60, 12)
+	strategyPicker := list.New([]list.Item{}, itemDelegate{}, 60, 12)
+	importPicker := list.New([]list.Item{}, itemDelegate{selected: importSelected, checks: true}, 60, 12)
 	picker.Filter = contextFilter
 	strategyPicker.Filter = contextFilter
 	importPicker.Filter = contextFilter
@@ -411,7 +422,6 @@ func newApp(ipcPath string) *app {
 	command.CharLimit = 160
 	command.Blur()
 	activeTabs := make([]int, len(dashboardPanes))
-	activeTabs[dashboardConnections] = 1
 	model := &app{
 		ipcPath:        ipcPath,
 		panels:         panels,
@@ -844,7 +854,8 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		var cmds []tea.Cmd
 		for index := range m.panels {
-			if m.panelReady(index) && containsIndex(indices, index) {
+			// Most panes print provider names, so new names redraw them all.
+			if m.panelReady(index) && (message.section == sectionProviders || containsIndex(indices, index)) {
 				cmds = append(cmds, m.rebuildDashboardPane(index))
 			}
 		}
@@ -1016,6 +1027,12 @@ func (m *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.syncDetail()
 		return m, m.refreshAfter(message.method)
+	case tea.MouseWheelMsg:
+		m.mouseWheel(message.Mouse())
+		return m, nil
+	case tea.MouseClickMsg:
+		m.mouseClick(message.Mouse())
+		return m, nil
 	case tea.KeyPressMsg:
 		return m.updateKey(message)
 	}
@@ -1269,6 +1286,10 @@ func (m *app) updateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.status = "selection cleared"
 			return m, nil
 		}
+		if m.insideProvider() && current.list.FilterState() == list.Unfiltered {
+			m.leaveProvider()
+			return m, nil
+		}
 	}
 	if index := dashboardPaneForKey(keyText); index >= 0 {
 		m.focusPanel(index)
@@ -1326,8 +1347,20 @@ func (m *app) updateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.detail = updated
 		return m, cmd
 	}
+	if m.scrollMainKey(keyText) {
+		return m, nil
+	}
+	if keyText == "," || keyText == "." {
+		if keyText == "," {
+			current.list.PrevPage()
+		} else {
+			current.list.NextPage()
+		}
+		m.syncDetail()
+		return m, nil
+	}
 	if msg.Key().Code == tea.KeySpace {
-		if selected := m.selectedEntry(); selected != nil {
+		if selected := m.selectedEntry(); selected != nil && current.selectable() {
 			panel := m.active()
 			panel.selected[selected.key] = !panel.selected[selected.key]
 			if !panel.selected[selected.key] {
@@ -1345,6 +1378,12 @@ func (m *app) updateFocusedAction(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	current := m.active()
 	switch keyText {
 	case "enter":
+		if selected := m.selectedEntry(); selected != nil {
+			if node, ok := selected.payload.(providerNode); ok {
+				m.enterProvider(node)
+				return m, nil
+			}
+		}
 		m.focusWorkspace()
 		return m, nil
 	case "R":
@@ -1452,6 +1491,9 @@ func (m *app) updateFocusedAction(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.resize()
 			return m, nil
 		}
+		if m.addConnectionHere() {
+			return m, nil
+		}
 		m.form = m.newModelForm()
 		if m.form == nil {
 			m.status = "no create action in this pane"
@@ -1467,6 +1509,8 @@ func (m *app) updateFocusedAction(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		switch value := selected.payload.(type) {
+		case providerNode, connection:
+			return m, m.openEntryForm(*selected)
 		case physicalModel, comboModel:
 			m.form = newResourceForm(0, selected, "")
 		case discoveredRoute:
@@ -1586,6 +1630,9 @@ func (m *app) updateFocusedAction(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 	case "c":
+		if m.addConnectionHere() {
+			return m, nil
+		}
 		if current.definition.id == dashboardConnections {
 			if selected := m.selectedEntry(); selected != nil {
 				if node, ok := selected.payload.(providerNode); ok {
@@ -1636,7 +1683,6 @@ func (m *app) updateFocusedAction(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	updated, cmd := updateSearchList(current.list, msg)
 	current.list = updated
 	m.syncDetail()
-	m.captureProviderContext()
 	return m, cmd
 }
 
@@ -1686,15 +1732,10 @@ func (m *app) activeContextIndex() int {
 func (m *app) active() *dashboardPanel { return &m.panels[m.activeContextIndex()] }
 
 func (m *app) changeTab(delta int) {
-	if len(dashboardPanes[m.activePanel].tabs) < 2 {
+	tabs := dashboardPanes[m.activePanel].tabs
+	next := (m.activeTabs[m.activePanel] + delta + len(tabs)) % len(tabs)
+	if len(tabs) < 2 || tabs[next].nested || m.insideProvider() {
 		return
-	}
-	next := m.activeTabs[m.activePanel] + delta
-	if next < 0 {
-		next = len(dashboardPanes[m.activePanel].tabs) - 1
-	}
-	if next >= len(dashboardPanes[m.activePanel].tabs) {
-		next = 0
 	}
 	m.activeTabs[m.activePanel] = next
 	panel := m.active()
@@ -1848,6 +1889,7 @@ func (m *app) rebuildDashboardPane(index int) tea.Cmd {
 		for index := range items {
 			items[index].kind = "connection"
 		}
+		items = m.connectionsOfOpenProvider(items)
 	case "discovered":
 		items, err = makeDiscoveredEntries(m.raw[sectionDiscovered], m.providers)
 	case "physical", "combos":
@@ -1937,17 +1979,6 @@ func (m *app) buildPickerSources() {
 	}
 }
 
-func (m *app) captureProviderContext() {
-	if m.active().definition.id != dashboardConnections {
-		return
-	}
-	if selected := m.selectedEntry(); selected != nil {
-		if node, ok := selected.payload.(providerNode); ok {
-			m.providerContextID = node.ID
-		}
-	}
-}
-
 func (m *app) syncDetail() {
 	if m.mode == modeForm || m.mode == modeConfirm || m.mode == modeHelp || m.mode == modeSourcePicker || m.mode == modeNetworkPicker {
 		return
@@ -1956,7 +1987,6 @@ func (m *app) syncDetail() {
 	selected := m.selectedEntry()
 	if selected != nil {
 		m.detail.SetContent(m.mainPreview(*selected))
-		m.captureProviderContext()
 		return
 	}
 	panel := m.active()
@@ -1965,7 +1995,11 @@ func (m *app) syncDetail() {
 	} else if panel.err != "" {
 		m.detail.SetContent("Request failed\n\n" + panel.err)
 	} else {
-		m.detail.SetContent("This pane is empty.")
+		message := "This pane is empty."
+		if m.insideProvider() {
+			message = "No connections yet.\n\nPress c to add one, or Esc to go back to the providers."
+		}
+		m.detail.SetContent(message)
 	}
 }
 
@@ -2003,16 +2037,14 @@ func (m *app) resize() {
 		return
 	}
 	bodyHeight := m.bodyHeight()
-	leftWidth := max(34, m.width*36/100)
-	rightWidth := max(24, m.width-leftWidth)
-	if m.width < 90 {
-		leftWidth, rightWidth = m.width, m.width
+	m.sized = m.layout()
+	// A hidden side is sized for the full screen it gets when it is shown.
+	leftWidth, rightWidth := m.sized.left, m.sized.right
+	if leftWidth == 0 {
+		leftWidth = m.width
 	}
-	if (m.mode != modeBrowse && m.network == nil) || m.screenMode == 2 {
+	if rightWidth == 0 {
 		rightWidth = m.width
-	} else if m.screenMode == 1 && m.width >= 90 {
-		leftWidth = max(30, m.width/2)
-		rightWidth = m.width - leftWidth
 	}
 	m.dashboard.SetWidth(max(1, leftWidth))
 	m.dashboard.SetHeight(bodyHeight)
@@ -2021,7 +2053,7 @@ func (m *app) resize() {
 	m.detail.SoftWrap = true
 	m.help.SetWidth(m.width)
 	for index := range m.panels {
-		m.panels[index].list.SetSize(max(1, leftWidth-6), 2)
+		m.panels[index].list.SetSize(max(1, leftWidth-4), 2)
 	}
 	pickerWidth := max(20, rightWidth-6)
 	pickerHeight := max(4, bodyHeight-6)
@@ -2048,6 +2080,7 @@ func (m *app) openSourcePicker() tea.Cmd {
 		return nil
 	}
 	clear(m.pickerSelected)
+	m.picker.SetDelegate(itemDelegate{selected: m.pickerSelected, checks: true})
 	m.mode = modeSourcePicker
 	m.picker.GoToStart()
 	m.resize()
@@ -2088,6 +2121,7 @@ func (m *app) openCustomConnectionPicker() tea.Cmd {
 	m.sourceItems = filtered
 	m.setPickerItems(filtered)
 	m.picker.GoToStart()
+	m.picker.SetDelegate(itemDelegate{selected: m.pickerSelected, checks: true})
 	m.mode = modeSourcePicker
 	m.resize()
 	return nil
@@ -2541,6 +2575,8 @@ func (m *app) newModelForm() *formState {
 func (m *app) View() tea.View {
 	var view tea.View
 	view.AltScreen = true
+	// Without mouse reporting the terminal or tmux takes the wheel for itself.
+	view.MouseMode = tea.MouseModeCellMotion
 	view.WindowTitle = "GoBroom"
 	if m.width <= 0 || m.height <= 0 {
 		view.SetContent("Starting GoBroom…")
@@ -2552,68 +2588,78 @@ func (m *app) View() tea.View {
 
 func (m *app) render() string {
 	width := max(1, m.width)
-	header := lipgloss.NewStyle().Bold(true).Render("GOBROOM") + "  " + muted.Render("daemon control") + strings.Repeat(" ", max(1, width-len("GOBROOM  daemon controlv"+version))) + muted.Render("v"+version)
-	contextLine := muted.Render("DASHBOARD  /  " + strings.ToUpper(m.active().definition.label))
+	layout := m.layout()
+	if layout != m.sized {
+		m.resize()
+	}
+	header := accentStyle.Render("GOBROOM") + "  " + muted.Render("daemon control") + strings.Repeat(" ", max(1, width-len("GOBROOM  daemon controlv"+version))) + muted.Render("v"+version)
+	location := "DASHBOARD  /  " + strings.ToUpper(m.active().definition.label)
+	if node, ok := m.openedProvider(); ok && m.insideProvider() {
+		location = "DASHBOARD  /  PROVIDERS  /  " + node.Name
+	}
+	contextLine := muted.Render(location)
 	if m.loading {
 		contextLine += muted.Render("   ·   loading…")
 	}
 	header = lipgloss.JoinVertical(lipgloss.Left, header, contextLine)
 	bodyHeight := m.bodyHeight()
-	var body string
-	if m.mode != modeBrowse && m.network == nil {
-		body = panel(m.mainViewTitle(), m.renderMainView(), width, bodyHeight, true)
-	} else if m.screenMode == 2 {
-		if m.focus == focusMain {
-			body = panel(m.mainViewTitle(), m.renderMainView(), width, bodyHeight, true)
+	var sides []string
+	if layout.left > 0 {
+		if layout.stacked {
+			sides = append(sides, m.renderDashboard(layout.left, bodyHeight))
 		} else {
-			body = m.renderActiveBlock(width, bodyHeight)
+			sides = append(sides, m.renderBlock(m.activePanel, layout.left, bodyHeight))
 		}
-	} else if m.screenMode == 1 && width >= 70 {
-		leftWidth := max(30, width/2)
-		rightWidth := max(24, width-leftWidth)
-		left := m.renderActiveBlock(leftWidth, bodyHeight)
-		right := panel(m.mainViewTitle(), m.renderMainView(), rightWidth, bodyHeight, m.focus == focusMain)
-		body = lipgloss.JoinHorizontal(lipgloss.Top, left, right)
-	} else if width < 90 {
-		if m.focus == focusDashboard {
-			body = m.renderDashboard(width, bodyHeight)
-		} else {
-			body = panel(m.mainViewTitle(), m.renderMainView(), width, bodyHeight, true)
-		}
-	} else {
-		leftWidth := max(34, width*36/100)
-		rightWidth := max(24, width-leftWidth)
-		left := m.renderDashboard(leftWidth, bodyHeight)
-		right := panel(m.mainViewTitle(), m.renderMainView(), rightWidth, bodyHeight, m.focus == focusMain)
-		body = lipgloss.JoinHorizontal(lipgloss.Top, left, right)
 	}
+	if layout.right > 0 {
+		focused := m.focus == focusMain || layout.left == 0
+		content := m.renderMainView() // settles the scroll position read below
+		sides = append(sides, frame(frameTitle(m.mainViewTitle(), focused), content, m.mainPosition(), layout.right, bodyHeight, focused))
+	}
+	body := lipgloss.JoinHorizontal(lipgloss.Top, sides...)
 	return strings.Join([]string{fitBlock(header, width, headerRows), fitBlock(body, width, bodyHeight), fitBlock(m.renderFooter(width), width, footerRows)}, "\n")
 }
 
-func (m *app) renderActiveBlock(width, height int) string {
-	block := dashboardPanes[m.activePanel]
-	context := &m.panels[m.activeContextIndex()]
-	context.list.SetSize(max(1, width-6), max(1, height-2))
-	return panel(m.blockTitle(m.activePanel, block, context), m.panelContent(context, width), width, height, m.focus == focusDashboard)
+func (m *app) renderBlock(index, width, height int) string {
+	item := &m.panels[m.contextIndex(index, m.activeTabs[index])]
+	focused := m.focus == focusDashboard && index == m.activePanel
+	item.list.SetDelegate(itemDelegate{selected: item.selected, checks: item.selectable(), summary: true, blurred: !focused})
+	item.list.SetSize(max(1, width-4), max(1, height-2))
+	return frame(m.blockTitle(index, item, focused), m.panelContent(item, width), listPosition(&item.list), width, height, focused)
 }
 
-func (m *app) blockTitle(index int, block dashboardBlockDef, context *dashboardPanel) string {
-	title := fmt.Sprintf("[%s] %s", block.key, block.label)
-	if len(block.tabs) > 1 {
-		tabs := make([]string, len(block.tabs))
-		for tabIndex, tab := range block.tabs {
-			if tabIndex == m.activeTabs[index] {
-				tabs[tabIndex] = "[" + tab.label + "]"
-			} else {
-				tabs[tabIndex] = tab.label
-			}
+// selectable reports whether an action of this pane works on marked rows.
+func (p *dashboardPanel) selectable() bool { return p.definition.id == dashboardModels }
+
+func (m *app) blockTitle(index int, context *dashboardPanel, focused bool) string {
+	block := dashboardPanes[index]
+	label := "[" + block.key + "]"
+	if len(block.tabs) < 2 || block.tabs[1].nested || block.tabs[0].label != block.label {
+		label += " " + block.label // a first tab of the same name already says it
+	}
+	title := frameTitle(label, focused)
+	if context.definition.nested {
+		name := context.definition.label
+		if node, ok := m.openedProvider(); ok {
+			name = node.Name
 		}
-		title += " " + strings.Join(tabs, "/")
-	} else {
-		title += fmt.Sprintf(" · %d", len(context.items))
+		title += muted.Render(" › ") + frameTitle(name, focused)
+	}
+	var tabs []string
+	for _, tab := range block.tabs {
+		switch {
+		case tab.nested:
+		case tab.key == context.definition.key:
+			tabs = append(tabs, accentStyle.Render(tab.label))
+		default:
+			tabs = append(tabs, muted.Render(tab.label))
+		}
+	}
+	if len(tabs) > 1 {
+		title += " " + strings.Join(tabs, muted.Render(" · "))
 	}
 	if context.list.FilterState() != list.Unfiltered {
-		title += fmt.Sprintf("  /%s · %d", context.list.FilterInput.Value(), len(context.list.VisibleItems()))
+		title += "  /" + context.list.FilterInput.Value()
 	}
 	return title
 }
@@ -2634,13 +2680,8 @@ func (m *app) panelContent(item *dashboardPanel, width int) string {
 func (m *app) renderDashboard(width, height int) string {
 	heights := m.dashboardFrameHeights(height)
 	frames := make([]string, 0, len(dashboardPanes))
-	for index, block := range dashboardPanes {
-		frameHeight := heights[index]
-		item := &m.panels[m.contextIndex(index, m.activeTabs[index])]
-		item.list.SetSize(max(1, width-6), max(1, frameHeight-2))
-		title := m.blockTitle(index, block, item)
-		content := m.panelContent(item, width)
-		frames = append(frames, panel(title, content, width, frameHeight, m.focus == focusDashboard && index == m.activePanel))
+	for index := range dashboardPanes {
+		frames = append(frames, m.renderBlock(index, width, heights[index]))
 	}
 	m.dashboard.SetContent(strings.Join(frames, "\n"))
 	m.dashboard.SetWidth(width)
@@ -2709,7 +2750,7 @@ func (m *app) renderMainView() string {
 			catalogSummary = fmt.Sprintf("%d returned · %d selected · existing catalog not loaded · %s", m.importPreview.ModelsFound, selected, completeness)
 		}
 		return lipgloss.JoinVertical(lipgloss.Left,
-			lipgloss.NewStyle().Bold(true).Render("Review model import · connection "+m.importPreview.ConnectionID),
+			boldStyle.Render("Review model import · connection "+m.importPreview.ConnectionID),
 			muted.Render(catalogSummary),
 			muted.Render(m.importPreview.Endpoint),
 			m.importPicker.View(),
@@ -2720,7 +2761,7 @@ func (m *app) renderMainView() string {
 			selectedDetail = selected.detail
 		}
 		return lipgloss.JoinVertical(lipgloss.Left,
-			lipgloss.NewStyle().Bold(true).Render("Strategy catalog"),
+			boldStyle.Render("Strategy catalog"),
 			muted.Render("j/k navigate · / search · Enter select · Esc return without changing the model"),
 			m.strategyPicker.View(),
 			panel("Primitive contract", selectedDetail, m.strategyPicker.Width()+4, (m.bodyHeight()-2)/2, false),
@@ -2728,14 +2769,14 @@ func (m *app) renderMainView() string {
 	case modeSourcePicker:
 		if m.pickerTarget == "custom-connections" {
 			return lipgloss.JoinVertical(lipgloss.Left,
-				lipgloss.NewStyle().Bold(true).Render("Assign custom model to connections"),
+				boldStyle.Render("Assign custom model to connections"),
 				muted.Render("/ filter · Space toggle · Enter apply assignments · Esc return to editor"),
 				m.picker.View(),
 				muted.Render(fmt.Sprintf("%d connection(s) selected · only these accounts may route this custom upstream ID", len(m.pickerSelected))),
 			)
 		}
 		return lipgloss.JoinVertical(lipgloss.Left,
-			lipgloss.NewStyle().Bold(true).Render("Choose provider model variants"),
+			boldStyle.Render("Choose provider model variants"),
 			muted.Render("Search with / · Space selects · Enter reviews Physical grouping · Esc cancels"),
 			m.picker.View(),
 			m.pickerOrderSummary(),
@@ -2744,14 +2785,14 @@ func (m *app) renderMainView() string {
 	case modeConfirm:
 		return lipgloss.JoinVertical(lipgloss.Left, errorStyle.Bold(true).Render(m.confirmTitle), "", "This change is applied to the daemon immediately.", "", keyLine("y / enter", "confirm"), keyLine("n / esc", "cancel"))
 	case modeHelp:
-		return lipgloss.JoinVertical(lipgloss.Left, lipgloss.NewStyle().Bold(true).Render("Keyboard map"), "", "h / l  previous / next block", "j / k  move inside active context", "[ / ]  previous / next tab", "enter  open selected context in main view", "esc    return to parent view", "space  select item", "1–5    focus a block · 0 main view", "/      filter this context · n/N next match", "f      create Physical from discovered routes / cycle fidelity in picker", "m      edit Physical sources or Combo members", "x      explain effective route order", "c      compose selected Physical models", "p      toggle exposure inline", "n/e/d  new / edit / delete", "t      test provider /models and import", "r      refresh current tab", "R      reconcile catalog into private Physical models", "+ / _  cycle screen layout · H/L horizontal scroll", ":      command palette", "q      quit", "", muted.Render("Each tab retains its cursor, filter and selection."))
+		return lipgloss.JoinVertical(lipgloss.Left, boldStyle.Render("Keyboard map"), "", "h / l  previous / next block", "j / k  move inside active context", "[ / ]  previous / next tab", "enter  open the row · a provider opens its connections", "esc    return to parent view", "space  mark a model for the next action", "1–6    focus a block · 0 main view", "J / K  scroll the main view from a left block (also PgUp/PgDn, ctrl+u/d)", ", / .  previous / next page of the left block", "mouse  wheel scrolls the pane under the pointer · click focuses", "/      filter this context · n/N next match", "f      create Physical from discovered routes / cycle fidelity in picker", "m      edit Physical sources or Combo members", "x      explain effective route order", "c      compose selected Physical models", "p      toggle exposure inline", "n/e/d  new / edit / delete", "t      test provider /models and import", "r      refresh current tab", "R      reconcile catalog into private Physical models", "+ / _  cycle screen layout · H/L horizontal scroll", ":      command palette", "q      quit", "", muted.Render("Each tab retains its cursor, filter and selection."))
 	default:
 		if m.mode == modeCommand {
 			message := m.command.View()
 			if m.commandErr != "" {
 				message += "\n" + errorStyle.Render(m.commandErr)
 			}
-			return lipgloss.JoinVertical(lipgloss.Left, lipgloss.NewStyle().Bold(true).Render("Command"), "", message, "", muted.Render("refresh · new · edit · delete · help · quit"))
+			return lipgloss.JoinVertical(lipgloss.Left, boldStyle.Render("Command"), "", message, "", muted.Render("refresh · new · edit · delete · help · quit"))
 		}
 		if m.lastError != "" {
 			return lipgloss.JoinVertical(lipgloss.Left, errorStyle.Bold(true).Render("Request error"), "", errorStyle.Render(m.lastError))
@@ -2764,7 +2805,7 @@ func (m *app) renderForm() string {
 	if m.form == nil {
 		return ""
 	}
-	lines := []string{lipgloss.NewStyle().Bold(true).Render(m.form.title), ""}
+	lines := []string{boldStyle.Render(m.form.title), ""}
 	for index, spec := range m.form.fields {
 		marker := "  "
 		if !m.form.memberMode && index == m.form.active {
@@ -2795,7 +2836,7 @@ func (m *app) renderForm() string {
 		if m.form.method == control.CustomModelsUpsert.Name() {
 			memberTitle = "Assigned connections (required)"
 		}
-		lines = append(lines, "", lipgloss.NewStyle().Bold(true).Render(memberTitle))
+		lines = append(lines, "", boldStyle.Render(memberTitle))
 		members := m.form.memberLabels()
 		if len(members) == 0 {
 			lines = append(lines, muted.Render("  no members yet — add a model or source route"))
@@ -2847,7 +2888,7 @@ func (m *app) renderFooter(width int) string {
 		status = "●  " + status
 	}
 	if m.mode == modeCommand {
-		return lipgloss.NewStyle().Width(width).Render(m.command.View())
+		return plainStyle.Width(width).Render(m.command.View())
 	}
 	if m.mode == modeNetworkPicker {
 		help := "j/k move · / filter · Enter apply profile · d clear with confirmation · g quota groups · Esc return"
@@ -2859,22 +2900,22 @@ func (m *app) renderFooter(width int) string {
 			}
 		}
 		return lipgloss.JoinVertical(lipgloss.Left,
-			lipgloss.NewStyle().Width(width).Render(muted.Render(status)),
-			lipgloss.NewStyle().Width(width).Render(muted.Render(help)),
+			plainStyle.Width(width).Render(muted.Render(status)),
+			plainStyle.Width(width).Render(muted.Render(help)),
 		)
 	}
 	if m.mode == modeForm && m.form != nil && m.form.setup != nil {
-		return lipgloss.JoinVertical(lipgloss.Left, lipgloss.NewStyle().Width(width).Render(muted.Render(status)),
-			lipgloss.NewStyle().Width(width).Render(muted.Render("Tab field · ctrl+n/p option · ctrl+o action · ctrl+s submit · Esc close input · ctrl+x cancel setup")))
+		return lipgloss.JoinVertical(lipgloss.Left, plainStyle.Width(width).Render(muted.Render(status)),
+			plainStyle.Width(width).Render(muted.Render("Tab field · ctrl+n/p option · ctrl+o action · ctrl+s submit · Esc close input · ctrl+x cancel setup")))
 	}
 	if m.mode == modeHelp {
-		return lipgloss.NewStyle().Width(width).Render(muted.Render("? / esc  close help"))
+		return plainStyle.Width(width).Render(muted.Render("? / esc  close help"))
 	}
 	if m.mode == modeStrategyPicker {
-		return lipgloss.NewStyle().Width(width).Render(muted.Render("j/k move  ·  / filter  ·  Enter select  ·  Esc return to Combo/Physical editor"))
+		return plainStyle.Width(width).Render(muted.Render("j/k move  ·  / filter  ·  Enter select  ·  Esc return to Combo/Physical editor"))
 	}
 	if m.mode == modeModelImport {
-		return lipgloss.NewStyle().Width(width).Render(muted.Render("j/k move  ·  / filter  ·  Space toggle  ·  a select visible  ·  A clear  ·  Enter apply/import  ·  Esc cancel"))
+		return plainStyle.Width(width).Render(muted.Render("j/k move  ·  / filter  ·  Space toggle  ·  a select visible  ·  A clear  ·  Enter apply/import  ·  Esc cancel"))
 	}
 	if m.mode == modeBrowse && m.focus == focusDashboard && m.active().definition.id == dashboardModels {
 		status = "R reconcile catalog · " + status
@@ -2890,93 +2931,13 @@ func (m *app) renderFooter(width int) string {
 		}
 	}
 	if m.mode == modeForm || m.mode == modeSourcePicker {
-		return lipgloss.NewStyle().Width(width).Render(muted.Render("tab/shift+tab move  ·  Space toggles  ·  K/J reorder Combo members  ·  ctrl+s save  ·  esc cancel"))
+		return plainStyle.Width(width).Render(muted.Render("tab/shift+tab move  ·  Space toggles  ·  K/J reorder Combo members  ·  ctrl+s save  ·  esc cancel"))
 	}
 	return muted.Render(ansi.Truncate(status, width, "…")) + "\n" + m.help.View(keyHelp{app: m})
 }
 
 func (m *app) String() string { return m.render() }
 
-type itemDelegate struct {
-	selected map[string]bool
-	ordered  map[string]int
-}
-
-func (itemDelegate) Height() int                         { return 1 }
-func (itemDelegate) Spacing() int                        { return 0 }
-func (itemDelegate) Update(tea.Msg, *list.Model) tea.Cmd { return nil }
-func (d itemDelegate) Render(writer io.Writer, model list.Model, index int, item list.Item) {
-	value, ok := item.(entry)
-	if !ok {
-		return
-	}
-	marker, selectionMark := "  ", "[ ]"
-	titleStyle := lipgloss.NewStyle()
-	if index == model.Index() {
-		marker = "› "
-		titleStyle = selectedStyle
-	}
-	if d.selected[value.key] {
-		selectionMark = "[x]"
-		if order := d.ordered[modelReferenceKey(modelReference{Kind: control.ModelReferenceKind(value.modelKind), ID: value.modelRef})]; order > 0 {
-			selectionMark = fmt.Sprintf("[%d]", order)
-		}
-	}
-	width := max(8, model.Width()-8)
-	title := ansi.Truncate(value.title, width, "…")
-	_, _ = fmt.Fprint(writer, titleStyle.Render(marker+selectionMark+" "+title))
-}
-
 func (m *app) pickerOrderSummary() string {
 	return muted.Render("Selected candidates retain their selection while filtered")
 }
-
-// panel draws a frame of exactly width × height cells with its title in the
-// border. Content that does not fit is cut, never allowed to stretch the frame.
-func panel(title, content string, width, height int, focused bool) string {
-	width, height = max(4, width), max(2, height)
-	color := lipgloss.Color("#444444")
-	if focused {
-		color = lipgloss.Color("#A0A0A0")
-	}
-	line := lipgloss.NewStyle().Foreground(color)
-	title = ansi.Truncate(title, max(0, width-6), "…")
-	top := line.Render("┌─")
-	if title != "" {
-		top += " " + lipgloss.NewStyle().Bold(true).Render(title) + " "
-	}
-	top += line.Render(strings.Repeat("─", max(0, width-1-lipgloss.Width(top))) + "┐")
-	rows := []string{top}
-	if height > 2 {
-		wrapped := lipgloss.NewStyle().Width(width - 4).Render(content)
-		side := line.Render("│")
-		for _, row := range strings.Split(fitBlock(wrapped, width-4, height-2), "\n") {
-			rows = append(rows, side+" "+row+" "+side)
-		}
-	}
-	return strings.Join(append(rows, line.Render("└"+strings.Repeat("─", width-2)+"┘")), "\n")
-}
-
-// fitBlock cuts or pads text to exactly width × height cells.
-func fitBlock(text string, width, height int) string {
-	rows := strings.Split(text, "\n")
-	for len(rows) < height {
-		rows = append(rows, "")
-	}
-	rows = rows[:height]
-	for index, row := range rows {
-		row = ansi.Truncate(row, width, "…")
-		rows[index] = row + strings.Repeat(" ", max(0, width-lipgloss.Width(row)))
-	}
-	return strings.Join(rows, "\n")
-}
-
-func keyLine(keyName, description string) string {
-	return lipgloss.NewStyle().Bold(true).Render(keyName) + "  " + muted.Render(description)
-}
-
-var (
-	muted         = lipgloss.NewStyle().Foreground(lipgloss.Color("#777777"))
-	selectedStyle = lipgloss.NewStyle().Bold(true).Reverse(true)
-	errorStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("#C07070"))
-)

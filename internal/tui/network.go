@@ -65,6 +65,7 @@ func (m *app) openNetworkPickerFor(value connection) tea.Cmd {
 	if m.focus == focusMain {
 		m.network.workspace = m.workspace
 	}
+	m.picker.SetDelegate(itemDelegate{}) // one profile applies; nothing to mark
 	m.mode, m.focus, m.pickerTarget = modeNetworkPicker, focusMain, "network"
 	clear(m.pickerSelected)
 	m.picker.ResetFilter()
@@ -181,7 +182,6 @@ func (m *app) handleNetworkResult(message networkResultMsg) tea.Cmd {
 		if profile.ID == state.current {
 			label += " · current"
 			selectedIndex = len(items)
-			m.pickerSelected[profile.ID] = true
 		}
 		if !profile.Enabled {
 			label += " · disabled"
@@ -340,7 +340,7 @@ func (m *app) renderNetworkPicker() string {
 		current = "unavailable"
 	}
 	lines := []string{
-		lipgloss.NewStyle().Bold(true).Render("Network profile · " + state.connectionName + " (" + state.connectionID + ")"),
+		boldStyle.Render("Network profile · " + state.connectionName + " (" + state.connectionID + ")"),
 		"Current assignment: " + current,
 		muted.Render("j/k navigate · / filter · Enter apply · d clear with confirmation · g quota groups · Esc return"),
 		m.picker.View(),

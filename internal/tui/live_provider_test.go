@@ -178,6 +178,12 @@ func runLiveProviderCase(t *testing.T, ipcPath, baseURL string, client *http.Cli
 		updated, _ := model.Update(message)
 		model = updated.(*app)
 	}
+	for index, row := range model.active().items {
+		if row.key == item.NodeID {
+			model.active().list.Select(index)
+		}
+	}
+	model, _ = liveTUIKey(t, model, tea.KeyPressMsg{Code: tea.KeyEnter})
 	connectionIndex := -1
 	for index, row := range model.active().items {
 		value, ok := row.payload.(connection)

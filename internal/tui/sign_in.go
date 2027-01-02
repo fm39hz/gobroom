@@ -11,7 +11,6 @@ import (
 
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/fm39hz/gobroom/internal/control"
 )
@@ -66,15 +65,14 @@ func (m *app) signInPanel(width int) string {
 	if link == "" {
 		return ""
 	}
-	bold := lipgloss.NewStyle().Bold(true)
 	lines := []string{
-		bold.Render("Sign in"), "",
+		boldStyle.Render("Sign in"), "",
 		"1. Press o to open the sign-in page, or y to copy its address:", "",
 		muted.Render(ansi.Hardwrap(link, max(20, width-2), false)), "",
 	}
 	for _, action := range m.setupView.Actions {
 		if action.Code != "" {
-			lines = append(lines, "   Enter this code there: "+bold.Render(action.Code), "")
+			lines = append(lines, "   Enter this code there: "+boldStyle.Render(action.Code), "")
 		}
 	}
 	lines = append(lines, "2. Approve access in the browser.", "")

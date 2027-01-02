@@ -16,7 +16,7 @@ func paneRows(view string) []int {
 	rows := make([]int, len(dashboardPanes))
 	for index, line := range strings.Split(ansi.Strip(view), "\n") {
 		for pane := range dashboardPanes {
-			if strings.HasPrefix(line, fmt.Sprintf("┌─ [%d]", pane+1)) {
+			if strings.HasPrefix(line, fmt.Sprintf("╭─ [%d]", pane+1)) {
 				rows[pane] = index
 			}
 		}

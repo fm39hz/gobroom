@@ -172,6 +172,12 @@ func (m *app) updateWorkspaceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			updated, cmd := m.detail.Update(msg)
 			m.detail = updated
 			return m, cmd
+		case "g", "home":
+			m.detail.GotoTop()
+			return m, nil
+		case "G", "end":
+			m.detail.GotoBottom()
+			return m, nil
 		}
 	}
 	view := w.focusedList()
@@ -217,6 +223,7 @@ func (m *app) updateWorkspaceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			row = &w.owner
 		}
 		m.detail.SetContent(m.mainPreview(*row))
+		m.detail.GotoTop()
 		w.details = true
 		return m, nil
 	case "enter":
@@ -323,7 +330,7 @@ func (m *app) updateWorkspaceKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if msg.Key().Code == tea.KeySpace {
 		row := w.selectedEntry()
-		if row == nil {
+		if row == nil || !w.selectable() {
 			return m, nil
 		}
 		if w.column == 1 && (w.physical != nil || w.combo != nil) {

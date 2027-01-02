@@ -142,6 +142,7 @@ func TestConnectionSetupPreviewRemainsVisibleAfterAcceptedUsageDetail(t *testing
 		_, _ = model.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	}
 	_, _ = model.Update(tea.KeyPressMsg{Code: '2', Text: "2"})
+	model.enterProvider(providerNode{ID: "node-setup", Name: "Setup provider"})
 	if model.active().definition.view != "connections" {
 		t.Fatalf("keyboard did not navigate to Connections: %s", model.active().definition.view)
 	}

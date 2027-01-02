@@ -64,7 +64,9 @@ permanently split the ordered member table.
 
 Selecting an item in the left rail previews the corresponding real workspace
 rows in the main area. `Enter` focuses or drills into the selected work;
-`Esc` returns to the parent workspace/context. Provider work opens its account
+`Esc` returns to the parent workspace/context. The Providers block opens on the
+provider list; `Enter` on a provider replaces that list with the provider's own
+connections, and `Esc` brings the providers back. Provider work opens its account
 table and task results; Physical work opens the source table; Combo work opens
 the ordered member table; Requests opens request evidence. Empty and loading
 states explain the next available action.
@@ -86,7 +88,16 @@ Bindings are focus-aware and visible in contextual help/footer text.
 | `?` | Show actions and bindings for the focused context |
 | `:` | Open the command palette, including System tasks |
 | `v` | Open an optional inspector for the focused item |
-| `J` / `K` | Change explicit source/member order in an editable ordered table |
+| `J` / `K`, `PgDn` / `PgUp`, `Ctrl+D` / `Ctrl+U` | While a left block has the focus: scroll the main area; the left cursor stays |
+| `,` / `.` | Previous / next page of the focused left block |
+| Mouse wheel / click | Scroll the pane under the pointer without moving focus / focus that pane and row |
+| `J` / `K` (main area) | Change explicit source/member order in an editable ordered table |
+
+A `[ ]` box is drawn only in lists whose rows `Space` can mark: models, model
+members and candidates, an account's routes, and the multi-choice pickers. Other
+lists show a cursor only, bright in the focused pane and plain elsewhere. Mouse
+reporting is on, so the terminal's own text selection needs `Shift` + drag.
+Borders, colors and text styles are declared once, in `internal/tui/style.go`.
 
 Selection remains attached to stable row identities across filtering and
 refresh. Filtering changes visibility only. `J/K` changes persisted order only
