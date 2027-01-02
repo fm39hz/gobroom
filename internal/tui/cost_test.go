@@ -32,7 +32,7 @@ func TestTaskAndCostAreChosenSeparatelyInOnePopup(t *testing.T) {
 			t.Errorf("%s: %s, want %s", when, got, want)
 		}
 	}
-	expect("best at code", "90 aion, 40 glm, 20 zeta, brand-new")
+	expect("best at code", "aion, glm, zeta, brand-new")
 	if view := m.View().Content; !strings.Contains(view, "1 hidden") {
 		t.Errorf("the frame does not say that a model is hidden:\n%s", view)
 	}
@@ -49,24 +49,24 @@ func TestTaskAndCostAreChosenSeparatelyInOnePopup(t *testing.T) {
 		t.Errorf("the popup does not lie over the lists:\n%s", plain)
 	}
 	pressKeys(m, "j")
-	expect("the list follows the cursor", "100 zeta, – glm, – aion, brand-new")
+	expect("the list follows the cursor", "zeta, glm, aion, brand-new")
 	pressKeys(m, "tab", "space") // the Cost tab starts at Free
-	expect("free models left out, still by writing", "100 zeta, – aion, brand-new")
+	expect("free models left out, still by writing", "zeta, aion, brand-new")
 	pressKeys(m, "space", "j", "j", "space")
-	expect("paid models left out", "100 zeta, – glm, brand-new")
+	expect("paid models left out", "zeta, glm, brand-new")
 	pressKeys(m, "space", "j", "j", "space")
-	expect("also what no account can use", "100 zeta, – glm, – aion, – painter, brand-new")
+	expect("also what no account can use", "zeta, glm, aion, painter, brand-new")
 	pressKeys(m, "space", "j", "space")
-	expect("at most $1", "100 zeta, – glm, brand-new")
+	expect("at most $1", "zeta, glm, brand-new")
 	pressKeys(m, "space")
-	expect("at most $3", "100 zeta, – glm, – aion, brand-new")
+	expect("at most $3", "zeta, glm, aion, brand-new")
 	pressKeys(m, "j", "space")
-	expect("cheapest first", "– glm, 100 zeta, – aion, brand-new")
+	expect("cheapest first", "glm, zeta, aion, brand-new")
 	if title := ansi.Strip(m.View().Content); !strings.Contains(title, "Physical ↓Cost") {
 		t.Error("the tab does not say that cost decides the order")
 	}
 	pressKeys(m, "tab", "k")
-	expect("the task changes, the cost choice stays", "40 glm, 20 zeta, 90 aion, brand-new")
+	expect("the task changes, the cost choice stays", "glm, zeta, aion, brand-new")
 	if !m.standings.choice.CheapestFirst || m.standings.choice.PriceLimit != 3 {
 		t.Errorf("the task tab changed the cost: %+v", m.standings.choice)
 	}

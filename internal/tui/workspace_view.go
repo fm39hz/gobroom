@@ -65,7 +65,7 @@ func (m *app) renderWorkspace() string {
 	if footer != "" {
 		height = max(3, height-lipgloss.Height(footer))
 	}
-	rowStyle := itemDelegate{selected: w.selected, checks: w.selectable(), summary: true, blurred: m.focus != focusMain || w.picking}
+	rowStyle := itemDelegate{selected: w.selected, summary: true, blurred: m.focus != focusMain || w.picking}
 	w.rows.SetDelegate(rowStyle)
 	var body string
 	if w.leaf {

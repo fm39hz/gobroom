@@ -603,8 +603,7 @@ not provider routes unless the user drills down.
 Physical list row:
 
 ```text
-qwen-3.7-max
-6 sources · ctx 200K–1M · vision 3/6 · reasoning
+qwen-3.7-max  $1.4/4.4 · 5/6 routes · exposed
 ```
 
 Physical Main view:

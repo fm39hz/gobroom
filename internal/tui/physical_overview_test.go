@@ -24,7 +24,7 @@ func TestPhysicalOverviewShowsSourcesAndProjectedLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 	row := models.Physical[0]
-	if row.summary != "1/2 routes · 32K context" {
+	if row.summary != "1/2 routes" {
 		t.Errorf("summary = %q", row.summary)
 	}
 	for _, want := range []string{"1 of 2 routes usable", "Limits     32K context", "Up to      64K context", "Provider A · 64K context · 8K output", "no longer in any catalog"} {

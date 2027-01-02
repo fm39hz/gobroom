@@ -1290,7 +1290,7 @@ func (m *app) updateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			if !panel.selected[selected.key] {
 				delete(panel.selected, selected.key)
 			}
-			m.status = fmt.Sprintf("%d selected", m.selectedCount())
+			m.status = "" // the status line counts the marked rows
 		}
 		return m, nil
 	}
@@ -2051,7 +2051,7 @@ func (m *app) render() string {
 func (m *app) renderBlock(index, width, height int) string {
 	item := &m.panels[m.contextIndex(index, m.activeTabs[index])]
 	focused := m.focus == focusDashboard && index == m.activePanel
-	rows := itemDelegate{selected: item.selected, checks: item.selectable(), summary: true, blurred: !focused}
+	rows := itemDelegate{selected: item.selected, summary: true, blurred: !focused}
 	item.list.SetDelegate(rows)
 	item.list.SetSize(max(1, width-4), max(1, height-2))
 	return frame(m.blockTitle(index, item, focused), m.panelContent(item, rows, width), join(listPosition(&item.list), m.hiddenNote(item)), width, height, focused)
@@ -2171,7 +2171,7 @@ func (m *app) renderMainView() string {
 func (m *app) renderFooter(width int) string {
 	status := m.status
 	if count := m.selectedCount(); count > 0 {
-		status = fmt.Sprintf("%s · %d selected", status, count)
+		status = join(status, fmt.Sprintf("%d selected", count))
 	}
 	if m.loading {
 		status = "●  " + status

@@ -146,7 +146,7 @@ func physicalEntry(value physicalModel, routes map[string]entry, users []string,
 		sources = append(sources, item)
 	}
 	total := len(value.Sources)
-	verdict, state := "Ready · "+plural(total, "route"), plural(total, "route")
+	verdict, state := "Ready · "+plural(total, "route"), "" // a row names only what is wrong
 	switch {
 	case !value.Enabled:
 		verdict, state = "Disabled", "disabled"
@@ -196,7 +196,7 @@ func physicalEntry(value physicalModel, routes map[string]entry, users []string,
 	ranks.costReport(r, value.ID, routes)
 	ranks.report(r, value.ID)
 	r.ids("ID", value.ID)
-	summary := join(state, contextText(guaranteed), when(value.Discoverable, "exposed"))
+	summary := join(state, when(value.Discoverable, "exposed"))
 	item := entry{key: value.Name, title: value.Name, summary: summary, modelRef: value.Name, modelKind: "physical", publicName: value.Name, exposed: value.Discoverable, inUse: value.Discoverable || len(users) > 0, payload: value}
 	item.show(r)
 	ranks.annotate(&item, value.ID)

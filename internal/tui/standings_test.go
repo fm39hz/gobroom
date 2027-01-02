@@ -52,7 +52,7 @@ func pressKeys(m *app, keys ...string) {
 func rowNames(m *app) string {
 	names := []string{}
 	for _, item := range m.active().items {
-		names = append(names, strings.TrimSpace(item.mark+" "+item.title))
+		names = append(names, item.title)
 	}
 	return strings.Join(names, ", ")
 }
@@ -68,22 +68,22 @@ func TestPhysicalListFollowsTheRankingOfTheChosenNeed(t *testing.T) {
 	}
 	pressKeys(m, "esc")
 	m.Update(fetchMsg{section: sectionStandings, result: json.RawMessage(standingsFixture)})
-	if got, want := rowNames(m), "★ zeta, 60 glm, – aion, painter, brand-new"; got != want {
+	if got, want := rowNames(m), "zeta, glm, aion, painter, brand-new"; got != want {
 		t.Errorf("code order: %s, want %s", got, want)
 	}
 	if m.selectedEntry().title != "zeta" {
 		t.Errorf("the cursor left the top for %s", m.selectedEntry().title)
 	}
-	if view := m.View().Content; !strings.Contains(view, "Physical ↓Code") || !strings.Contains(view, "★ zeta") {
+	if view := m.View().Content; !strings.Contains(view, "Physical ↓Code") || !strings.Contains(view, "zeta  ★") {
 		t.Errorf("the pane does not say how it is ordered:\n%s", view)
 	}
 	pressKeys(m, "s", "j", "enter")
-	if got := rowNames(m); !strings.HasPrefix(got, "★ zeta, 100 glm") {
+	if got := rowNames(m); !strings.HasPrefix(got, "zeta, glm") {
 		t.Errorf("general order: %s", got)
 	}
 	// A failed load leaves the list as it is.
 	m.Update(fetchMsg{section: sectionStandings, err: &control.Error{Code: control.CodeUnavailable, Message: "down"}})
-	if m.active().err != "" || !strings.HasPrefix(rowNames(m), "★ zeta, 100 glm") {
+	if m.active().err != "" || !strings.HasPrefix(rowNames(m), "zeta, glm") {
 		t.Errorf("a failed ranking load changed the list: %s %s", m.active().err, rowNames(m))
 	}
 }

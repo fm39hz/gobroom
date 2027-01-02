@@ -203,10 +203,10 @@ func buildWorkspaceCatalog(owner entry, raw map[sectionID]json.RawMessage, clien
 					payload: workspaceMissingReference{Kind: string(member.Kind), ID: member.ID},
 				}
 			} else {
-				row.key, row.mark = refKey, "" // members show their own order
+				row.key = refKey
 			}
 			if member.Weight > 0 {
-				row.summary += fmt.Sprintf(" · weight %d", member.Weight)
+				row.summary = join(row.summary, fmt.Sprintf("weight %d", member.Weight))
 				row.note("Weight", fmt.Sprint(member.Weight))
 			}
 			catalog.Rows = append(catalog.Rows, row)

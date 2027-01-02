@@ -113,9 +113,10 @@ here says so in the status line.
 
 Mouse wheel and click act on the pane under the pointer.
 
-A `[ ]` box is drawn only in lists whose rows `Space` can mark: models, model
-members and candidates, an account's routes, and the multi-choice pickers. Other
-lists show a cursor only, bright in the focused pane and plain elsewhere. Mouse
+`Space` marks a model, a model's source or member, or an account's route: a `✓`
+takes the place of the cursor sign, and the highlight still shows the cursor.
+`[ ]` boxes are drawn only in popups made for choosing rows. The cursor is
+bright in the focused pane and plain elsewhere. Mouse
 reporting is on, so the terminal's own text selection needs `Shift` + drag.
 Borders, colors and text styles are declared once, in `internal/tui/style.go`.
 
@@ -206,10 +207,11 @@ for the next start; `Esc` undoes it. It is stored per user in
 `gobroom/tui.json` under the user configuration directory.
 
 The tab title names the order, such as `Physical ↓Code` or `Physical ↓Cost`.
-Each row starts with its score out of 100, `★` for a pinned model or `–` for an
-unrated one, followed by the cost: `free`, `in plan`, a price such as `$1.4/4.4`
-(USD per million input/output tokens) or `price unknown`. The frame counts the
-models left out. `*` pins or releases a model. `v` shows every leaderboard behind
+A row shows the name, `★` for a pinned model and the cost: `free`, `in plan`, a
+price such as `$1.4/4.4` (USD per million input/output tokens) or
+`price unknown`. It adds only what stands out, such as `1/2 routes`, `disabled`
+or `exposed`. The score orders the list and is not repeated on the row. The
+frame counts the models left out. `*` pins or releases a model. `v` shows every leaderboard behind
 the score, the scores for other tasks and the cost of every route with its
 reason. Combo candidates use the same order. The rules are in
 [PHYSICAL_MODELS](PHYSICAL_MODELS.md).

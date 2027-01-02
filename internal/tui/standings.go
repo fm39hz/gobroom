@@ -206,30 +206,15 @@ func (s standings) costReport(r *report, id string, routes map[string]entry) {
 	}
 }
 
-// annotate shows a model's standing on its row.
+// annotate shows what a model costs and whether it is pinned. Its score only
+// orders the list; the details explain it.
 func (s standings) annotate(item *entry, id string) {
 	model, ok := s.byID[id]
 	if !ok {
 		return
 	}
 	item.pinned = model.Pinned
-	item.summary = join(costText(model.Access.Class, model.Access.Price), when(model.Access.Waiting, waitText(model.Access.Until)), item.summary)
-	result := model.Needs[s.need().ID]
-	score := fmt.Sprintf("%3d", result.Score())
-	switch {
-	case model.Pinned:
-		item.mark = "  ★"
-		item.summary = join(when(result.Rated(), "score "+strings.TrimSpace(score)), item.summary)
-	case !s.ranked():
-	case !model.Chat:
-		item.mark = "   "
-		item.summary = join("not a chat model", item.summary)
-	case !result.Rated():
-		item.mark = "  –"
-		item.summary = join("unrated", item.summary)
-	default:
-		item.mark = score
-	}
+	item.summary = join(when(model.Pinned, "★"), costText(model.Access.Class, model.Access.Price), when(model.Access.Waiting, waitText(model.Access.Until)), item.summary)
 }
 
 // report says where a model stands and which leaderboards say so.

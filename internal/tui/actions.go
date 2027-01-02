@@ -89,7 +89,7 @@ func (m *app) listActions() []action {
 	show := action{key: "s", name: "show models by", label: "task and cost", run: do((*app).openModelChoice)}
 	expose := action{key: "p", name: "expose or hide", label: "expose / hide", run: (*app).toggleExposure}
 	routes := action{key: "x", name: "routes", label: "routes", run: (*app).explainRow}
-	combo := action{key: "c", name: "combo from marked models", label: "combo of marked", run: do((*app).composeMarked)}
+	combo := action{key: "c", name: "combo from marked models", label: "combo of marked (space)", run: do((*app).composeMarked)}
 	reconcile := action{key: "R", name: "update models and leaderboards", label: "update", run: (*app).reconcile}
 	switch m.active().definition.view {
 	case "providers":
@@ -157,7 +157,7 @@ func (m *app) workspaceActions(w *mainWorkspace) []action {
 		return append([]action{signIn,
 			{key: "i", name: "import models", label: "import models", draft: true, run: onAccount((*app).previewConnectionModels)},
 			test, addModelAction("a"),
-			{key: "c", name: "physical model from marked routes", label: "physical model of marked", draft: true, run: do((*app).groupWorkspaceRoutes)},
+			{key: "c", name: "physical model from marked routes", label: "physical model of marked (space)", draft: true, run: do((*app).groupWorkspaceRoutes)},
 			edit, toggle, settings, open, details}, accountMenu()...)
 	case providerNode:
 		open.label = "open account"

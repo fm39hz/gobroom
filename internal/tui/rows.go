@@ -32,7 +32,6 @@ type (
 type entry struct {
 	inUse                                 bool // exposed or referenced by a Combo
 	pinned                                bool
-	mark                                  string // before the title, such as a score
 	key, title, summary, detail, parentID string
 	styled                                string // detail with its styles; empty when it has none
 	filterValue                           string

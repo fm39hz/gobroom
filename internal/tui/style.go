@@ -132,9 +132,8 @@ func listPosition(view *list.Model) string {
 	return fmt.Sprintf("%d of %d", min(view.Index()+1, total), total)
 }
 
-// itemDelegate draws one list row. Only lists whose rows can be marked with
-// Space set checks; a box anywhere else would promise an action that is not
-// there.
+// itemDelegate draws one list row. Only popups made for choosing rows set
+// checks; elsewhere a marked row shows a tick in the cursor's column.
 type itemDelegate struct {
 	selected map[string]bool
 	checks   bool
@@ -155,15 +154,15 @@ func (d itemDelegate) Render(writer io.Writer, model list.Model, index int, item
 	if index == model.Index() {
 		marker = "› "
 	}
-	if d.checks {
+	switch {
+	case !d.checks && d.selected[value.key]:
+		marker = "✓ "
+	case d.checks:
 		if d.selected[value.key] {
 			marker += "[x] "
 		} else {
 			marker += "[ ] "
 		}
-	}
-	if value.mark != "" {
-		marker += value.mark + " "
 	}
 	title := ansi.Truncate(marker+value.title, width, "…")
 	summary := ""

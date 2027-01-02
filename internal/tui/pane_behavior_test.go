@@ -165,19 +165,22 @@ func TestClickFocusesTheRowUnderThePointer(t *testing.T) {
 	}
 }
 
-func TestOnlyMarkableListsDrawBoxes(t *testing.T) {
+func TestListsShowATickOnlyOnMarkedRows(t *testing.T) {
 	model := newPaneTestApp(t)
 	for _, name := range []string{"1", "2", "4", "5", "6"} {
 		press(model, name)
 		press(model, "space")
-		if view := ansi.Strip(model.render()); strings.Contains(view, "[ ]") || strings.Contains(view, "[x]") || model.selectedCount() != 0 {
+		if view := ansi.Strip(model.render()); strings.Contains(view, "[ ]") || strings.Contains(view, "✓ ") || model.selectedCount() != 0 {
 			t.Fatalf("pane %s offers marking:\n%s", name, view)
 		}
 	}
 	model.setPaneItems(model.contextIndex(int(dashboardModels), physicalTab), []entry{{key: "glm", title: "glm", modelKind: "physical", payload: physicalModel{Name: "glm"}}})
 	press(model, "2")
+	if view := ansi.Strip(model.render()); !strings.Contains(view, "› glm") || strings.Contains(view, "[ ]") {
+		t.Fatalf("an unmarked model is not plain:\n%s", view)
+	}
 	press(model, "space")
-	if view := ansi.Strip(model.render()); !strings.Contains(view, "[x] glm") {
+	if view := ansi.Strip(model.render()); !strings.Contains(view, "✓ glm") {
 		t.Fatalf("models cannot be marked:\n%s", view)
 	}
 }
