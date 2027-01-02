@@ -326,7 +326,7 @@ func decodeOpenAIResponse(ctx context.Context, response kernel.UpstreamResponse,
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
 	if err := decoder.Decode(&payload); err != nil {
-		return fmt.Errorf("decode upstream JSON: %w", err)
+		return fmt.Errorf("decode upstream JSON (content type %q): %w", contentType, err)
 	}
 	if errPayload, candidate := openAIErrorPayload(payload, data, false); candidate {
 		wire, ok, usageErr := openAIUsageWireFromPayload(payload)

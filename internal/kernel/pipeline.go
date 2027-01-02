@@ -629,5 +629,16 @@ func (t HTTPTransport) Execute(ctx context.Context, request UpstreamRequest) (Up
 	if err != nil {
 		return UpstreamResponse{}, err
 	}
+	labelUntypedEventStream(req.Header, response)
 	return UpstreamResponse{Status: response.StatusCode, Headers: response.Header, Body: response.Body, Followups: followups}, nil
+}
+
+// labelUntypedEventStream names the media type a provider left out. The Codex
+// backend streams without a Content-Type; when the request accepted nothing but
+// an event stream, a successful untyped answer is one.
+func labelUntypedEventStream(request http.Header, response *http.Response) {
+	accept := request.Values("Accept")
+	if response.StatusCode/100 == 2 && response.Header.Get("Content-Type") == "" && len(accept) == 1 && strings.EqualFold(strings.TrimSpace(accept[0]), "text/event-stream") {
+		response.Header.Set("Content-Type", "text/event-stream")
+	}
 }
