@@ -86,22 +86,27 @@ func resourceCommands() []*cobra.Command {
 	providers.AddCommand(listCommand("catalog", control.ProvidersCatalog))
 	var name, prefix, baseURL, protocol, definitionID, modelsPath, authMode, providerID string
 	var definitionContractVersion uint64
-	create := &cobra.Command{Use: "create", Short: "create provider node", RunE: func(*cobra.Command, []string) error {
+	create := &cobra.Command{Use: "create", Short: "create provider node", RunE: func(cmd *cobra.Command, _ []string) error {
+		if definitionID != "" && !cmd.Flags().Changed("protocol") {
+			return fmt.Errorf("--protocol is required with --definition-id")
+		}
 		return run(control.ProvidersCreate, control.CreateProviderInput{Name: name, Prefix: prefix, BaseURL: baseURL, Protocol: protocol, DefinitionID: definitionID, DefinitionContractVersion: definitionContractVersion, ModelsPath: modelsPath, AuthMode: authMode})
 	}}
 	create.Flags().StringVar(&name, "name", "", "display name")
 	create.Flags().StringVar(&prefix, "prefix", "", "wire prefix")
 	create.Flags().StringVar(&baseURL, "base-url", "", "provider base URL")
-	create.Flags().StringVar(&protocol, "protocol", "openai_chat", "protocol")
+	create.Flags().StringVar(&protocol, "protocol", "openai_chat", "openai_chat, openai_responses, anthropic or gemini; required with --definition-id")
 	create.Flags().StringVar(&definitionID, "definition-id", "", "provider definition ID")
 	create.Flags().Uint64Var(&definitionContractVersion, "definition-contract-version", 1, "exact provider-definition contract version")
 	create.Flags().StringVar(&modelsPath, "models-path", "/models", "models endpoint path")
 	create.Flags().StringVar(&authMode, "auth-mode", "", "credential type (defaults from provider definition)")
 	providers.AddCommand(create)
+	// An empty field keeps its value, so update cannot share create's defaults.
+	var changes control.UpdateProviderInput
 	update := &cobra.Command{Use: "update", Short: "update provider node", RunE: func(*cobra.Command, []string) error {
-		return run(control.ProvidersUpdate, control.UpdateProviderInput{ID: providerID, Name: name, Prefix: prefix, BaseURL: baseURL, Protocol: protocol, DefinitionID: definitionID, DefinitionContractVersion: definitionContractVersion, ModelsPath: modelsPath, AuthMode: authMode})
+		return run(control.ProvidersUpdate, changes)
 	}}
-	bindProviderFlags(update, &providerID, &name, &prefix, &baseURL, &protocol, &definitionID, &definitionContractVersion, &modelsPath, &authMode)
+	bindProviderFlags(update, &changes)
 	providers.AddCommand(update)
 	providers.AddCommand(idCommand("delete", "delete provider node", control.ProvidersDelete, "id", &providerID, byID))
 	refresh := idCommand("refresh-models", "refresh provider model catalog", control.ProvidersRefreshModels, "nodeID", &providerID, func(id string) control.RefreshModelsInput { return control.RefreshModelsInput{NodeID: id} })
@@ -114,7 +119,7 @@ func resourceCommands() []*cobra.Command {
 
 	connections := &cobra.Command{Use: "connections", Short: "manage provider connections"}
 	var nodeID, connID, connName, credentialType, secret string
-	var priority int
+	var priority, newPriority int
 	connections.AddCommand(idCommand("list", control.ConnectionsList.Name(), control.ConnectionsList, "nodeID", &nodeID, func(id string) control.ConnectionFilter {
 		return control.ConnectionFilter{NodeID: id}
 	}))
@@ -144,13 +149,13 @@ func resourceCommands() []*cobra.Command {
 	createConn.Flags().IntVar(&priority, "priority", 100, "selection priority")
 	connections.AddCommand(createConn)
 	updateConn := &cobra.Command{Use: "update", Short: "update connection", RunE: func(*cobra.Command, []string) error {
-		return run(control.ConnectionsUpdate, control.UpdateConnectionInput{ID: connID, Name: connName, CredentialType: credentialType, Secret: secret, Priority: priority})
+		return run(control.ConnectionsUpdate, control.UpdateConnectionInput{ID: connID, Name: connName, CredentialType: credentialType, Secret: secret, Priority: newPriority})
 	}}
 	updateConn.Flags().StringVar(&connID, "id", "", "connection ID")
 	updateConn.Flags().StringVar(&connName, "name", "", "connection name")
 	updateConn.Flags().StringVar(&credentialType, "credential-type", "", "credential type")
 	updateConn.Flags().StringVar(&secret, "secret", "", "new secret")
-	updateConn.Flags().IntVar(&priority, "priority", 0, "selection priority")
+	updateConn.Flags().IntVar(&newPriority, "priority", 0, "selection priority (0 keeps the current one)")
 	connections.AddCommand(updateConn)
 	connections.AddCommand(idCommand("delete", "delete connection", control.ConnectionsDelete, "id", &connID, byID))
 	testConn := &cobra.Command{Use: "test", Short: "test one connection's model-list endpoint without importing", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
@@ -491,16 +496,16 @@ func idCommand[P, R any](use, short string, method control.Method[P, R], flag st
 func byID(id string) control.IDParams       { return control.IDParams{ID: id} }
 func byModelKey(id string) control.ModelKey { return control.ModelKey{ID: id} }
 
-func bindProviderFlags(cmd *cobra.Command, id, name, prefix, baseURL, protocol, definitionID *string, definitionContractVersion *uint64, modelsPath, authMode *string) {
-	cmd.Flags().StringVar(id, "id", "", "provider node ID")
-	cmd.Flags().StringVar(name, "name", "", "display name")
-	cmd.Flags().StringVar(prefix, "prefix", "", "wire prefix")
-	cmd.Flags().StringVar(baseURL, "base-url", "", "provider base URL")
-	cmd.Flags().StringVar(protocol, "protocol", "", "protocol")
-	cmd.Flags().StringVar(definitionID, "definition-id", "", "provider definition ID")
-	cmd.Flags().Uint64Var(definitionContractVersion, "definition-contract-version", 0, "exact provider-definition contract version")
-	cmd.Flags().StringVar(modelsPath, "models-path", "", "models endpoint path")
-	cmd.Flags().StringVar(authMode, "auth-mode", "", "authentication mode")
+func bindProviderFlags(cmd *cobra.Command, input *control.UpdateProviderInput) {
+	cmd.Flags().StringVar(&input.ID, "id", "", "provider node ID")
+	cmd.Flags().StringVar(&input.Name, "name", "", "display name")
+	cmd.Flags().StringVar(&input.Prefix, "prefix", "", "wire prefix")
+	cmd.Flags().StringVar(&input.BaseURL, "base-url", "", "provider base URL")
+	cmd.Flags().StringVar(&input.Protocol, "protocol", "", "protocol")
+	cmd.Flags().StringVar(&input.DefinitionID, "definition-id", "", "provider definition ID")
+	cmd.Flags().Uint64Var(&input.DefinitionContractVersion, "definition-contract-version", 0, "exact provider-definition contract version")
+	cmd.Flags().StringVar(&input.ModelsPath, "models-path", "", "models endpoint path")
+	cmd.Flags().StringVar(&input.AuthMode, "auth-mode", "", "authentication mode")
 }
 
 func readOperationPayload(stdin io.Reader, path string) (json.RawMessage, error) {
